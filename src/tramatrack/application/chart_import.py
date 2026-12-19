@@ -37,6 +37,21 @@ class ExactHalf:
 
 
 @dataclass(frozen=True)
+class CellCode:
+    """Text printed inside a cell of a vector chart (RF57).
+
+    Attributes:
+        row: Row of the cell, from 0 at the top of the image.
+        col: Column of the cell, from 0 at the left of the image.
+        text: The text of the cell, in upper case.
+    """
+
+    row: int
+    col: int
+    text: str
+
+
+@dataclass(frozen=True)
 class ExactCells:
     """The grid and cell colors read from the drawing of a vector file (RF16).
 
@@ -48,11 +63,13 @@ class ExactCells:
         rgb: rows x cols x 3 colors painted inside the cells, from 0 to 255.
             A cell with nothing painted in it is white, like the paper.
         halves: The triangles that fill half of a cell, apart from rgb.
+        codes: The text printed inside cells, which may be a thread code.
     """
 
     grid: Grid
     rgb: npt.NDArray[np.uint8]
     halves: tuple[ExactHalf, ...] = ()
+    codes: tuple[CellCode, ...] = ()
 
 
 @dataclass(frozen=True)

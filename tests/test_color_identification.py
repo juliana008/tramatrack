@@ -1,7 +1,10 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from tramatrack.application.chart_import import (
+    CellCode,
     ChartImage,
     ChartKind,
     ExactCells,
@@ -13,8 +16,9 @@ from tramatrack.application.color_identification import (
     IdentifyColors,
     exact_colors,
 )
-from tramatrack.domain.colors import ChartColors, Sensitivity
+from tramatrack.domain.colors import CellDoubt, ChartColors, Sensitivity
 from tramatrack.domain.grid import Grid
+from tramatrack.domain.legend import LegendEntry
 
 GRID = Grid(2, 1, (0.0, 0.0), (20.0, 0.0), (20.0, 10.0), (0.0, 10.0))
 CHART = ChartImage(np.zeros((10, 20, 3), dtype=np.uint8), ChartKind.IMAGE)
@@ -157,3 +161,39 @@ def test_half_stitches_join_the_palette_and_are_counted_apart() -> None:
     assert sorted(colors.palette[1:]) == [(0, 0, 255), (255, 0, 0)]
     assert colors.counts[0] == 4
     assert colors.half_counts == (0, 1, 1)
+
+
+def _coded_chart(codes: tuple[CellCode, ...]) -> ChartImage:
+    rgb = np.array([[RED, WHITE]], dtype=np.uint8)
+    return ChartImage(
+        CHART.pixels,
+        ChartKind.VECTOR_PDF,
+        exact=ExactCells(GRID, rgb, codes=codes),
+        legend=(LegendEntry(RED, "DMC", "310"), LegendEntry(WHITE, "DMC", "B5200")),
+    )
+
+
+def test_a_printed_code_naming_another_color_puts_the_cell_in_doubt() -> None:
+    chart = _coded_chart((CellCode(0, 0, "B5200"),))
+
+    colors = IdentifyColors(FakeReader()).run(chart, GRID).colors
+
+    assert colors.palette == (RED, WHITE)
+    assert colors.doubts == (CellDoubt(0, 0, 1),)
+
+
+def test_a_printed_code_that_agrees_or_is_no_code_leaves_the_cells_alone() -> None:
+    chart = _coded_chart((CellCode(0, 0, "310"), CellCode(0, 1, "A")))
+
+    assert IdentifyColors(FakeReader()).run(chart, GRID).colors.doubts == ()
+
+
+def test_a_code_of_two_lines_or_of_no_chart_color_says_nothing() -> None:
+    chart = _coded_chart((CellCode(0, 0, "B5200"),))
+    twice = replace(
+        chart, legend=(*chart.legend, LegendEntry((0, 0, 255), "Anchor", "B5200"))
+    )
+    far = replace(chart, legend=(LegendEntry((0, 0, 255), "DMC", "B5200"),))
+
+    assert IdentifyColors(FakeReader()).run(twice, GRID).colors.doubts == ()
+    assert IdentifyColors(FakeReader()).run(far, GRID).colors.doubts == ()
