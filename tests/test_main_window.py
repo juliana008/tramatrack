@@ -24,6 +24,7 @@ from tramatrack.application.grid_detection import (
 )
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
+from tramatrack.domain.grid_size_hint import GridSizeHint
 from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.image_reader import ImageChartReader
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
@@ -579,3 +580,87 @@ def test_pages_that_do_not_join_can_be_imported_as_the_first_page(
     assert main_window.imported_chart is first
     assert main_window.current_screen is Screen.IMPORT
     main_window.deleteLater()
+
+
+class _HintedReader:
+    def __init__(self, hint: GridSizeHint | None) -> None:
+        self._hint = hint
+
+    def can_read(self, path: Path) -> bool:
+        return True
+
+    def read(self, path: Path) -> ChartImage:
+        pixels = np.full((60, 80, 3), 255, dtype=np.uint8)
+        return ChartImage(pixels, ChartKind.VECTOR_PDF, size_hint=self._hint)
+
+
+class _FixedGrid:
+    def detect(self, chart: ChartImage) -> GridDetection:
+        grid = Grid(10, 8, (1.0, 1.0), (70.0, 1.0), (70.0, 50.0), (1.0, 50.0))
+        return GridDetection(grid, 1.0)
+
+
+def _hinted_window(hint: GridSizeHint | None) -> MainWindow:
+    return MainWindow(
+        chart_importer=ImportChart([_HintedReader(hint)]),  # type: ignore[list-item]
+        choose_file=lambda: Path("x.pdf"),
+        grid_detector=DetectGrid(_FixedGrid()),
+    )
+
+
+def test_the_grid_size_of_the_file_fills_the_fields(qapp: QApplication) -> None:
+    window = _hinted_window(GridSizeHint(48, 57, "Pattern size: 48 x 57"))
+
+    window.projects_page.choose_file_button.click()
+
+    wizard = window.import_wizard
+    assert (wizard.cols_box.value(), wizard.rows_box.value()) == (48, 57)
+    assert window.grid is not None
+    assert (window.grid.cols, window.grid.rows) == (48, 57)
+    assert "Igual ao que o arquivo informa" in wizard.size_message.text()
+    assert "Pattern size: 48 x 57" in wizard.size_message.text()
+
+
+def test_the_typed_size_wins_over_the_file(qapp: QApplication) -> None:
+    window = _hinted_window(GridSizeHint(48, 57, "Pattern size: 48 x 57"))
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+
+    wizard.cols_box.setValue(40)
+
+    assert window.grid is not None
+    assert (window.grid.cols, window.grid.rows) == (40, 57)
+    assert "O arquivo informa 48 × 57. Com 40 × 57" in wizard.size_message.text()
+
+
+def test_without_a_hint_the_detected_size_is_kept_and_no_message(
+    qapp: QApplication,
+) -> None:
+    window = _hinted_window(None)
+
+    window.projects_page.choose_file_button.click()
+
+    wizard = window.import_wizard
+    assert (wizard.cols_box.value(), wizard.rows_box.value()) == (10, 8)
+    assert wizard.size_message.isHidden()
+
+
+def test_the_hint_size_starts_the_manual_grid_when_none_is_found(
+    qapp: QApplication,
+) -> None:
+    seen: list[Grid] = []
+
+    def calibrate(chart: ChartImage, grid: Grid) -> Grid | None:
+        seen.append(grid)
+        return None
+
+    window = MainWindow(
+        chart_importer=ImportChart([_HintedReader(GridSizeHint(48, 57, "x"))]),  # type: ignore[list-item]
+        choose_file=lambda: Path("x.pdf"),
+        calibrate=calibrate,
+        grid_detector=DetectGrid(_NoGrid()),
+    )
+    window.projects_page.choose_file_button.click()
+    window.import_wizard.calibrate_button.click()
+
+    assert (seen[0].cols, seen[0].rows) == (48, 57)

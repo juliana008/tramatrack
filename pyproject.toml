@@ -64,6 +64,7 @@ addopts = "-q"
 [[tool.mypy.overrides]]
 module = [
     "tramatrack.infrastructure.pdf_reader",
+    "tramatrack.infrastructure.pdf_size_hint",
     "tramatrack.infrastructure.pdf_vector_cells",
 ]
 disallow_untyped_calls = false

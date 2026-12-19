@@ -132,6 +132,7 @@ class MainWindow(QMainWindow):
         self.imported_chart: ChartImage | None = None
         self.imported_path: Path | None = None
         self.grid: Grid | None = None
+        self._typed_size: tuple[int, int] | None = None
         self._grid_detector = grid_detector
         self._color_identifier = color_identifier
         self.color_reading: ColorReading | None = None
@@ -213,14 +214,35 @@ class MainWindow(QMainWindow):
         else:
             self.imported_chart = chart
             self.imported_path = path
-            self.grid = self._detect_grid(chart)
+            hint = chart.size_hint
+            self._typed_size = (hint.cols, hint.rows) if hint else None
+            self.grid = self._with_hint_size(self._detect_grid(chart), chart)
             self.color_reading = None
             self.color_list = None
             self._colors_before = None
             self._read_grid = None
             self.import_wizard.restart()
-            self.import_wizard.show_grid_preview(chart, self.grid)
+            self.import_wizard.show_grid_preview(chart, self.grid, chart.size_hint)
             self.show_screen(Screen.IMPORT)
+
+    @staticmethod
+    def _with_hint_size(grid: Grid | None, chart: ChartImage) -> Grid | None:
+        """Start from the size the file states, which the person may change."""
+        hint = chart.size_hint
+        if grid is None or hint is None or hint.cols * hint.rows < 1:
+            return grid
+        return grid.with_size(hint.cols, hint.rows)
+
+    def _change_grid_size(self, cols: int, rows: int) -> None:
+        """Apply the size the person typed, which always wins (RF07, RF58)."""
+        chart = self.imported_chart
+        if chart is None:
+            return
+        self._typed_size = (cols, rows)
+        if self.grid is None:
+            return
+        self.grid = self.grid.with_size(cols, rows)
+        self.import_wizard.show_grid_preview(chart, self.grid, chart.size_hint)
 
     def _run_import(self, importer: ImportChart, path: Path) -> ChartImage:
         try:
@@ -257,7 +279,8 @@ class MainWindow(QMainWindow):
             return self.grid
         mx, my = chart.width * 0.05, chart.height * 0.05
         right, bottom = chart.width - mx, chart.height - my
-        return Grid(10, 10, (mx, my), (right, my), (right, bottom), (mx, bottom))
+        cols, rows = self._typed_size or (10, 10)
+        return Grid(cols, rows, (mx, my), (right, my), (right, bottom), (mx, bottom))
 
     def _ask_calibration(self, chart: ChartImage, grid: Grid) -> Grid | None:
         dialog = GridCalibrationDialog(chart, grid, self)
@@ -273,7 +296,9 @@ class MainWindow(QMainWindow):
         )
         if result is not None:
             self.grid = result
-            self.import_wizard.show_grid_preview(self.imported_chart, result)
+            self.import_wizard.show_grid_preview(
+                self.imported_chart, result, self.imported_chart.size_hint
+            )
 
     def _identify_colors(self) -> None:
         chart, grid = self.imported_chart, self.grid
@@ -429,6 +454,7 @@ class MainWindow(QMainWindow):
         self.import_wizard.closed.connect(self._back_to_projects)
         self.import_wizard.choose_another.connect(self._open_import)
         self.import_wizard.calibrate_requested.connect(self._calibrate_grid)
+        self.import_wizard.grid_size_changed.connect(self._change_grid_size)
         self.import_wizard.grid_confirmed.connect(self._identify_colors)
         self.import_wizard.sensitivity_changed.connect(self._regroup_colors)
         self.import_wizard.merge_requested.connect(self._merge_colors)
