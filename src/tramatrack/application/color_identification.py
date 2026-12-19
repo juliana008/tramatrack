@@ -1,14 +1,24 @@
 """Identification of the colors of a chart by grouping alike tones (RF10)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
 import numpy.typing as npt
 
-from tramatrack.application.chart_import import ChartImage, ExactHalf
-from tramatrack.domain.colors import ChartColors, HalfStitch, Rgb, Sensitivity
+from tramatrack.application.chart_import import CellCode, ChartImage, ExactHalf
+from tramatrack.domain.colors import (
+    CellDoubt,
+    ChartColors,
+    HalfStitch,
+    Rgb,
+    Sensitivity,
+)
 from tramatrack.domain.grid import Grid
+from tramatrack.domain.legend import LegendEntry, color_distance
+
+SWATCH_TOLERANCE = 6.0
+"""Largest color difference (Delta E) for a legend swatch to be a palette color."""
 
 
 @dataclass(frozen=True)
@@ -74,8 +84,9 @@ class ColorReading:
         sensitivity: The sensitivity used to group the tones.
         colors: The colors found, most used first.
         exact: True when the colors came from the drawing of a vector file:
-            each color of the file is one color, no cell is in doubt and the
-            sensitivity changes nothing (RF16).
+            each color of the file is one color, the sensitivity changes
+            nothing (RF16) and the only cells in doubt are those whose
+            printed code names another color (RF57).
     """
 
     samples: CellSamples
@@ -103,7 +114,9 @@ class IdentifyColors:
         The cells of a vector drawing are not read from the pixels: their
         colors come from the file, as long as the grid is still the one read
         from it. Each color of the file is then one color and no cell is in
-        doubt, whatever the sensitivity (RF16).
+        doubt, whatever the sensitivity (RF16). The exception is a cell with
+        a thread code printed in it (RF57): when the legend gives that code
+        another color than the cell has, the cell is in doubt.
 
         Args:
             chart: The imported chart.
@@ -118,7 +131,8 @@ class IdentifyColors:
         exact = chart.exact
         if exact is not None and exact.grid == grid:
             samples = CellSamples(exact.rgb.astype(np.float64))
-            colors = exact_colors(exact.rgb, exact.halves).by_use()
+            colors = exact_colors(exact.rgb, exact.halves)
+            colors = check_printed_codes(colors, exact.codes, chart.legend).by_use()
             return ColorReading(samples, sensitivity, colors, exact=True)
         return self._group(self._reader.sample(chart, grid), sensitivity)
 
@@ -178,3 +192,40 @@ def exact_colors(
         tuple(tuple(int(i) for i in row) for row in indexes),
         halves=stitches,
     )
+
+
+def check_printed_codes(
+    colors: ChartColors,
+    codes: tuple[CellCode, ...],
+    legend: tuple[LegendEntry, ...],
+) -> ChartColors:
+    """Put in doubt the cells whose printed code names another color (RF57).
+
+    A text in a cell counts only when it is a code of the legend; any other
+    text is a symbol and is left alone. A code the legend gives to two lines,
+    or whose swatch matches no color of the chart, says nothing.
+
+    Args:
+        colors: The colors found on the chart.
+        codes: The text printed inside cells.
+        legend: The lines of the legend of the file.
+
+    Returns:
+        The colors with a doubt added for each cell whose code points to a
+        color other than the one the cell has.
+    """
+    named: dict[str, set[Rgb]] = {}
+    for line in legend:
+        named.setdefault(line.code.upper(), set()).add(line.rgb)
+    doubts = list(colors.doubts)
+    for code in codes:
+        swatches = named.get(code.text)
+        if swatches is None or len(swatches) != 1 or not colors.palette:
+            continue
+        distance, index = min(
+            (color_distance(next(iter(swatches)), rgb), index)
+            for index, rgb in enumerate(colors.palette)
+        )
+        if distance <= SWATCH_TOLERANCE and index != colors.cells[code.row][code.col]:
+            doubts.append(CellDoubt(code.row, code.col, index))
+    return replace(colors, doubts=tuple(doubts))

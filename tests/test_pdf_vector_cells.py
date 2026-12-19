@@ -288,3 +288,34 @@ def test_a_turned_page_turns_the_half_stitches_with_the_cells(
 
     # Row 0, column 3 turns clockwise into row 3, last column.
     assert [(h.row, h.col) for h in exact.halves] == [(3, 3)]
+
+
+def _page_with_codes(path: Path, rotation: int = 0) -> Path:
+    def draw(page: pymupdf.Page) -> None:
+        page.insert_text((43, 55), "310", fontname="helv", fontsize=7)
+        page.insert_text((83, 75), "a", fontname="helv", fontsize=7)
+        page.insert_text((200, 250), "999", fontname="helv", fontsize=7)
+
+    _page_with_lines(path, draw)
+    if rotation:
+        with pymupdf.open(path) as document:
+            document[0].set_rotation(rotation)
+            document.save(path.with_name("virado.pdf"))
+        return path.with_name("virado.pdf")
+    return path
+
+
+def test_the_text_inside_a_cell_is_kept_with_the_cell(tmp_path: Path) -> None:
+    _, exact = _read(_page_with_codes(tmp_path / "codigos.pdf"))
+
+    found = {(code.row, code.col): code.text for code in exact.codes}
+
+    assert found == {(0, 0): "310", (1, 2): "A"}
+
+
+def test_a_turned_page_gives_the_codes_in_the_turned_cells(tmp_path: Path) -> None:
+    _, exact = _read(_page_with_codes(tmp_path / "codigos.pdf", rotation=180))
+
+    found = {(code.row, code.col): code.text for code in exact.codes}
+
+    assert found == {(3, 4): "310", (2, 2): "A"}

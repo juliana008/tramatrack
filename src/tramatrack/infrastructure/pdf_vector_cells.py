@@ -26,6 +26,9 @@ Reading the cells:
 Half stitches (RF17): a filled triangle whose corners are three corners of one
 cell is half a stitch. It does not paint the cell. Its color and cell are
 kept apart, so a cell may hold two triangles of different colors.
+
+Printed codes (RF57): the text of a word lying inside a cell is kept with the
+cell, so the code can be checked against the legend later.
 """
 
 from collections.abc import Iterable, Iterator
@@ -36,7 +39,7 @@ import numpy as np
 import numpy.typing as npt
 import pymupdf
 
-from tramatrack.application.chart_import import ExactCells, ExactHalf
+from tramatrack.application.chart_import import CellCode, ExactCells, ExactHalf
 from tramatrack.domain.grid import Grid, InvalidGridError
 
 FloatArray = npt.NDArray[np.float64]
@@ -107,7 +110,8 @@ def read_exact_cells(page: pymupdf.Page, scale: float) -> ExactCells | None:
         return None
     rgb = _paint_cells(drawings, xs, ys)
     halves = _find_halves(drawings, xs, ys)
-    return _on_image(page, scale, xs, ys, rgb, halves)
+    codes = _find_codes(page, xs, ys)
+    return _on_image(page, scale, xs, ys, rgb, halves, codes)
 
 
 def _pictures(page: pymupdf.Page) -> list[dict[str, Any]]:
@@ -315,6 +319,26 @@ def _find_halves(
     return halves
 
 
+def _find_codes(
+    page: pymupdf.Page, xs: FloatArray, ys: FloatArray
+) -> list[tuple[int, int, str]]:
+    """Find the text printed inside each cell of the grid.
+
+    Returns:
+        The row, the column and the upper-case text of each cell with text.
+    """
+    words: dict[tuple[int, int], list[tuple[float, float, str]]] = {}
+    for x0, y0, x1, y1, word, *_ in page.get_text("words"):
+        col = int(np.searchsorted(xs, (x0 + x1) / 2)) - 1
+        row = int(np.searchsorted(ys, (y0 + y1) / 2)) - 1
+        if 0 <= col < len(xs) - 1 and 0 <= row < len(ys) - 1:
+            words.setdefault((row, col), []).append((y0, x0, str(word)))
+    return [
+        (row, col, " ".join(word for _, _, word in sorted(parts)).upper())
+        for (row, col), parts in sorted(words.items())
+    ]
+
+
 def _axis_aligned(quad: pymupdf.Quad) -> bool:
     return abs(quad.ul.y - quad.ur.y) <= STRAIGHT and abs(quad.ul.x - quad.ll.x) <= (
         STRAIGHT
@@ -343,6 +367,7 @@ def _on_image(
     ys: FloatArray,
     rgb: FloatArray,
     halves: list[tuple[int, int, tuple[int, int, int]]],
+    codes: list[tuple[int, int, str]],
 ) -> ExactCells | None:
     """Place the grid on the drawn image, turned like the page is shown."""
     matrix = page.rotation_matrix * pymupdf.Matrix(scale, scale)
@@ -374,4 +399,13 @@ def _on_image(
     for row, col, color in halves:
         new_row, new_col = np.argwhere(places == row * rgb.shape[1] + col)[0]
         turned_halves.append(ExactHalf(int(new_row), int(new_col), color))
-    return ExactCells(grid, np.ascontiguousarray(pixels), tuple(turned_halves))
+    turned_codes = []
+    for row, col, text in codes:
+        new_row, new_col = np.argwhere(places == row * rgb.shape[1] + col)[0]
+        turned_codes.append(CellCode(int(new_row), int(new_col), text))
+    return ExactCells(
+        grid,
+        np.ascontiguousarray(pixels),
+        tuple(turned_halves),
+        tuple(turned_codes),
+    )
