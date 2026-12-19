@@ -1,0 +1,133 @@
+"""SQLite database in WAL mode with one transaction per action (ADR 002)."""
+
+import sqlite3
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+from types import TracebackType
+from typing import Self
+
+MIGRATIONS: tuple[str, ...] = ()
+"""Schema migrations, in order. Migration n brings the schema to version n.
+
+Append new scripts at the end and never edit one that was already released.
+"""
+
+BUSY_TIMEOUT_MS = 5000
+
+
+class SchemaTooNewError(RuntimeError):
+    """The database was written by a newer version of the application."""
+
+
+class Database:
+    """Connection to the application's SQLite database.
+
+    The connection runs in autocommit mode: every change must happen inside
+    transaction(), which commits on success and rolls back on error.
+    """
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        """Wrap an open connection. Use Database.open instead.
+
+        Args:
+            connection: A connection opened with autocommit=True.
+        """
+        self._connection = connection
+
+    @classmethod
+    def open(cls, path: Path, migrations: Sequence[str] = MIGRATIONS) -> Self:
+        """Open or create the database and bring its schema up to date.
+
+        Args:
+            path: Database file. Missing parent folders are created.
+            migrations: Schema migrations, in order.
+
+        Returns:
+            The open database.
+
+        Raises:
+            SchemaTooNewError: If the file has a newer schema than migrations.
+            sqlite3.Error: If the file cannot be opened or migrated.
+        """
+        path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(path, autocommit=True)
+        database = cls(connection)
+        try:
+            database._configure()
+            database._migrate(migrations)
+        except BaseException:
+            connection.close()
+            raise
+        return database
+
+    @property
+    def schema_version(self) -> int:
+        """Schema version stored in the file (PRAGMA user_version)."""
+        row = self._connection.execute("PRAGMA user_version").fetchone()
+        return int(row[0])
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """Run one user action as a single transaction.
+
+        Yields:
+            The connection, to run statements on.
+
+        Raises:
+            RuntimeError: If a transaction is already open.
+        """
+        if self._connection.in_transaction:
+            msg = "a transaction is already open"
+            raise RuntimeError(msg)
+        self._connection.execute("BEGIN IMMEDIATE")
+        try:
+            yield self._connection
+        except BaseException:
+            self._connection.execute("ROLLBACK")
+            raise
+        self._connection.execute("COMMIT")
+
+    def close(self) -> None:
+        """Close the connection."""
+        self._connection.close()
+
+    def __enter__(self) -> Self:
+        """Return the database for use in a with block."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close the connection at the end of a with block."""
+        self.close()
+
+    def _configure(self) -> None:
+        mode = self._connection.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+        if str(mode).lower() != "wal":
+            msg = f"could not enable WAL mode, got {mode!r}"
+            raise sqlite3.OperationalError(msg)
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        self._connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+
+    def _migrate(self, migrations: Sequence[str]) -> None:
+        current = self.schema_version
+        if current > len(migrations):
+            msg = (
+                f"database schema version {current} is newer than "
+                f"this application supports ({len(migrations)})"
+            )
+            raise SchemaTooNewError(msg)
+        for version, script in enumerate(migrations[current:], start=current + 1):
+            try:
+                self._connection.executescript(
+                    f"BEGIN IMMEDIATE;\n{script}\n;"
+                    f"PRAGMA user_version = {version};\nCOMMIT;"
+                )
+            except BaseException:
+                if self._connection.in_transaction:
+                    self._connection.execute("ROLLBACK")
+                raise

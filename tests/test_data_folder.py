@@ -1,0 +1,37 @@
+from pathlib import Path
+
+import pytest
+
+from tramatrack.infrastructure.data_folder import DataFolder
+
+
+def test_default_folder_is_outside_the_repository() -> None:
+    repository = Path(__file__).resolve().parents[1]
+    root = DataFolder.default().root
+
+    assert root.name == "TramaTrack"
+    assert not root.resolve().is_relative_to(repository)
+
+
+def test_database_lives_in_the_root(tmp_path: Path) -> None:
+    folder = DataFolder(tmp_path)
+
+    assert folder.database_path == tmp_path / "tramatrack.db"
+
+
+def test_chart_dir_is_created_under_graficos(tmp_path: Path) -> None:
+    folder = DataFolder(tmp_path)
+
+    chart_dir = folder.chart_dir(7)
+
+    assert chart_dir == tmp_path / "graficos" / "7"
+    assert chart_dir.is_dir()
+    assert folder.chart_dir(7) == chart_dir
+
+
+@pytest.mark.parametrize("chart_id", [0, -1, True])
+def test_chart_dir_rejects_invalid_ids(tmp_path: Path, chart_id: int) -> None:
+    with pytest.raises(ValueError, match="positive integer"):
+        DataFolder(tmp_path).chart_dir(chart_id)
+
+    assert not (tmp_path / "graficos").exists()
