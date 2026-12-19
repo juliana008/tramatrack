@@ -93,6 +93,34 @@ QPushButton[role="nav-secondary"]:checked {{
     color: {TEXT};
     font-weight: 700;
 }}
+QLabel[role="section"] {{
+    color: {MUTED};
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    padding: 0 12px 8px 12px;
+}}
+QPushButton[role="folder"], QPushButton[role="folder-new"] {{
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+}}
+QPushButton[role="folder"]:hover, QPushButton[role="folder-new"]:hover {{
+    background: {BACKGROUND};
+}}
+QPushButton[role="folder"]:checked {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+}}
+QPushButton[role="folder-new"] {{
+    color: {MUTED};
+}}
+QLabel[role="folder-name"][current="true"] {{
+    font-weight: 700;
+}}
 QPushButton[role="link"] {{
     border: none;
     background: transparent;
