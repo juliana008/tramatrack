@@ -1,7 +1,7 @@
 """Use cases to create, rename, duplicate and delete projects (RF01)."""
 
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from tramatrack.application.ports import ProjectFiles, ProjectRepository
@@ -14,6 +14,20 @@ class ProjectNotFoundError(LookupError):
 
 class ProjectInTrashError(RuntimeError):
     """The project is in the trash and must be restored first."""
+
+
+@dataclass(frozen=True)
+class ProjectSummary:
+    """What a card of the project list shows.
+
+    Attributes:
+        project: The project.
+        percent_done: Share of the chart already stitched, from 0 to 100.
+            There is no progress data yet, so it is always 0.
+    """
+
+    project: Project
+    percent_done: int = 0
 
 
 def utc_now() -> datetime:
@@ -113,6 +127,67 @@ class ManageProjects:
         """
         self._outside_trash(project_id)
         self._repository.move_to_trash(project_id, self._clock())
+
+    def restore(self, project_id: int) -> None:
+        """Take a project out of the trash.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Raises:
+            ProjectNotFoundError: If the project does not exist.
+        """
+        if self._repository.get(project_id) is None:
+            msg = f"no project with id {project_id}"
+            raise ProjectNotFoundError(msg)
+        self._repository.restore_from_trash(project_id)
+
+    def discard_duplicate(self, copy_id: int) -> None:
+        """Delete a copy for good, with its files (undo of "Duplicar").
+
+        Args:
+            copy_id: Identifier of the copy.
+
+        Raises:
+            ProjectNotFoundError: If the project does not exist.
+        """
+        if self._repository.get(copy_id) is None:
+            msg = f"no project with id {copy_id}"
+            raise ProjectNotFoundError(msg)
+        self._files.remove(copy_id)
+        self._repository.remove(copy_id)
+
+    def open(self, project_id: int) -> Project:
+        """Record that a project was opened now.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Returns:
+            The project with its new last access.
+
+        Raises:
+            ProjectNotFoundError: If the project does not exist.
+            ProjectInTrashError: If the project is in the trash.
+        """
+        project = self._outside_trash(project_id)
+        now = self._clock()
+        self._repository.record_access(project_id, now)
+        return replace(project, last_accessed_at=now)
+
+    def list_projects(self, folder_id: int | None = None) -> list[ProjectSummary]:
+        """List the projects outside the trash, last access first.
+
+        Args:
+            folder_id: Only the projects of this folder, or None for all.
+
+        Returns:
+            One summary per project, most recently accessed first.
+        """
+        return [
+            ProjectSummary(project)
+            for project in self._repository.list_outside_trash(folder_id)
+        ]
 
     def _outside_trash(self, project_id: int) -> Project:
         project = self._repository.get(project_id)

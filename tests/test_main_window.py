@@ -1,10 +1,12 @@
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from tramatrack.__main__ import main
+from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import ImportWizard, Screen
 
@@ -171,8 +173,9 @@ def test_project_returns_to_projects(window: MainWindow) -> None:
 
 
 def test_main_opens_window_and_exits_with_app_code(
-    qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    monkeypatch.setattr(DataFolder, "default", classmethod(lambda cls: cls(tmp_path)))
     monkeypatch.setattr(QApplication, "exec", lambda *args: 0)
 
     with pytest.raises(SystemExit) as exit_info:

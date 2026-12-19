@@ -89,6 +89,37 @@ class ProjectRepository(Protocol):
         """
         ...
 
+    def restore_from_trash(self, project_id: int) -> None:
+        """Take a project out of the trash.
+
+        Args:
+            project_id: Identifier of the project.
+        """
+        ...
+
+    def record_access(self, project_id: int, accessed_at: datetime) -> None:
+        """Save the moment a project was opened.
+
+        Args:
+            project_id: Identifier of the project.
+            accessed_at: When the project was opened.
+        """
+        ...
+
+    def list_outside_trash(self, folder_id: int | None = None) -> list[Project]:
+        """Return the projects that are not in the trash, last access first.
+
+        A project never opened counts its creation as its last access. Ties
+        go to the project created last.
+
+        Args:
+            folder_id: Only the projects of this folder, or None for all.
+
+        Returns:
+            The projects, most recently accessed first.
+        """
+        ...
+
     def remove(self, project_id: int) -> None:
         """Delete a project for good.
 

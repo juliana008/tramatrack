@@ -165,4 +165,108 @@ QPushButton[role="link"] {{
 QPushButton[role="link"]:hover {{
     color: {ACCENT_HOVER};
 }}
+QScrollArea#cardsScroll, QScrollArea#cardsScroll > QWidget > QWidget {{
+    background: transparent;
+}}
+QFrame#projectCard {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+}}
+QFrame#projectCard:hover, QFrame#projectCard:focus {{
+    border-color: #C9BBA4;
+}}
+QLabel[role="card-name"] {{
+    font-family: Georgia;
+    font-size: 19px;
+    font-weight: 600;
+}}
+QPushButton[role="card-more"] {{
+    min-height: 34px;
+    max-height: 34px;
+    min-width: 34px;
+    max-width: 34px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: {MUTED};
+    font-size: 20px;
+}}
+QPushButton[role="card-more"]:hover {{
+    background: {SIDEBAR};
+    color: {TEXT};
+}}
+QProgressBar {{
+    border: none;
+    border-radius: 3px;
+    background: #E8E0D2;
+}}
+QProgressBar::chunk {{
+    border-radius: 3px;
+    background: {ACCENT};
+}}
+QMenu {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+    padding: 6px;
+}}
+QMenu::item {{
+    min-height: 26px;
+    padding: 4px 16px 4px 10px;
+    border-radius: 6px;
+}}
+QMenu::item:selected {{
+    background: {BACKGROUND};
+    color: {TEXT};
+}}
+QMenu::separator {{
+    height: 1px;
+    background: {BORDER};
+    margin: 6px 4px;
+}}
+QPushButton[role="menu-danger"] {{
+    min-height: 34px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: {ACCENT};
+    text-align: left;
+}}
+QPushButton[role="menu-danger"]:hover, QPushButton[role="menu-danger"]:focus {{
+    background: {BACKGROUND};
+}}
+QFrame#toast {{
+    background: {TEXT};
+    border-radius: 10px;
+}}
+QFrame#toast QLabel {{
+    color: #FFFFFF;
+}}
+QPushButton[role="toast"] {{
+    min-height: 34px;
+    padding: 0 12px;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    border-radius: 6px;
+    background: transparent;
+    color: #FFFFFF;
+    font-weight: 700;
+}}
+QPushButton[role="toast"]:hover, QPushButton[role="toast-close"]:hover {{
+    background: rgba(255, 255, 255, 0.12);
+}}
+QPushButton[role="toast-close"] {{
+    min-height: 30px;
+    max-height: 30px;
+    min-width: 30px;
+    max-width: 30px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #FFFFFF;
+    font-size: 18px;
+}}
 """

@@ -28,6 +28,10 @@ MIGRATIONS: tuple[str, ...] = (
         ADD COLUMN folder_id INTEGER REFERENCES folder (id) ON DELETE SET NULL;
     CREATE INDEX project_folder_id ON project (folder_id);
     """,
+    # 3: last access (RF03). NULL = never opened; created_at counts then.
+    """
+    ALTER TABLE project ADD COLUMN last_accessed_at TEXT;
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

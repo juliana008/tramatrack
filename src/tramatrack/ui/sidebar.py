@@ -3,7 +3,8 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QButtonGroup, QFrame, QPushButton, QVBoxLayout
 
-from tramatrack.ui.screens import Screen, make_button, make_label
+from tramatrack.ui.screens import Screen
+from tramatrack.ui.widgets import make_button, make_label
 
 TOP_AREAS = (
     (Screen.PROJECTS, "Projetos"),

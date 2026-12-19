@@ -3,16 +3,24 @@
 from enum import StrEnum
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
+
+from tramatrack.application.projects import ProjectSummary
+from tramatrack.ui.folder_column import FolderColumn
+from tramatrack.ui.project_card import ProjectCard
+from tramatrack.ui.toast import Toast
+from tramatrack.ui.widgets import make_button, make_label
 
 
 class Screen(StrEnum):
@@ -26,39 +34,6 @@ class Screen(StrEnum):
     IMPORT = "import"
     PROJECT = "project"
     HISTORY = "history"
-
-
-def make_label(text: str, role: str | None = None) -> QLabel:
-    """Create a label, optionally tagged with a style sheet role.
-
-    Args:
-        text: Text shown by the label.
-        role: Value of the ``role`` property used by the style sheet.
-
-    Returns:
-        The new label.
-    """
-    label = QLabel(text)
-    if role is not None:
-        label.setProperty("role", role)
-    return label
-
-
-def make_button(text: str, role: str | None = None) -> QPushButton:
-    """Create a push button, optionally tagged with a style sheet role.
-
-    Args:
-        text: Text shown on the button.
-        role: Value of the ``role`` property used by the style sheet.
-
-    Returns:
-        The new button.
-    """
-    button = QPushButton(text)
-    button.setCursor(Qt.CursorShape.PointingHandCursor)
-    if role is not None:
-        button.setProperty("role", role)
-    return button
 
 
 class _Page(QWidget):
@@ -77,12 +52,46 @@ class _Page(QWidget):
 
 
 class ProjectsPage(_Page):
-    """Project list; shows the first-run empty state while there is no data."""
+    """Project list with the folder column and the cards.
+
+    While there are no projects and no folders it shows the first-run empty
+    state, with the button to choose a file.
+    """
+
+    CARD_COLUMNS = 3
+
+    open_requested = Signal(int)
+    """Emitted with a project identifier when a card is opened."""
+
+    rename_requested = Signal(int, str)
+    """Emitted with a project identifier and the name typed for it."""
+
+    duplicate_requested = Signal(int)
+    """Emitted with a project identifier to duplicate."""
+
+    move_requested = Signal(int, object)
+    """Emitted with a project identifier and a folder id, or None."""
+
+    trash_requested = Signal(int)
+    """Emitted with a project identifier to move to the trash."""
 
     def __init__(self) -> None:
-        """Build the empty state with the button to choose a file."""
+        """Build the empty state, the folder column and the card grid."""
         super().__init__("Projetos")
-        self.page_layout.addWidget(self.heading)
+        header = QHBoxLayout()
+        header.addWidget(self.heading)
+        header.addStretch(1)
+        self.import_button = make_button("+ Importar gráfico", "primary")
+        header.addWidget(self.import_button)
+        self.page_layout.addLayout(header)
+
+        body = QHBoxLayout()
+        body.setSpacing(32)
+        self.column = FolderColumn()
+        body.addWidget(self.column)
+        self.views = QStackedWidget()
+        body.addWidget(self.views, 1)
+        self.page_layout.addLayout(body, 1)
 
         drop_area = QFrame()
         drop_area.setObjectName("dropArea")
@@ -103,7 +112,89 @@ class ProjectsPage(_Page):
         drop_layout.addWidget(
             self.choose_file_button, alignment=Qt.AlignmentFlag.AlignCenter
         )
-        self.page_layout.addWidget(drop_area, 1)
+        self.empty_state = drop_area
+        self.views.addWidget(drop_area)
+
+        self.nothing_here = make_label("Nenhum projeto nesta pasta.", "muted")
+        self.nothing_here.setAlignment(
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop
+        )
+        self.views.addWidget(self.nothing_here)
+
+        self.cards_scroll = QScrollArea()
+        self.cards_scroll.setWidgetResizable(True)
+        self.cards_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.cards_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.cards_scroll.setObjectName("cardsScroll")
+        self.views.addWidget(self.cards_scroll)
+        self.cards: list[ProjectCard] = []
+        self.toast = Toast(self)
+        self.show_projects([], [], has_projects=False, has_folders=False)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
+        """Keep the notice at the bottom.
+
+        Args:
+            event: The resize event.
+        """
+        super().resizeEvent(event)
+        self.toast.reposition()
+
+    def show_projects(
+        self,
+        summaries: list[ProjectSummary],
+        folders: list[tuple[int, str]],
+        *,
+        has_projects: bool,
+        has_folders: bool,
+    ) -> None:
+        """Show the cards, or the empty state when there is nothing to show.
+
+        Args:
+            summaries: Projects to show, in order.
+            folders: Identifier and name of every folder, for "Mover para pasta".
+            has_projects: Whether any project exists, in any folder.
+            has_folders: Whether any folder exists.
+        """
+        for card in self.cards:
+            card.hide()
+            card.deleteLater()
+        self.cards = []
+        grid_host = QWidget()
+        grid = QGridLayout(grid_host)
+        grid.setContentsMargins(0, 0, 8, 0)
+        grid.setHorizontalSpacing(24)
+        grid.setVerticalSpacing(24)
+        for column in range(self.CARD_COLUMNS):
+            grid.setColumnStretch(column, 1)
+        for index, summary in enumerate(summaries):
+            card = ProjectCard(summary, folders)
+            card.open_requested.connect(self.open_requested)
+            card.rename_requested.connect(self.rename_requested)
+            card.duplicate_requested.connect(self.duplicate_requested)
+            card.move_requested.connect(self.move_requested)
+            card.trash_requested.connect(self.trash_requested)
+            grid.addWidget(
+                card,
+                index // self.CARD_COLUMNS,
+                index % self.CARD_COLUMNS,
+                Qt.AlignmentFlag.AlignTop,
+            )
+            self.cards.append(card)
+        grid.setRowStretch(len(summaries) // self.CARD_COLUMNS + 1, 1)
+        self.cards_scroll.setWidget(grid_host)
+
+        first_run = not has_projects and not has_folders
+        self.column.setVisible(not first_run)
+        self.import_button.setVisible(not first_run)
+        if summaries:
+            self.views.setCurrentWidget(self.cards_scroll)
+        elif has_projects:
+            self.views.setCurrentWidget(self.nothing_here)
+        else:
+            self.views.setCurrentWidget(self.empty_state)
 
 
 class ThreadsPage(_Page):

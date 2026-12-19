@@ -7,21 +7,26 @@ from typing import Any
 from tramatrack.domain.project import Project
 from tramatrack.infrastructure.sqlite_database import Database
 
-COLUMNS = "id, name, created_at, trashed_at, folder_id"
+COLUMNS = "id, name, created_at, trashed_at, folder_id, last_accessed_at"
 
 
 def _to_text(moment: datetime) -> str:
     return moment.isoformat()
 
 
+def _to_moment(text: str | None) -> datetime | None:
+    return None if text is None else datetime.fromisoformat(text)
+
+
 def _to_project(row: Sequence[Any]) -> Project:
-    project_id, name, created_at, trashed_at, folder_id = row
+    project_id, name, created_at, trashed_at, folder_id, last_accessed_at = row
     return Project(
         id=int(project_id),
         name=str(name),
         created_at=datetime.fromisoformat(created_at),
-        trashed_at=None if trashed_at is None else datetime.fromisoformat(trashed_at),
+        trashed_at=_to_moment(trashed_at),
         folder_id=None if folder_id is None else int(folder_id),
+        last_accessed_at=_to_moment(last_accessed_at),
     )
 
 
@@ -161,6 +166,55 @@ class SqliteProjectRepository:
                 "UPDATE project SET trashed_at = ? WHERE id = ?",
                 (_to_text(trashed_at), project_id),
             )
+
+    def restore_from_trash(self, project_id: int) -> None:
+        """Take a project out of the trash.
+
+        Args:
+            project_id: Identifier of the project.
+        """
+        with self._database.transaction() as conn:
+            conn.execute(
+                "UPDATE project SET trashed_at = NULL WHERE id = ?", (project_id,)
+            )
+
+    def record_access(self, project_id: int, accessed_at: datetime) -> None:
+        """Save the moment a project was opened.
+
+        Args:
+            project_id: Identifier of the project.
+            accessed_at: When the project was opened.
+        """
+        with self._database.transaction() as conn:
+            conn.execute(
+                "UPDATE project SET last_accessed_at = ? WHERE id = ?",
+                (_to_text(accessed_at), project_id),
+            )
+
+    def list_outside_trash(self, folder_id: int | None = None) -> list[Project]:
+        """Return the projects that are not in the trash, last access first.
+
+        A project never opened counts its creation as its last access. Ties
+        go to the project created last.
+
+        Args:
+            folder_id: Only the projects of this folder, or None for all.
+
+        Returns:
+            The projects, most recently accessed first.
+        """
+        where = "trashed_at IS NULL"
+        params: tuple[int, ...] = ()
+        if folder_id is not None:
+            where += " AND folder_id = ?"
+            params = (folder_id,)
+        with self._database.transaction() as conn:
+            rows = conn.execute(
+                f"SELECT {COLUMNS} FROM project WHERE {where} "
+                f"ORDER BY coalesce(last_accessed_at, created_at) DESC, id DESC",
+                params,
+            ).fetchall()
+        return [_to_project(row) for row in rows]
 
     def remove(self, project_id: int) -> None:
         """Delete a project for good.

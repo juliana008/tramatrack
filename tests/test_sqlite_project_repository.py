@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tramatrack.infrastructure.sqlite_database import Database
+from tramatrack.infrastructure.sqlite_database import MIGRATIONS, Database
 from tramatrack.infrastructure.sqlite_project_repository import (
     SqliteProjectRepository,
 )
@@ -91,3 +91,19 @@ def test_database_refuses_blank_names(database: Database) -> None:
             "INSERT INTO project (name, created_at) VALUES ('  ', ?)",
             (CREATED.isoformat(),),
         )
+
+
+def test_migration_3_adds_last_access_to_existing_projects(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    with Database.open(path, MIGRATIONS[:2]) as database, database.transaction() as c:
+        c.execute(
+            "INSERT INTO project (name, created_at) "
+            "VALUES ('Velho', '2026-01-01T00:00:00+00:00')"
+        )
+
+    with Database.open(path) as database:
+        project = SqliteProjectRepository(database).get(1)
+
+    assert project is not None
+    assert project.last_accessed_at is None
+    assert project.last_access == project.created_at
