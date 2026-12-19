@@ -39,3 +39,28 @@ Rules for any coding assistant working in this repository.
 
 ## Before finishing a task
 Run ruff check ., ruff format --check ., mypy and pytest. All must pass.
+
+## Issue workflow
+
+Run this when Juliana asks for the next issue (or runs /proxima-issue). One issue per run.
+
+1. `git switch main` and `git pull`. If an earlier PR from the queue is still open, check it with `gh pr checks`: wait if CI is running, fix it if CI failed, and only then go on.
+2. Take the first open issue in the queue below (`gh issue view <n>`). Skip closed ones.
+3. Read the issue, the ADRs in docs/adr and the code it touches.
+4. Create the branch `<type>/<n>-<short-name>` (feat for requirements, chore/ci/docs/fix when it fits).
+5. Implement it with tests, inside the layers of ADR 001.
+6. Run `ruff check .`, `ruff format --check .`, `mypy` and `pytest` until all pass.
+7. Commit in English with conventional commits. Never use --no-verify, never force push, never credit a co-author or an AI.
+8. Push, open the PR with `gh pr create --title "<conventional title>" --body "Closes #<n>"` plus a short summary, then `gh pr merge --auto --squash`.
+9. Report to Juliana: the issue, the PR link, what was done and any choice made. Then stop.
+
+Stop and ask Juliana before:
+- any UI or UX choice the approved prototype does not cover;
+- adding a dependency (check that its license is compatible with AGPL-3.0);
+- changing an ADR or anything outside the issue's scope;
+- anything about where user data or charts are stored;
+- a CI failure you cannot fix in two tries.
+
+### Queue (MVP 1, in order)
+
+#59, #60, #1, #2, #3, #61, #5, #6, #7, #8, #9, #10, #11, #12, #53, #18, #19, #16, #15, #13, #14, #17, #52, #57, #58, #4, #63
