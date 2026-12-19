@@ -41,3 +41,12 @@ def symbol_for(position: int) -> str:
     if position < len(SYMBOLS):
         return SYMBOLS[position]
     return str(position + 1)
+
+
+EXTRA_SYMBOLS: tuple[str, ...] = tuple(
+    "○□△▽◇☆♡♢♤♧☂☎✂✈✿❀❖◉◐◑◒◓▣▤▥▦▧▨▩◈✦✧✱✶✪✸☺☻✓✗✘☑☒♀♂⚡⚙☁✉♫⌂♕♔♘"
+)
+"""More symbols the person can pick from, beyond the automatic ones (RF19)."""
+
+CHOOSABLE_SYMBOLS: tuple[str, ...] = SYMBOLS + EXTRA_SYMBOLS
+"""Every symbol offered when the person changes the symbol of a color."""

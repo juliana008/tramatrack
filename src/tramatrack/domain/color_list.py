@@ -260,6 +260,53 @@ class ColorList:
             return self
         return self._with(index, replace(self.groups[index], name=name))
 
+    def symbols_in_use(self, index: int) -> frozenset[str]:
+        """Symbols taken by the other colors, hidden parts included.
+
+        Args:
+            index: Position of the color asking, whose own symbol is free.
+
+        Returns:
+            The symbols that color cannot take.
+        """
+        taken = {
+            part.symbol
+            for position, group in enumerate(self.groups)
+            if position != index
+            for part in (group, *group.parts)
+        }
+        taken.update(part.symbol for part in self.groups[index].parts[1:])
+        return frozenset(taken)
+
+    def set_symbol(self, index: int, symbol: str) -> "ColorList":
+        """Give a color another symbol, different from every other color's.
+
+        Args:
+            index: Position of the color in the list.
+            symbol: The new symbol, one character or a number.
+
+        Returns:
+            The list with the new symbol. The same list if nothing changes.
+
+        Raises:
+            ValueError: If the symbol is blank or another color has it.
+        """
+        symbol = symbol.strip()
+        group = self.groups[index]
+        if not symbol:
+            msg = "A color needs a symbol"
+            raise ValueError(msg)
+        if symbol == group.symbol:
+            return self
+        if symbol in self.symbols_in_use(index):
+            msg = f"The symbol {symbol} is used by another color"
+            raise ValueError(msg)
+        # A merged color shows the symbol of its first part, so they go together.
+        parts = group.parts
+        if parts:
+            parts = (replace(parts[0], symbol=symbol), *parts[1:])
+        return self._with(index, replace(group, symbol=symbol, parts=parts))
+
     def merge(self, indexes: list[int]) -> "ColorList":
         """Join two or more colors into one.
 

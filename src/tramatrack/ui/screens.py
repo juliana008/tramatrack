@@ -276,6 +276,9 @@ class ImportWizard(QWidget):
     fabric_requested = Signal(int, bool)
     """Emitted with the position of a color and whether it is fabric (RF12)."""
 
+    symbol_requested = Signal(int, str)
+    """Emitted with the position of a color and its new symbol (RF19)."""
+
     colors_undo_requested = Signal()
     """Emitted when the person undoes a merge or a split (RF11)."""
 
@@ -313,6 +316,7 @@ class ImportWizard(QWidget):
         self.color_step.split_requested.connect(self.split_requested)
         self.color_step.rename_requested.connect(self.rename_requested)
         self.color_step.fabric_requested.connect(self.fabric_requested)
+        self.color_step.symbol_requested.connect(self.symbol_requested)
         self.color_step.undo_requested.connect(self.colors_undo_requested)
         self.color_step.review_requested.connect(self.review_requested)
         self.pages.addWidget(self.color_step)

@@ -23,7 +23,7 @@ from tramatrack.infrastructure.image_reader import ImageChartReader
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
 from tramatrack.infrastructure.pdf_reader import PdfChartReader
-from tramatrack.ui.color_step import COL_SPLIT
+from tramatrack.ui.color_step import COL_SPLIT, COL_SYMBOL
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import ImportWizard, Screen
 
@@ -455,6 +455,23 @@ def test_a_new_name_is_kept_until_the_sensitivity_changes(
     wizard.next_button.click()
     assert window.color_list.groups[0].name == "Azul"
     assert window.color_list is not None
+
+
+def test_a_new_symbol_is_kept_and_shown(qapp: QApplication, tmp_path: Path) -> None:
+    spec = ChartSpec(rows=12, cols=15, colors=4, seed=3)
+    chart = save_image(generate(spec), tmp_path / "grafico.png")
+    window = _coloring_window(qapp, chart)
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+    wizard.next_button.click()
+
+    wizard.color_step.symbol_requested.emit(0, "☂")
+    assert window.color_list is not None
+    assert window.color_list.groups[0].symbol == "☂"
+    assert wizard.color_step.table.item(0, COL_SYMBOL).text() == "☂"  # type: ignore[union-attr]
+
+    wizard.color_step.symbol_requested.emit(0, window.color_list.groups[1].symbol)
+    assert window.color_list.groups[0].symbol == "☂"
 
 
 def test_cells_in_doubt_can_be_checked_and_restart_with_the_sensitivity(
