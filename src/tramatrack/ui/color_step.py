@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from tramatrack.domain.color_list import ColorList
+from tramatrack.domain.color_list import ColorGroup, ColorList
 from tramatrack.domain.colors import (
     DEFAULT_SENSITIVITY,
     MAX_SENSITIVITY,
@@ -101,6 +101,11 @@ def plural(count: int, one: str, many: str) -> str:
         For example "1 cor" or "6 cores".
     """
     return f"{count} {one if count == 1 else many}"
+
+
+def _pair_key(first: ColorGroup, second: ColorGroup) -> frozenset[tuple[int, ...]]:
+    """Identify a pair of colors by the colors found they stand for."""
+    return frozenset((first.sources, second.sources))
 
 
 def _centered(widget: QWidget) -> QWidget:
@@ -194,6 +199,27 @@ class ColorStep(QWidget):
         self.legend_notice.hide()
         self._legend_dismissed = ""
         layout.addWidget(self.legend_notice)
+
+        self.similar_notice = QFrame()
+        self.similar_notice.setObjectName("similarNotice")
+        self.similar_notice.setAccessibleName("Aviso de cores parecidas")
+        similar_row = QHBoxLayout(self.similar_notice)
+        similar_row.setContentsMargins(16, 10, 16, 10)
+        similar_row.setSpacing(12)
+        similar_row.addWidget(make_label("ⓘ", "note-icon"))
+        self.similar_text = make_label("")
+        self.similar_text.setWordWrap(True)
+        similar_row.addWidget(self.similar_text, 1)
+        self.similar_merge_button = make_button("Juntar as duas", "note")
+        self.similar_merge_button.clicked.connect(self._merge_similar)
+        similar_row.addWidget(self.similar_merge_button)
+        self.similar_keep_button = make_button("Manter separadas")
+        self.similar_keep_button.clicked.connect(self._keep_similar)
+        similar_row.addWidget(self.similar_keep_button)
+        self.similar_notice.hide()
+        self._similar_kept: set[frozenset[tuple[int, ...]]] = set()
+        self._similar_rows: tuple[int, int] | None = None
+        layout.addWidget(self.similar_notice)
 
         controls = QHBoxLayout()
         controls.setSpacing(12)
@@ -394,6 +420,8 @@ class ColorStep(QWidget):
         self.doubt_notice.hide()
         self.legend_notice.hide()
         self._legend_dismissed = ""
+        self._similar_kept = set()
+        self.similar_notice.hide()
         self._list = None
         self.toast.hide()
         self._selection_changed()
@@ -443,7 +471,36 @@ class ColorStep(QWidget):
                 f"{points_text(total, halves)}"
             )
         self._show_doubts(colors)
+        self._show_similar(colors)
         self._selection_changed()
+
+    def _show_similar(self, colors: ColorList) -> None:
+        """Suggest joining the most alike pair the person did not keep apart."""
+        self._similar_rows = None
+        for pair in colors.similar_pairs():
+            first, second = colors.groups[pair.first], colors.groups[pair.second]
+            if _pair_key(first, second) in self._similar_kept:
+                continue
+            self._similar_rows = (pair.first, pair.second)
+            self.similar_text.setText(
+                f"“{first.name}” e “{second.name}” são muito parecidas. "
+                "Talvez sejam a mesma linha."
+            )
+            break
+        self.similar_notice.setVisible(self._similar_rows is not None)
+
+    def _merge_similar(self) -> None:
+        if self._similar_rows is not None:
+            self.merge_requested.emit(list(self._similar_rows))
+
+    def _keep_similar(self) -> None:
+        colors, rows = self._list, self._similar_rows
+        if colors is None or rows is None:
+            return
+        self._similar_kept.add(
+            _pair_key(colors.groups[rows[0]], colors.groups[rows[1]])
+        )
+        self._show_similar(colors)
 
     def _show_legend_gaps(self, colors: ColorList) -> None:
         """Warn about the colors whose count differs from the legend (RF14)."""

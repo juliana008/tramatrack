@@ -396,3 +396,45 @@ def test_half_stitches_show_apart_from_the_points(qapp: QApplication) -> None:
     assert step.table.item(0, COL_POINTS).text() == "4 pontos"  # type: ignore[union-attr]
     assert step.table.item(1, COL_POINTS).text() == "0 pontos · 6 meios pontos"  # type: ignore[union-attr]
     assert step.summary.text() == "2 cores · 4 pontos · 6 meios pontos"
+
+
+def _similar_colors() -> ColorList:
+    chart = ChartColors((WHITE, (250, 250, 250), RED), ((0, 1, 2, 2),))
+    return ColorList.of(chart)
+
+
+def test_suggests_merging_two_similar_colors(qapp: QApplication) -> None:
+    step = ColorStep()
+    asked: list[list[int]] = []
+    step.merge_requested.connect(asked.append)
+
+    step.show_colors(_similar_colors(), Sensitivity(5))
+
+    assert not step.similar_notice.isHidden()
+    assert step.similar_text.text() == (
+        "“Cor 1” e “Cor 2” são muito parecidas. Talvez sejam a mesma linha."
+    )
+    step.similar_merge_button.click()
+    assert asked == [[0, 1]]
+
+
+def test_no_suggestion_for_different_colors(qapp: QApplication) -> None:
+    step = ColorStep()
+
+    step.show_colors(COLORS, Sensitivity(5))
+
+    assert step.similar_notice.isHidden()
+
+
+def test_keeping_the_pair_apart_hides_the_suggestion(qapp: QApplication) -> None:
+    step = ColorStep()
+    colors = _similar_colors()
+    step.show_colors(colors, Sensitivity(5))
+
+    step.similar_keep_button.click()
+    step.show_colors(colors, Sensitivity(5))
+
+    assert step.similar_notice.isHidden()
+    step.clear()
+    step.show_colors(colors, Sensitivity(5))
+    assert not step.similar_notice.isHidden()
