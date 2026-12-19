@@ -330,6 +330,15 @@ class MainWindow(QMainWindow):
         self.color_list = self.color_list.set_fabric(row, fabric)
         self.import_wizard.color_step.keep_colors(self.color_list)
 
+    def _change_symbol(self, row: int, symbol: str) -> None:
+        if self.color_list is None:
+            return
+        try:
+            self.color_list = self.color_list.set_symbol(row, symbol)
+        except ValueError:
+            return
+        self.import_wizard.color_step.keep_colors(self.color_list)
+
     def _review_doubts(self) -> None:
         chart, grid, colors = self.imported_chart, self._read_grid, self.color_list
         if chart is None or grid is None or colors is None:
@@ -389,6 +398,7 @@ class MainWindow(QMainWindow):
         self.import_wizard.split_requested.connect(self._split_color)
         self.import_wizard.rename_requested.connect(self._rename_color)
         self.import_wizard.fabric_requested.connect(self._mark_fabric)
+        self.import_wizard.symbol_requested.connect(self._change_symbol)
         self.import_wizard.colors_undo_requested.connect(self._undo_colors)
         self.import_wizard.review_requested.connect(self._review_doubts)
         self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))

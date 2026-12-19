@@ -263,3 +263,32 @@ def test_symbol_column_shows_the_symbol_of_each_color() -> None:
     shown = [step.table.item(row, COL_SYMBOL).text() for row in range(2)]  # type: ignore[union-attr]
     assert shown == [group.symbol for group in colors.groups]
     assert len(set(shown)) == 2
+
+
+def test_clicking_a_symbol_opens_the_panel_and_picking_asks_for_it(
+    qapp: QApplication,
+) -> None:
+    colors = ColorList.of(ChartColors(((250, 250, 250), (200, 30, 40)), ((0, 1),)))
+    step = ColorStep()
+    step.show_colors(colors, Sensitivity())
+    asked = []
+    step.symbol_requested.connect(lambda row, symbol: asked.append((row, symbol)))
+
+    picker = step.open_symbol_picker(1)
+
+    assert picker is not None
+    taken = colors.groups[0].symbol
+    assert not picker.buttons[taken].isEnabled()
+    assert picker.buttons[colors.groups[1].symbol].isChecked()
+    picker.buttons["☂"].click()
+    assert asked == [(1, "☂")]
+
+
+def test_keep_colors_shows_the_new_symbol() -> None:
+    colors = ColorList.of(ChartColors(((250, 250, 250), (200, 30, 40)), ((0, 1),)))
+    step = ColorStep()
+    step.show_colors(colors, Sensitivity())
+
+    step.keep_colors(colors.set_symbol(0, "☂"))
+
+    assert step.table.item(0, COL_SYMBOL).text() == "☂"  # type: ignore[union-attr]

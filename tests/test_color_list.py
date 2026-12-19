@@ -195,3 +195,34 @@ def test_symbols_stay_with_their_color_after_a_rename_or_fabric_mark() -> None:
     edited = colors.rename(0, "Branco").set_fabric(0, True)
 
     assert [g.symbol for g in edited.groups] == [g.symbol for g in colors.groups]
+
+
+def test_set_symbol_changes_only_that_color() -> None:
+    colors = ColorList.of(FOUND)
+    edited = colors.set_symbol(0, "☂")
+
+    assert edited.groups[0].symbol == "☂"
+    assert [g.symbol for g in edited.groups[1:]] == [
+        g.symbol for g in colors.groups[1:]
+    ]
+
+
+def test_set_symbol_refuses_a_symbol_of_another_color_or_a_blank() -> None:
+    colors = ColorList.of(FOUND)
+
+    with pytest.raises(ValueError, match="another color"):
+        colors.set_symbol(0, colors.groups[1].symbol)
+    with pytest.raises(ValueError, match="needs a symbol"):
+        colors.set_symbol(0, "  ")
+    assert colors.set_symbol(0, colors.groups[0].symbol) is colors
+
+
+def test_a_merged_color_keeps_its_new_symbol_and_split_gives_it_to_the_first() -> None:
+    colors = ColorList.of(FOUND)
+    merged = colors.merge([0, 2]).set_symbol(0, "☂")
+
+    assert merged.groups[0].symbol == "☂"
+    assert merged.split(0).groups[0].symbol == "☂"
+    # The hidden part still owns its symbol, so no other color may take it.
+    with pytest.raises(ValueError, match="another color"):
+        merged.set_symbol(1, colors.groups[2].symbol)

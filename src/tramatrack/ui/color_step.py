@@ -27,6 +27,7 @@ from tramatrack.domain.colors import (
     Rgb,
     Sensitivity,
 )
+from tramatrack.ui.symbol_picker import SymbolPicker
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
 
@@ -109,6 +110,9 @@ class ColorStep(QWidget):
 
     fabric_requested = Signal(int, bool)
     """Emitted with the position of a color and whether it is the fabric."""
+
+    symbol_requested = Signal(int, str)
+    """Emitted with the position of a color and the symbol picked for it."""
 
     undo_requested = Signal()
     """Emitted when the person clicks "Desfazer" on the notice."""
@@ -220,6 +224,8 @@ class ColorStep(QWidget):
         layout.addWidget(self.table, 1)
 
         self._list: ColorList | None = None
+        self.picker: SymbolPicker | None = None
+        self.table.cellClicked.connect(self._cell_clicked)
         self.toast = Toast(self)
         self.toast.undo_requested.connect(self.undo_requested)
         self.merge_button.clicked.connect(self._merge)
@@ -259,8 +265,10 @@ class ColorStep(QWidget):
             symbol_item.setFont(SYMBOL_FONT)
             symbol_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             symbol_item.setData(
-                Qt.ItemDataRole.AccessibleTextRole, f"Símbolo {group.symbol}"
+                Qt.ItemDataRole.AccessibleTextRole,
+                f"Símbolo {group.symbol}. Clique para trocar",
             )
+            symbol_item.setToolTip("Clique para trocar o símbolo")
             self.table.setItem(row, COL_SYMBOL, symbol_item)
             name = QLineEdit(group.name)
             name.setObjectName("colorName")
@@ -292,6 +300,10 @@ class ColorStep(QWidget):
             colors: The list with the new names.
         """
         self._list = colors
+        for row, group in enumerate(colors.groups):
+            item = self.table.item(row, COL_SYMBOL)
+            if item is not None:
+                item.setText(group.symbol)
         self._refresh()
 
     def show_notice(self, text: str) -> None:
@@ -374,6 +386,35 @@ class ColorStep(QWidget):
             self.doubt_text.setText(
                 f"O app teve pouca certeza em {plural(len(cells), 'ponto', 'pontos')}."
             )
+
+    def open_symbol_picker(self, row: int) -> SymbolPicker | None:
+        """Open the panel to pick another symbol for a color.
+
+        Args:
+            row: Position of the color in the list.
+
+        Returns:
+            The panel, or None if there is no such color.
+        """
+        colors = self._list
+        if colors is None or not 0 <= row < len(colors.groups):
+            return None
+        if self.picker is not None:
+            self.picker.close()
+        picker = SymbolPicker(
+            colors.groups[row].symbol, colors.symbols_in_use(row), self
+        )
+        picker.chosen.connect(lambda symbol: self.symbol_requested.emit(row, symbol))
+        self.picker = picker
+        item = self.table.item(row, COL_SYMBOL)
+        if item is not None:
+            cell = self.table.visualItemRect(item)
+            picker.popup_at(self.table.viewport().mapToGlobal(cell.bottomLeft()))
+        return picker
+
+    def _cell_clicked(self, row: int, col: int) -> None:
+        if col == COL_SYMBOL:
+            self.open_symbol_picker(row)
 
     def _fabric_box(self, row: int) -> QCheckBox:
         holder = self.table.cellWidget(row, COL_FABRIC)
