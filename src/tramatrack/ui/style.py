@@ -147,6 +147,18 @@ QLineEdit[role="folder-field"] {{
     selection-background-color: {FOCUS};
     selection-color: #FFFFFF;
 }}
+QLineEdit[role="search"], QComboBox[role="status-filter"] {{
+    min-height: 40px;
+    padding: 0 10px;
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+    background: #FFFFFF;
+    selection-background-color: {FOCUS};
+    selection-color: #FFFFFF;
+}}
+QLineEdit[role="search"]:focus, QComboBox[role="status-filter"]:focus {{
+    border: 1px solid {FOCUS};
+}}
 QLabel[role="hint"] {{
     color: {MUTED};
     font-size: 13px;

@@ -1,15 +1,25 @@
 """Embroidery projects and the rules for their names (RF01)."""
 
 import re
+import unicodedata
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 
 COPY_SUFFIX = re.compile(r"^(?P<base>.+) \(cópia(?: (?P<number>\d+))?\)$")
 
 
 class InvalidProjectNameError(ValueError):
     """The project name is empty or made only of spaces."""
+
+
+class ProjectStatus(StrEnum):
+    """Situation of a project, as the person sets it (RF04)."""
+
+    IN_PROGRESS = "in_progress"
+    PAUSED = "paused"
+    COMPLETED = "completed"
 
 
 @dataclass(frozen=True)
@@ -25,6 +35,7 @@ class Project:
             it is in no folder ("Sem pasta").
         last_accessed_at: When the project was last opened, or None if it
             never was.
+        status: Situation stored for the project. Defaults to in progress.
     """
 
     id: int
@@ -33,6 +44,7 @@ class Project:
     trashed_at: datetime | None = None
     folder_id: int | None = None
     last_accessed_at: datetime | None = None
+    status: ProjectStatus = ProjectStatus.IN_PROGRESS
 
     @property
     def last_access(self) -> datetime:
@@ -89,3 +101,33 @@ def copy_name(name: str, taken: Collection[str]) -> str:
         candidate = f"{base} (cópia {number})"
         number += 1
     return candidate
+
+
+def fold_text(text: str) -> str:
+    """Return text in lower case and without accents, for searching.
+
+    Args:
+        text: Any text.
+
+    Returns:
+        The text so that "Crânio" and "cranio" become equal.
+    """
+    decomposed = unicodedata.normalize("NFD", text.casefold())
+    return "".join(c for c in decomposed if not unicodedata.combining(c))
+
+
+def matches_search(query: str, *texts: str) -> bool:
+    """Tell whether a search matches any of the given texts.
+
+    The search ignores case, accents and spaces around it. An empty search
+    matches everything.
+
+    Args:
+        query: What the person typed.
+        texts: Texts to look in, such as the project name and its folder name.
+
+    Returns:
+        True if the query is part of at least one text.
+    """
+    wanted = fold_text(query.strip())
+    return any(wanted in fold_text(text) for text in texts)

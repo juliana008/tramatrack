@@ -108,3 +108,18 @@ def test_nested_transaction_is_refused(tmp_path: Path) -> None:
         db.transaction(),
     ):
         pass
+
+
+def test_status_migration_keeps_existing_projects(tmp_path: Path) -> None:
+    from tramatrack.infrastructure.sqlite_database import MIGRATIONS
+
+    path = tmp_path / "old.db"
+    with Database.open(path, MIGRATIONS[:3]) as old, old.transaction() as conn:
+        conn.execute(
+            "INSERT INTO project (name, created_at) VALUES ('Antigo', '2026-01-01')"
+        )
+
+    with Database.open(path) as db, db.transaction() as conn:
+        assert db.schema_version == len(MIGRATIONS)
+        row = conn.execute("SELECT name, status FROM project").fetchone()
+    assert tuple(row) == ("Antigo", "in_progress")

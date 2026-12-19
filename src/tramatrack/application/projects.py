@@ -1,11 +1,17 @@
 """Use cases to create, rename, duplicate and delete projects (RF01)."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from tramatrack.application.ports import ProjectFiles, ProjectRepository
-from tramatrack.domain.project import Project, clean_name, copy_name
+from tramatrack.domain.project import (
+    Project,
+    ProjectStatus,
+    clean_name,
+    copy_name,
+    matches_search,
+)
 
 
 class ProjectNotFoundError(LookupError):
@@ -28,6 +34,16 @@ class ProjectSummary:
 
     project: Project
     percent_done: int = 0
+
+    @property
+    def status(self) -> ProjectStatus:
+        """Situation shown to the person: a finished chart is completed."""
+        if self.percent_done >= FULL_PERCENT:
+            return ProjectStatus.COMPLETED
+        return self.project.status
+
+
+FULL_PERCENT = 100
 
 
 def utc_now() -> datetime:
@@ -175,19 +191,71 @@ class ManageProjects:
         self._repository.record_access(project_id, now)
         return replace(project, last_accessed_at=now)
 
-    def list_projects(self, folder_id: int | None = None) -> list[ProjectSummary]:
+    def list_projects(
+        self,
+        folder_id: int | None = None,
+        search: str = "",
+        status: ProjectStatus | None = None,
+        folder_names: Mapping[int, str] | None = None,
+    ) -> list[ProjectSummary]:
         """List the projects outside the trash, last access first.
 
         Args:
             folder_id: Only the projects of this folder, or None for all.
+            search: Only the projects whose name, or folder name, contains
+                this text, ignoring case and accents. Empty keeps all.
+            status: Only the projects in this situation, or None for all.
+            folder_names: Name of each folder by identifier, so that the
+                search also looks at the folder name.
 
         Returns:
             One summary per project, most recently accessed first.
         """
-        return [
+        names = folder_names or {}
+        summaries = [
             ProjectSummary(project)
             for project in self._repository.list_outside_trash(folder_id)
         ]
+        return [
+            summary
+            for summary in summaries
+            if (status is None or summary.status == status)
+            and matches_search(
+                search,
+                summary.project.name,
+                names.get(summary.project.folder_id, "")
+                if summary.project.folder_id is not None
+                else "",
+            )
+        ]
+
+    def pause(self, project_id: int) -> None:
+        """Mark a project as paused.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Raises:
+            ProjectNotFoundError: If the project does not exist.
+            ProjectInTrashError: If the project is in the trash.
+        """
+        self._set_status(project_id, ProjectStatus.PAUSED)
+
+    def resume(self, project_id: int) -> None:
+        """Mark a paused project as in progress again.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Raises:
+            ProjectNotFoundError: If the project does not exist.
+            ProjectInTrashError: If the project is in the trash.
+        """
+        self._set_status(project_id, ProjectStatus.IN_PROGRESS)
+
+    def _set_status(self, project_id: int, status: ProjectStatus) -> None:
+        self._outside_trash(project_id)
+        self._repository.set_status(project_id, status)
 
     def _outside_trash(self, project_id: int) -> Project:
         project = self._repository.get(project_id)

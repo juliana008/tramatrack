@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Protocol
 
 from tramatrack.domain.folder import Folder
-from tramatrack.domain.project import Project
+from tramatrack.domain.project import Project, ProjectStatus
 
 
 class ProjectRepository(Protocol):
@@ -104,6 +104,15 @@ class ProjectRepository(Protocol):
         Args:
             project_id: Identifier of the project.
             accessed_at: When the project was opened.
+        """
+        ...
+
+    def set_status(self, project_id: int, status: ProjectStatus) -> None:
+        """Save the situation of a project.
+
+        Args:
+            project_id: Identifier of the project.
+            status: New situation.
         """
         ...
 

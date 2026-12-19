@@ -4,10 +4,10 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
-from tramatrack.domain.project import Project
+from tramatrack.domain.project import Project, ProjectStatus
 from tramatrack.infrastructure.sqlite_database import Database
 
-COLUMNS = "id, name, created_at, trashed_at, folder_id, last_accessed_at"
+COLUMNS = "id, name, created_at, trashed_at, folder_id, last_accessed_at, status"
 
 
 def _to_text(moment: datetime) -> str:
@@ -19,7 +19,15 @@ def _to_moment(text: str | None) -> datetime | None:
 
 
 def _to_project(row: Sequence[Any]) -> Project:
-    project_id, name, created_at, trashed_at, folder_id, last_accessed_at = row
+    (
+        project_id,
+        name,
+        created_at,
+        trashed_at,
+        folder_id,
+        last_accessed_at,
+        status,
+    ) = row
     return Project(
         id=int(project_id),
         name=str(name),
@@ -27,6 +35,7 @@ def _to_project(row: Sequence[Any]) -> Project:
         trashed_at=_to_moment(trashed_at),
         folder_id=None if folder_id is None else int(folder_id),
         last_accessed_at=_to_moment(last_accessed_at),
+        status=ProjectStatus(status),
     )
 
 
@@ -189,6 +198,19 @@ class SqliteProjectRepository:
             conn.execute(
                 "UPDATE project SET last_accessed_at = ? WHERE id = ?",
                 (_to_text(accessed_at), project_id),
+            )
+
+    def set_status(self, project_id: int, status: ProjectStatus) -> None:
+        """Save the situation of a project.
+
+        Args:
+            project_id: Identifier of the project.
+            status: New situation.
+        """
+        with self._database.transaction() as conn:
+            conn.execute(
+                "UPDATE project SET status = ? WHERE id = ?",
+                (status.value, project_id),
             )
 
     def list_outside_trash(self, folder_id: int | None = None) -> list[Project]:
