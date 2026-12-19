@@ -1,13 +1,13 @@
 """Projects saved in the SQLite database (ADR 002)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
 from tramatrack.domain.project import Project
 from tramatrack.infrastructure.sqlite_database import Database
 
-COLUMNS = "id, name, created_at, trashed_at"
+COLUMNS = "id, name, created_at, trashed_at, folder_id"
 
 
 def _to_text(moment: datetime) -> str:
@@ -15,12 +15,13 @@ def _to_text(moment: datetime) -> str:
 
 
 def _to_project(row: Sequence[Any]) -> Project:
-    project_id, name, created_at, trashed_at = row
+    project_id, name, created_at, trashed_at, folder_id = row
     return Project(
         id=int(project_id),
         name=str(name),
         created_at=datetime.fromisoformat(created_at),
         trashed_at=None if trashed_at is None else datetime.fromisoformat(trashed_at),
+        folder_id=None if folder_id is None else int(folder_id),
     )
 
 
@@ -86,10 +87,43 @@ class SqliteProjectRepository:
         with self._database.transaction() as conn:
             conn.execute("UPDATE project SET name = ? WHERE id = ?", (name, project_id))
 
+    def move_to_folder(self, project_id: int, folder_id: int | None) -> None:
+        """Put a project in a folder, or take it out of any folder.
+
+        Args:
+            project_id: Identifier of the project.
+            folder_id: Identifier of an existing folder, or None for no folder.
+
+        Raises:
+            sqlite3.IntegrityError: If the folder does not exist.
+        """
+        with self._database.transaction() as conn:
+            conn.execute(
+                "UPDATE project SET folder_id = ? WHERE id = ?", (folder_id, project_id)
+            )
+
+    def count_by_folder(self) -> Mapping[int | None, int]:
+        """Count the projects outside the trash in each folder.
+
+        Returns:
+            The number of projects per folder identifier, with None for the
+            projects in no folder. Folders without projects are left out.
+        """
+        with self._database.transaction() as conn:
+            rows = conn.execute(
+                "SELECT folder_id, count(*) FROM project "
+                "WHERE trashed_at IS NULL GROUP BY folder_id"
+            ).fetchall()
+        return {
+            None if folder_id is None else int(folder_id): int(count)
+            for folder_id, count in rows
+        }
+
     def duplicate(self, source_id: int, name: str, created_at: datetime) -> Project:
         """Save a new project with a copy of the data of another one.
 
-        The copy is never in the trash. Tables added for later requirements
+        The copy is never in the trash and is in the same folder as the
+        source. Tables added for later requirements
         must copy their rows for the project here, in the same transaction.
 
         Args:
@@ -105,8 +139,8 @@ class SqliteProjectRepository:
         """
         with self._database.transaction() as conn:
             row = conn.execute(
-                f"INSERT INTO project (name, created_at) "
-                f"SELECT ?, ? FROM project WHERE id = ? "
+                f"INSERT INTO project (name, created_at, folder_id) "
+                f"SELECT ?, ?, folder_id FROM project WHERE id = ? "
                 f"RETURNING {COLUMNS}",
                 (name, _to_text(created_at), source_id),
             ).fetchone()
