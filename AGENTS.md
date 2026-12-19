@@ -42,17 +42,23 @@ Run ruff check ., ruff format --check ., mypy and pytest. All must pass.
 
 ## Issue workflow
 
-Run this when Juliana asks for the next issue (or runs /proxima-issue). One issue per run.
+Run this for one issue: when Juliana asks for the next issue (or runs /proxima-issue), and for each issue of a queue run (/fila, see "Queue run" below).
 
 1. `git switch main` and `git pull`. If an earlier PR from the queue is still open, check it with `gh pr checks`: wait if CI is running, fix it if CI failed, and only then go on.
 2. Take the first open issue in the queue below (`gh issue view <n>`). Skip closed ones.
-3. Read the issue, the ADRs in docs/adr and the code it touches.
+3. Read the issue with its comments (`gh issue view <n> --comments`), the ADRs in docs/adr and the code it touches. The issue body and its comments are the source of the spec and of every decision.
 4. Create the branch `<type>/<n>-<short-name>` (feat for requirements, chore/ci/docs/fix when it fits).
 5. Implement it with tests, inside the layers of ADR 001.
 6. Run `ruff check .`, `ruff format --check .`, `mypy` and `pytest` until all pass.
 7. Commit in English with conventional commits. Never use --no-verify, never force push, never credit a co-author or an AI.
 8. Push, open the PR with `gh pr create --title "<conventional title>" --body "Closes #<n>"` plus a short summary, then `gh pr merge --auto --squash`.
-9. Report to Juliana: the issue, the PR link, what was done and any choice made. Then stop.
+9. Report to Juliana: the issue, the PR link, what was done and any choice made. Then continue with the next issue unless running /proxima-issue.
+
+### While working on an issue
+
+- Commit and push to the issue branch after every step that works (all four checks passing), with conventional commits. The squash merge joins them into one commit on main.
+- After every step, post the progress on the issue: what is done and what is left, in a comment that starts with `**Progresso:**`. Keep one progress comment per issue: update it with `gh issue comment <n> --edit-last --body-file <file>`. That flag edits your last comment on the issue, so use it only when that comment is the progress comment; after a question or a decision comment, post a new progress comment instead.
+- When you stop to ask Juliana something, post the question on the issue in a comment that starts with `**Pergunta:**`. When she answers, post the decision in a comment that starts with `**Decisão:**`. Decisions live on the issue, never only in the conversation.
 
 Stop and ask Juliana before:
 - any UI or UX choice the approved prototype does not cover;
@@ -60,6 +66,26 @@ Stop and ask Juliana before:
 - changing an ADR or anything outside the issue's scope;
 - anything about where user data or charts are stored;
 - a CI failure you cannot fix in two tries.
+
+## Queue run
+
+Run this when Juliana runs /fila. It works through the whole queue without waiting for her, and a new session that runs /fila picks up exactly where the last one stopped.
+
+### Starting or resuming
+
+1. Run `git status` and `git branch`. An issue branch with uncommitted changes, or with commits that are not on main, is the issue in progress. Ignore branches whose PR is already merged (`gh pr list --head <branch> --state merged`), because a squash merge leaves their commits off main. For the issue in progress, read its last progress comment (`gh issue view <n> --comments`), check the diff against main, and continue from where it stopped, without starting over.
+2. If a PR from the queue is open (`gh pr list --state open`), deal with it first: wait for CI, fix it if it failed, and confirm the merge.
+3. If an issue has a `**Pergunta:**` comment with no `**Decisão:**` comment after it, ask Juliana again before going on with that issue.
+4. Only then take the next open issue in the queue.
+
+### For each issue
+
+1. Run the issue workflow in a subagent, to keep the main context small. Give it the issue number, any decisions already made, and the instruction to follow "Issue workflow" and "While working on an issue". It returns the PR link and the choices it made. If it hits a "Stop and ask Juliana" case, it posts the `**Pergunta:**` comment, commits and pushes the work that passes, and returns the question instead of a PR.
+2. When a question comes back, ask Juliana. When she answers, post the `**Decisão:**` comment and resume the same issue in a new subagent, from where the last one stopped.
+3. After each PR, wait for CI with `gh pr checks <n> --watch`. Confirm the merge with `gh pr view <n> --json state` (auto-merge can take a moment after the checks pass). If CI failed, fix it on the same branch; after two failed tries, ask Juliana.
+4. Run `git switch main` and `git pull`, then go to the next issue.
+
+Stop only to ask Juliana something (the "Stop and ask Juliana" cases still apply) or when the MVP 1 queue is done. When she answers, continue the queue from where it stopped. At the end of MVP 1, send her a summary of everything that was merged and how to test the app.
 
 ### Queue (MVP 1, in order)
 
