@@ -10,6 +10,7 @@ import numpy.typing as npt
 
 from tramatrack.application.page_stitching import StitchingError, stitch_pages
 from tramatrack.domain.grid import Grid
+from tramatrack.domain.grid_size_hint import GridSizeHint
 from tramatrack.domain.legend import LegendEntry
 
 
@@ -87,6 +88,8 @@ class ChartImage:
             ImportChart joins them into one chart (RF15).
         legend: The lines of the legend printed in the file, from the text of
             a PDF (RF13). Empty when the file has none or is only a picture.
+        size_hint: The grid size the file states, or its border numbers
+            imply (RF58), or None when it says none.
     """
 
     pixels: npt.NDArray[np.uint8]
@@ -96,6 +99,7 @@ class ChartImage:
     exact: ExactCells | None = None
     pages: tuple[npt.NDArray[np.uint8], ...] = ()
     legend: tuple[LegendEntry, ...] = ()
+    size_hint: GridSizeHint | None = None
 
     @property
     def width(self) -> int:
