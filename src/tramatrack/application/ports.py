@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Protocol
 
 from tramatrack.domain.folder import Folder
-from tramatrack.domain.project import Project, ProjectStatus
+from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
 
 
 class ProjectRepository(Protocol):
@@ -113,6 +113,15 @@ class ProjectRepository(Protocol):
         Args:
             project_id: Identifier of the project.
             status: New situation.
+        """
+        ...
+
+    def set_designer(self, project_id: int, designer: DesignerCredit) -> None:
+        """Save the designer credit of a project.
+
+        Args:
+            project_id: Identifier of the project.
+            designer: New credit.
         """
         ...
 

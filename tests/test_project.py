@@ -62,3 +62,11 @@ def test_search_ignores_case_accents_and_spaces() -> None:
     assert matches_search("natal", "Presente", "Natal")
     assert matches_search("", "Qualquer")
     assert not matches_search("rato", "Gato")
+
+
+def test_credit_is_cleaned_and_empty_when_nothing_is_informed() -> None:
+    from tramatrack.domain.project import DesignerCredit, clean_credit
+
+    assert clean_credit("  Ana  ", " Loja X ") == DesignerCredit("Ana", "Loja X")
+    assert clean_credit(" ", "").is_empty
+    assert not DesignerCredit("Ana").is_empty

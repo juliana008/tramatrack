@@ -107,3 +107,21 @@ def test_migration_3_adds_last_access_to_existing_projects(tmp_path: Path) -> No
     assert project is not None
     assert project.last_accessed_at is None
     assert project.last_access == project.created_at
+
+
+def test_designer_credit_is_saved_and_copied_by_duplicate(
+    repository: SqliteProjectRepository,
+) -> None:
+    from tramatrack.domain.project import DesignerCredit
+
+    project = repository.add("Enfeite", CREATED)
+    assert project.designer.is_empty
+
+    credit = DesignerCredit("Ana", "Loja X")
+    repository.set_designer(project.id, credit)
+    copy = repository.duplicate(project.id, "Enfeite (cópia)", CREATED)
+
+    saved = repository.get(project.id)
+    assert saved is not None
+    assert saved.designer == credit
+    assert copy.designer == credit

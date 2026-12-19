@@ -327,3 +327,25 @@ def test_search_looks_at_the_name_and_the_folder_name(
 def test_a_full_chart_counts_as_completed() -> None:
     summary = ProjectSummary(Project(1, "x", START), percent_done=100)
     assert summary.status == ProjectStatus.COMPLETED
+
+
+def test_set_designer_saves_a_clean_credit(
+    projects: ManageProjects, repository: SqliteProjectRepository
+) -> None:
+    project = projects.create("Enfeite")
+
+    updated = projects.set_designer(project.id, " Ana ", " Loja X ")
+
+    assert updated.designer.name == "Ana"
+    assert updated.designer.source == "Loja X"
+    assert repository.get(project.id) == updated
+    with pytest.raises(ProjectNotFoundError):
+        projects.set_designer(999, "Ana", "")
+
+
+def test_set_designer_refuses_a_project_in_the_trash(projects: ManageProjects) -> None:
+    project = projects.create("Enfeite")
+    projects.delete(project.id)
+
+    with pytest.raises(ProjectInTrashError):
+        projects.set_designer(project.id, "Ana", "")

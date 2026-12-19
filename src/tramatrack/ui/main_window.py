@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QMainWindow,
@@ -31,6 +32,8 @@ from tramatrack.application.projects import ManageProjects
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
+from tramatrack.domain.project import Project
+from tramatrack.ui.credit_dialog import CreditDialog
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
 from tramatrack.ui.projects_presenter import ProjectsPresenter
@@ -142,6 +145,8 @@ class MainWindow(QMainWindow):
         self.doubt_dialog: DoubtReviewDialog | None = None
         self._calibrate = calibrate or self._ask_calibration
         self._current = Screen.PROJECTS
+        self._projects = projects
+        self._project: Project | None = None
         self._projects_presenter: ProjectsPresenter | None = None
         if projects is not None and folders is not None:
             self._projects_presenter = ProjectsPresenter(
@@ -171,8 +176,23 @@ class MainWindow(QMainWindow):
         self._current = screen
 
     def _open_project(self, project_id: int) -> None:
-        del project_id  # The project screen does not show data yet.
+        if self._projects is not None:
+            project = self._projects.open(project_id)
+            self._project = project
+            self.project_page.show_project(project.name, project.designer)
         self.show_screen(Screen.PROJECT)
+
+    def _edit_credit(self) -> None:
+        if self._projects is None or self._project is None:
+            return
+        dialog = CreditDialog(self._project.designer, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        credit = dialog.credit()
+        self._project = self._projects.set_designer(
+            self._project.id, credit.name, credit.source
+        )
+        self.project_page.show_project(self._project.name, self._project.designer)
 
     def _back_to_projects(self) -> None:
         if self._projects_presenter is not None:
@@ -466,6 +486,7 @@ class MainWindow(QMainWindow):
         self.import_wizard.review_requested.connect(self._review_doubts)
         self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
+        self.project_page.credit_button.clicked.connect(self._edit_credit)
         self.project_page.history_button.clicked.connect(
             lambda: self.show_screen(Screen.HISTORY)
         )

@@ -25,7 +25,7 @@ from tramatrack.domain.color_list import ColorList
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.grid_size_hint import GridSizeHint
-from tramatrack.domain.project import ProjectStatus
+from tramatrack.domain.project import DesignerCredit, ProjectStatus
 from tramatrack.ui.color_step import ColorStep
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
@@ -702,14 +702,51 @@ class ProjectPage(QWidget):
         self.projects_button = make_button("Projetos", "link")
         top_bar.addWidget(self.projects_button)
         top_bar.addSpacing(24)
-        top_bar.addWidget(make_label("Projeto", "heading"))
+        title = QVBoxLayout()
+        title.setSpacing(0)
+        self.title_label = make_label("Projeto", "heading")
+        self.credit_label = make_label("", "muted")
+        self.credit_label.setVisible(False)
+        title.addWidget(self.title_label)
+        title.addWidget(self.credit_label)
+        top_bar.addLayout(title)
         top_bar.addStretch(1)
+        self.credit_button = make_button("Dados do gráfico")
+        top_bar.addWidget(self.credit_button)
         self.history_button = make_button("Histórico")
         self.threads_button = make_button("Linhas")
         top_bar.addWidget(self.history_button)
         top_bar.addWidget(self.threads_button)
         layout.addLayout(top_bar)
         layout.addStretch(1)
+
+    def show_project(self, name: str, credit: DesignerCredit) -> None:
+        """Show the project name and, when informed, the designer credit.
+
+        Args:
+            name: Project name.
+            credit: Designer credit. Nothing is shown when it is empty.
+        """
+        self.title_label.setText(name)
+        self.credit_label.setText(credit_line(credit))
+        self.credit_label.setVisible(not credit.is_empty)
+
+
+def credit_line(credit: DesignerCredit) -> str:
+    """Return the credit as one line, such as "Designer: Ana · Fonte: Loja X".
+
+    Args:
+        credit: Designer credit.
+
+    Returns:
+        The line, or an empty text when nothing is informed.
+    """
+    parts = []
+    if credit.name:
+        parts.append(f"Designer: {credit.name}")
+    if credit.source:
+        parts.append(f"Fonte: {credit.source}")
+    return " · ".join(parts)
 
 
 class HistoryPage(_Page):
