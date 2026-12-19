@@ -2,6 +2,7 @@ import pytest
 
 from tramatrack.domain.color_list import ColorList, DoubtfulCell, InvalidMergeError
 from tramatrack.domain.colors import CellDoubt, ChartColors
+from tramatrack.domain.legend import LegendEntry
 
 A, B, C = (250, 250, 250), (200, 30, 40), (30, 120, 60)
 FOUND = ChartColors((A, B, C), ((0, 1, 2), (2, 2, 0)))
@@ -226,3 +227,37 @@ def test_a_merged_color_keeps_its_new_symbol_and_split_gives_it_to_the_first() -
     # The hidden part still owns its symbol, so no other color may take it.
     with pytest.raises(ValueError, match="another color"):
         merged.set_symbol(1, colors.groups[2].symbol)
+
+
+def _legend_list(*entries: LegendEntry, tolerance: float = 5.0) -> ColorList:
+    found = ChartColors(((255, 0, 0), (0, 0, 255)), ((0, 1),))
+    return ColorList.of(found, entries, tolerance)
+
+
+def test_a_legend_line_fills_the_brand_and_code_of_the_nearest_color() -> None:
+    colors = _legend_list(LegendEntry((250, 2, 0), "DMC", "666"))
+
+    assert (colors.groups[0].brand, colors.groups[0].code) == ("DMC", "666")
+    assert (colors.groups[1].brand, colors.groups[1].code) == ("", "")
+    assert colors.groups[0].name == "Cor 1"
+
+
+def test_a_legend_line_far_from_every_color_is_ignored() -> None:
+    colors = _legend_list(LegendEntry((0, 200, 0), "DMC", "700"))
+
+    assert all(group.code == "" for group in colors.groups)
+
+
+def test_a_color_repeated_in_the_legend_keeps_the_first_code() -> None:
+    colors = _legend_list(
+        LegendEntry((255, 0, 0), "DMC", "666"),
+        LegendEntry((254, 0, 0), "Anchor", "46"),
+    )
+
+    assert (colors.groups[0].brand, colors.groups[0].code) == ("DMC", "666")
+
+
+def test_a_merged_color_keeps_the_line_of_its_first_part() -> None:
+    colors = _legend_list(LegendEntry((255, 0, 0), "DMC", "666")).merge([0, 1])
+
+    assert colors.groups[0].code == "666"

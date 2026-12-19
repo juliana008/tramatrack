@@ -9,8 +9,10 @@ from tramatrack.domain.colors import (
     ChartColors,
     Sensitivity,
 )
+from tramatrack.domain.legend import LegendEntry
 from tramatrack.ui.color_step import (
     COL_COLOR,
+    COL_LINE,
     COL_NAME,
     COL_POINTS,
     COL_SPLIT,
@@ -324,3 +326,15 @@ def test_clearing_brings_the_slider_back(qapp: QApplication) -> None:
 
     assert not step.sensitivity_controls.isHidden()
     assert step.exact_note.isHidden()
+
+
+def test_shows_the_line_read_from_the_legend_or_a_dash(qapp: QApplication) -> None:
+    step = ColorStep()
+    colors = ColorList.of(CHART, (LegendEntry(RED, "Anchor", "00046"),), 5.0)
+
+    step.show_colors(colors, Sensitivity(5))
+
+    first, second = step.table.item(0, COL_LINE), step.table.item(1, COL_LINE)
+    assert first is not None and second is not None
+    assert first.text() == "—"
+    assert second.text() == "Anchor 00046"

@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 
 from tramatrack.domain.colors import CellDoubt, ChartColors, Rgb
+from tramatrack.domain.legend import LegendEntry, color_distance
 from tramatrack.domain.symbols import symbol_for
 
 
@@ -63,6 +64,9 @@ class ColorGroup:
         fabric: Whether it is the fabric, so it is not stitched (RF12).
         symbol: The symbol that marks it, different for each color (RF18).
             A merged color keeps the one of its first part.
+        brand: The thread brand read from the legend, empty when unknown (RF13).
+        code: The thread code read from the legend, empty when unknown.
+            A merged color keeps those of its first part.
     """
 
     name: str
@@ -72,6 +76,8 @@ class ColorGroup:
     parts: tuple["ColorGroup", ...] = ()
     fabric: bool = False
     symbol: str = ""
+    brand: str = ""
+    code: str = ""
 
     @property
     def merged(self) -> bool:
@@ -97,17 +103,30 @@ class ColorList:
     choices: tuple[CellChoice, ...] = ()
 
     @classmethod
-    def of(cls, found: ChartColors) -> "ColorList":
+    def of(
+        cls,
+        found: ChartColors,
+        legend: tuple[LegendEntry, ...] = (),
+        tolerance: float = 0.0,
+    ) -> "ColorList":
         """Start a list with one color for each color found.
 
         Args:
             found: The colors found on the chart.
+            legend: The lines of the legend of the file, if it has one.
+                Each fills the brand and code of the color nearest to its
+                swatch, if that color is within the tolerance. A line with
+                no such color is ignored, and a color already filled keeps
+                what the first line gave it (RF13).
+            tolerance: Largest color difference (CIELAB Delta E) between a
+                swatch and a color for the line to belong to it.
 
         Returns:
             The list, with names "Cor 1", "Cor 2" and so on, and a symbol
             for each color.
         """
         counts = found.counts
+        lines = _match_legend(found.palette, legend, tolerance)
         groups = tuple(
             ColorGroup(
                 f"Cor {index + 1}",
@@ -115,6 +134,8 @@ class ColorList:
                 (index,),
                 counts[index],
                 symbol=symbol_for(index),
+                brand=lines[index].brand if index in lines else "",
+                code=lines[index].code if index in lines else "",
             )
             for index, rgb in enumerate(found.palette)
         )
@@ -340,6 +361,8 @@ class ColorList:
             count=sum(group.count for group in picked),
             parts=parts,
             symbol=first.symbol,
+            brand=first.brand,
+            code=first.code,
         )
         groups = [
             joined if index == chosen[0] else group
@@ -378,3 +401,19 @@ class ColorList:
     def _with(self, index: int, group: ColorGroup) -> "ColorList":
         groups = self.groups[:index] + (group,) + self.groups[index + 1 :]
         return replace(self, groups=groups)
+
+
+def _match_legend(
+    palette: tuple[Rgb, ...], legend: tuple[LegendEntry, ...], tolerance: float
+) -> dict[int, LegendEntry]:
+    """Give each legend line the color nearest to its swatch, first line first."""
+    lines: dict[int, LegendEntry] = {}
+    for entry in legend:
+        if not palette:
+            break
+        distance, index = min(
+            (color_distance(entry.rgb, rgb), index) for index, rgb in enumerate(palette)
+        )
+        if distance <= tolerance and index not in lines:
+            lines[index] = entry
+    return lines
