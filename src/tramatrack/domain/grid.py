@@ -1,7 +1,7 @@
 """The grid of a chart: where it lies on the page and how many cells it has."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 Point = tuple[float, float]
 """A position on the chart image, as x and y in pixels."""
@@ -82,6 +82,21 @@ class Grid:
     def cell_count(self) -> int:
         """Number of cells of the grid."""
         return self.cols * self.rows
+
+    def with_size(self, cols: int, rows: int) -> "Grid":
+        """Return the same corners divided into another number of cells.
+
+        Args:
+            cols: New number of columns.
+            rows: New number of rows.
+
+        Returns:
+            A new grid with the same corners.
+
+        Raises:
+            InvalidGridError: If there are no columns or rows.
+        """
+        return replace(self, cols=cols, rows=rows)
 
     def cell_center(self, row: int, col: int) -> Point:
         """Return the center of a cell on the image.
