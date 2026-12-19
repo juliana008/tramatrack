@@ -1,5 +1,6 @@
 """ChartReader for PDF files, scanned or vector."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -19,11 +20,12 @@ POINTS_PER_INCH = 72
 
 
 class PdfChartReader:
-    """Read the first page of a PDF with PyMuPDF.
+    """Read the pages of a PDF with PyMuPDF.
 
     A scanned page (only a picture) gives the picture at its own resolution.
     A vector page is drawn at 200 dpi, smaller if the page is huge, and its
-    grid and cell colors are also read from the drawing itself (RF16).
+    grid and cell colors of the first page are also read from the drawing
+    itself (RF16).
     """
 
     def can_read(self, path: Path) -> bool:
@@ -37,7 +39,8 @@ class PdfChartReader:
             path: The file.
 
         Returns:
-            The chart as RGB pixels.
+            The first page as RGB pixels and, when there are several pages,
+            the pixels of all of them in ``pages``.
 
         Raises:
             UnreadableFileError: If the PDF is damaged, protected or empty.
@@ -47,30 +50,42 @@ class PdfChartReader:
                 if document.needs_pass or document.page_count < 1:
                     msg = f"Cannot open {path.name}"
                     raise UnreadableFileError(msg)
-                page = document[0]
-                scanned = _scanned_picture(document, page)
-                if scanned is not None:
-                    pixmap, dpi = scanned
-                    pixels = _to_rgb(pixmap)
-                    return ChartImage(
-                        pixels, ChartKind.SCANNED_PDF, document.page_count, dpi
-                    )
-                scale = _render_scale(page)
-                pixmap = page.get_pixmap(
-                    matrix=pymupdf.Matrix(scale, scale), alpha=False
+                first = _read_page(document, 0, exact=True)
+                if document.page_count == 1:
+                    return first
+                pages = (
+                    first.pixels,
+                    *(
+                        _read_page(document, index, exact=False).pixels
+                        for index in range(1, document.page_count)
+                    ),
                 )
-                return ChartImage(
-                    _to_rgb(pixmap),
-                    ChartKind.VECTOR_PDF,
-                    document.page_count,
-                    float(RENDER_DPI),
-                    read_exact_cells(page, scale),
-                )
+                return replace(first, page_count=document.page_count, pages=pages)
         except UnreadableFileError:
             raise
         except (RuntimeError, ValueError, OSError) as error:
             msg = f"Cannot read PDF {path.name}"
             raise UnreadableFileError(msg) from error
+
+
+def _read_page(document: pymupdf.Document, index: int, *, exact: bool) -> ChartImage:
+    """Read one page as a chart."""
+    page = document[index]
+    scanned = _scanned_picture(document, page)
+    if scanned is not None:
+        pixmap, dpi = scanned
+        return ChartImage(
+            _to_rgb(pixmap), ChartKind.SCANNED_PDF, document.page_count, dpi
+        )
+    scale = _render_scale(page)
+    pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+    return ChartImage(
+        _to_rgb(pixmap),
+        ChartKind.VECTOR_PDF,
+        document.page_count,
+        float(RENDER_DPI),
+        read_exact_cells(page, scale) if exact else None,
+    )
 
 
 def _scanned_picture(

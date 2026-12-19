@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
@@ -9,7 +10,12 @@ from synthetic.cases import CASES
 from synthetic.files import save_image, save_vector_pdf
 from synthetic.generator import ChartSpec, generate
 from tramatrack.__main__ import main
-from tramatrack.application.chart_import import ChartImage, ImportChart
+from tramatrack.application.chart_import import (
+    ChartImage,
+    ChartKind,
+    ImportChart,
+    PagesNotJoinedError,
+)
 from tramatrack.application.color_identification import IdentifyColors
 from tramatrack.application.grid_detection import (
     DetectGrid,
@@ -544,3 +550,32 @@ def test_a_vector_pdf_shows_its_exact_colors(
     assert not window.color_reading.exact
     assert not step.sensitivity_controls.isHidden()
     assert step.exact_note.isHidden()
+
+
+def test_pages_that_do_not_join_can_be_imported_as_the_first_page(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    first = ChartImage(np.full((20, 20, 3), 255, np.uint8), ChartKind.VECTOR_PDF)
+
+    class Importer:
+        def run(self, path: Path) -> ChartImage:
+            raise PagesNotJoinedError(first)
+
+    asked: list[Path] = []
+
+    def ask(path: Path) -> bool:
+        asked.append(path)
+        return True
+
+    file = tmp_path / "a.pdf"
+    main_window = MainWindow(
+        chart_importer=Importer(),  # type: ignore[arg-type]
+        choose_file=lambda: file,
+        ask_first_page=ask,
+    )
+    main_window.projects_page.choose_file_button.click()
+
+    assert asked == [file]
+    assert main_window.imported_chart is first
+    assert main_window.current_screen is Screen.IMPORT
+    main_window.deleteLater()
