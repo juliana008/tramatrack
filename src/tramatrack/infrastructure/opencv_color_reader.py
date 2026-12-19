@@ -19,6 +19,13 @@ Grouping the tones, in CIELAB, where distances follow what the eye sees:
 2. Refinement. Each tone moves to the nearest group, groups move to the mean
    of their tones, and groups closer than the tolerance are merged, until
    nothing changes.
+
+Cells in doubt (RF53):
+
+1. Between two colors. The tone of the cell is almost as close to another
+   color as to its own.
+2. Rare colors. A color of only a few cells, near another color, is often a
+   stain or a watermark over a cell, so its cells are in doubt.
 """
 
 import cv2
@@ -27,7 +34,7 @@ import numpy.typing as npt
 
 from tramatrack.application.chart_import import ChartImage
 from tramatrack.application.color_identification import CellSamples
-from tramatrack.domain.colors import ChartColors
+from tramatrack.domain.colors import CellDoubt, ChartColors
 from tramatrack.domain.grid import Grid
 
 FloatArray = npt.NDArray[np.float64]
@@ -51,6 +58,17 @@ MIN_PAPER_LEVEL = 80.0
 QUANTUM = 0.5
 """Tones closer than this, in Delta E, are handled as one to save time."""
 MAX_ROUNDS = 20
+
+DOUBT_SHARE = 0.4
+"""A cell is in doubt when its tone has come this share of the way from its
+color to the nearest other one (half the way is right between them)."""
+MIN_DOUBT_DELTA = 2.0
+"""A tone this close to its color, in Delta E, is never in doubt."""
+RARE_CELLS = 10
+"""A color of this many cells or fewer may be a stain or a misread tone."""
+NEAR_TOLERANCES = 3.0
+"""A rare color puts its cells in doubt when another color is within this
+many tolerances of it."""
 
 
 class OpenCvColorReader:
@@ -93,7 +111,7 @@ class OpenCvColorReader:
                 that may end up as one color.
 
         Returns:
-            The colors and the color of each cell.
+            The colors, the color of each cell and the cells in doubt.
         """
         rgb = samples.rgb.reshape(-1, 3)
         lab = _to_lab(rgb)
@@ -112,6 +130,7 @@ class OpenCvColorReader:
         return ChartColors(
             palette=tuple(palette),
             cells=tuple(tuple(int(index) for index in row) for row in cells.tolist()),
+            doubts=_doubts(lab, cell_labels, tolerance, samples.cols),
         )
 
 
@@ -248,12 +267,18 @@ def _seeds(tones: FloatArray, weights: FloatArray, tolerance: float) -> FloatArr
 
 def _nearest(tones: FloatArray, centers: FloatArray) -> IntArray:
     """Return the index of the nearest center of each tone."""
-    squared = (
+    squared = _squared_distances(tones, centers)
+    return np.asarray(squared.argmin(axis=1), dtype=np.intp)
+
+
+def _squared_distances(tones: FloatArray, centers: FloatArray) -> FloatArray:
+    """Return the squared distance from each tone to each center."""
+    return np.asarray(
         (tones * tones).sum(axis=1)[:, None]
         - 2.0 * tones @ centers.T
-        + (centers * centers).sum(axis=1)[None, :]
+        + (centers * centers).sum(axis=1)[None, :],
+        dtype=np.float64,
     )
-    return np.asarray(squared.argmin(axis=1), dtype=np.intp)
 
 
 def _means(
@@ -269,6 +294,43 @@ def _means(
         centers[position] = (tones[members] * weights[members, None]).sum(0) / total
         totals[position] = total
     return centers, totals
+
+
+def _doubts(
+    lab: FloatArray, labels: IntArray, tolerance: float, cols: int
+) -> tuple[CellDoubt, ...]:
+    """Return the cells whose color is not sure.
+
+    Args:
+        lab: The tone of each cell in CIELAB, row by row.
+        labels: The color given to each cell.
+        tolerance: Largest color difference of tones grouped as one.
+        cols: Number of columns of cells.
+
+    Returns:
+        The cells in doubt, row by row, each with the nearest other color.
+    """
+    count = int(labels.max()) + 1
+    if count < 2:
+        return ()
+    sizes = np.bincount(labels, minlength=count)
+    sums = [np.bincount(labels, lab[:, axis], count) for axis in range(3)]
+    centers = np.stack(sums, axis=1) / sizes[:, None]
+    cell = np.arange(len(labels))
+    distances = np.sqrt(np.maximum(_squared_distances(lab, centers), 0.0))
+    own = distances[cell, labels]
+    distances[cell, labels] = np.inf
+    others = distances.argmin(axis=1)
+    between = (own >= MIN_DOUBT_DELTA) & (
+        own > DOUBT_SHARE * (own + distances[cell, others])
+    )
+    apart = np.linalg.norm(centers[:, None, :] - centers[None, :, :], axis=-1)
+    np.fill_diagonal(apart, np.inf)
+    rare = (sizes <= RARE_CELLS) & (apart.min(axis=1) <= NEAR_TOLERANCES * tolerance)
+    return tuple(
+        CellDoubt(int(index) // cols, int(index) % cols, int(others[index]))
+        for index in np.flatnonzero(between | rare[labels])
+    )
 
 
 def _merge_close(

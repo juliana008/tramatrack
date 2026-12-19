@@ -1,7 +1,7 @@
 import pytest
 
-from tramatrack.domain.color_list import ColorList, InvalidMergeError
-from tramatrack.domain.colors import ChartColors
+from tramatrack.domain.color_list import ColorList, DoubtfulCell, InvalidMergeError
+from tramatrack.domain.colors import CellDoubt, ChartColors
 
 A, B, C = (250, 250, 250), (200, 30, 40), (30, 120, 60)
 FOUND = ChartColors((A, B, C), ((0, 1, 2), (2, 2, 0)))
@@ -84,3 +84,31 @@ def test_a_fabric_color_cannot_be_merged() -> None:
 
     with pytest.raises(InvalidMergeError):
         colors.merge([0, 1])
+
+
+DOUBTED = ChartColors(
+    (A, B, C), ((0, 1, 2), (2, 2, 0)), (CellDoubt(0, 1, 2), CellDoubt(1, 2, 1))
+)
+
+
+def test_doubtful_cells_name_the_colors_by_their_place_in_the_list() -> None:
+    colors = ColorList.of(DOUBTED)
+
+    assert colors.doubtful_cells == (
+        DoubtfulCell(0, 1, group=1, other=2),
+        DoubtfulCell(1, 2, group=0, other=1),
+    )
+    assert colors.chart_colors == DOUBTED
+
+
+def test_merging_the_two_colors_of_a_doubt_settles_it() -> None:
+    merged = ColorList.of(DOUBTED).merge([1, 2])
+
+    assert merged.doubtful_cells == (DoubtfulCell(1, 2, group=0, other=1),)
+    assert merged.chart_colors.doubts == (CellDoubt(1, 2, 1),)
+
+
+def test_splitting_brings_the_doubt_back() -> None:
+    split = ColorList.of(DOUBTED).merge([1, 2]).split(1)
+
+    assert len(split.doubtful_cells) == 2

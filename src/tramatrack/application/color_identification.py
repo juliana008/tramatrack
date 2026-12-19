@@ -59,7 +59,8 @@ class ColorReader(Protocol):
                 that may end up as one color.
 
         Returns:
-            The colors and the color of each cell.
+            The colors, the color of each cell and the cells whose color
+            is not sure (RF53).
         """
         ...
 

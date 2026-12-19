@@ -6,6 +6,7 @@ from tramatrack.domain.colors import (
     MAX_TOLERANCE,
     MIN_SENSITIVITY,
     MIN_TOLERANCE,
+    CellDoubt,
     ChartColors,
     InvalidColorsError,
     InvalidSensitivityError,
@@ -71,6 +72,36 @@ def test_by_use_keeps_ties_in_order_and_drops_unused_colors() -> None:
     colors = ChartColors((RED, GREEN, WHITE), ((0, 2), (2, 0)))
 
     assert colors.by_use().palette == (RED, WHITE)
+
+
+def test_by_use_keeps_the_doubts_on_the_same_colors() -> None:
+    colors = ChartColors(
+        (RED, WHITE, GREEN),
+        ((0, 1, 1), (1, 2, 2), (1, 1, 2)),
+        doubts=(CellDoubt(0, 0, 2), CellDoubt(1, 1, 1)),
+    )
+
+    ordered = colors.by_use()
+
+    assert ordered.doubts == (CellDoubt(0, 0, 1), CellDoubt(1, 1, 0))
+    for doubt, before in zip(ordered.doubts, colors.doubts, strict=True):
+        assert ordered.palette[doubt.other] == colors.palette[before.other]
+
+
+def test_by_use_drops_a_doubt_about_an_unused_color() -> None:
+    colors = ChartColors((RED, GREEN, WHITE), ((0, 2), (2, 0)), (CellDoubt(0, 0, 1),))
+
+    assert colors.by_use().doubts == ()
+
+
+@pytest.mark.parametrize(
+    "doubt",
+    [CellDoubt(2, 0, 1), CellDoubt(0, 2, 1), CellDoubt(0, 0, 2), CellDoubt(0, 0, 0)],
+    ids=["row outside", "col outside", "past palette", "own color"],
+)
+def test_doubts_that_do_not_fit_are_refused(doubt: CellDoubt) -> None:
+    with pytest.raises(InvalidColorsError):
+        ChartColors((RED, WHITE), ((0, 1), (1, 0)), (doubt,))
 
 
 @pytest.mark.parametrize(

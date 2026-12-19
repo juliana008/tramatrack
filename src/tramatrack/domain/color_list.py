@@ -2,11 +2,28 @@
 
 from dataclasses import dataclass, replace
 
-from tramatrack.domain.colors import ChartColors, Rgb
+from tramatrack.domain.colors import CellDoubt, ChartColors, Rgb
 
 
 class InvalidMergeError(ValueError):
     """The colors chosen cannot be merged or split."""
+
+
+@dataclass(frozen=True)
+class DoubtfulCell:
+    """A cell whose color is not sure, as the list shows it (RF53).
+
+    Attributes:
+        row: Row of the cell, from 0 at the top.
+        col: Column of the cell, from 0 at the left.
+        group: Position in the list of the color the cell was given.
+        other: Position in the list of the color it may be instead.
+    """
+
+    row: int
+    col: int
+    group: int
+    other: int
 
 
 @dataclass(frozen=True)
@@ -69,15 +86,35 @@ class ColorList:
     @property
     def chart_colors(self) -> ChartColors:
         """The colors and the color of each cell, with the merges applied."""
-        target = {
-            source: index
-            for index, group in enumerate(self.groups)
-            for source in group.sources
-        }
+        target = self._targets()
         return ChartColors(
             palette=tuple(group.rgb for group in self.groups),
             cells=tuple(tuple(target[i] for i in row) for row in self.found.cells),
+            doubts=tuple(
+                CellDoubt(cell.row, cell.col, cell.other)
+                for cell in self.doubtful_cells
+            ),
         )
+
+    @property
+    def doubtful_cells(self) -> tuple[DoubtfulCell, ...]:
+        """The cells whose color is not sure, with the merges applied (RF53).
+
+        A cell that may be one of two colors stops being in doubt once
+        both colors are merged into one.
+        """
+        target = self._targets()
+        cells = self.found.cells
+        doubtful = (
+            DoubtfulCell(
+                doubt.row,
+                doubt.col,
+                target[cells[doubt.row][doubt.col]],
+                target[doubt.other],
+            )
+            for doubt in self.found.doubts
+        )
+        return tuple(cell for cell in doubtful if cell.group != cell.other)
 
     @property
     def stitch_groups(self) -> tuple[ColorGroup, ...]:
@@ -177,6 +214,14 @@ class ColorList:
             raise InvalidMergeError(msg)
         groups = self.groups[:index] + group.parts + self.groups[index + 1 :]
         return ColorList(self.found, groups)
+
+    def _targets(self) -> dict[int, int]:
+        """Position in the list of each color found."""
+        return {
+            source: index
+            for index, group in enumerate(self.groups)
+            for source in group.sources
+        }
 
     def _with(self, index: int, group: ColorGroup) -> "ColorList":
         groups = self.groups[:index] + (group,) + self.groups[index + 1 :]

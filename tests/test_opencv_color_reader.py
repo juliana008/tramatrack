@@ -16,7 +16,12 @@ from synthetic.generator import (
 from synthetic.oracle import grouping_accuracy
 from tramatrack.application.chart_import import ChartImage, ChartKind
 from tramatrack.application.color_identification import ColorReading, IdentifyColors
-from tramatrack.domain.colors import MAX_SENSITIVITY, MIN_SENSITIVITY, Sensitivity
+from tramatrack.domain.colors import (
+    MAX_SENSITIVITY,
+    MIN_SENSITIVITY,
+    ChartColors,
+    Sensitivity,
+)
 from tramatrack.domain.grid import Grid
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 
@@ -137,3 +142,98 @@ def test_a_chart_of_one_color_has_one_color() -> None:
 
     assert colors.palette == ((30, 90, 160),)
     assert colors.counts == (48,)
+
+
+RED = (200, 60, 60)
+WINE = (180, 66, 80)
+FAR_BLUE = (60, 60, 200)
+CELL_PX = 8
+
+
+def _two_color_chart(*painted: tuple[int, int, tuple[float, ...]]) -> ChartColors:
+    """Read a 10 x 10 chart, red on the left and wine on the right.
+
+    Args:
+        painted: Cells painted in another tone, as row, column and RGB.
+
+    Returns:
+        The colors read with the default sensitivity.
+    """
+    pixels = np.zeros((10 * CELL_PX, 10 * CELL_PX, 3), dtype=np.uint8)
+    pixels[:, : 5 * CELL_PX] = RED
+    pixels[:, 5 * CELL_PX :] = WINE
+    for row, col, rgb in painted:
+        top, left = row * CELL_PX, col * CELL_PX
+        pixels[top : top + CELL_PX, left : left + CELL_PX] = np.round(rgb)
+    side = 10.0 * CELL_PX
+    grid = Grid(10, 10, (0.0, 0.0), (side, 0.0), (side, side), (0.0, side))
+    return (
+        IdentifyColors(OpenCvColorReader())
+        .run(ChartImage(pixels, ChartKind.IMAGE), grid)
+        .colors
+    )
+
+
+def _blend(share: float) -> tuple[float, ...]:
+    return tuple(r + share * (w - r) for r, w in zip(RED, WINE, strict=True))
+
+
+def test_a_tone_between_two_colors_is_in_doubt() -> None:
+    colors = _two_color_chart((0, 0, _blend(0.45)))
+
+    assert len(colors.palette) == 2
+    assert len(colors.doubts) == 1
+    doubt = colors.doubts[0]
+    assert (doubt.row, doubt.col) == (0, 0)
+    assert colors.color_of(0, 0) == RED
+    assert colors.palette[doubt.other] == WINE
+
+
+def test_a_tone_near_its_color_is_not_in_doubt() -> None:
+    colors = _two_color_chart((0, 0, _blend(0.3)))
+
+    assert colors.color_of(0, 0) == RED
+    assert colors.doubts == ()
+
+
+def test_a_rare_color_near_another_is_in_doubt_but_a_distinct_one_is_not() -> None:
+    colors = _two_color_chart((0, 0, _blend(-0.8)), (3, 4, FAR_BLUE))
+
+    assert len(colors.palette) == 4
+    assert [(doubt.row, doubt.col) for doubt in colors.doubts] == [(0, 0)]
+    assert colors.palette[colors.doubts[0].other] == RED
+
+
+@pytest.mark.parametrize(
+    "case", COLOR_CASES[:5], ids=[case.name for case in COLOR_CASES[:5]]
+)
+def test_a_chart_read_right_has_no_doubts(case: RegressionCase) -> None:
+    chart = case.generate()
+
+    reading = _read(chart)
+
+    assert _accuracy(chart, reading) == 1.0
+    assert reading.colors.doubts == ()
+
+
+def test_cells_spoiled_by_a_watermark_are_in_doubt() -> None:
+    case = next(case for case in CASES if case.name == "watermark")
+    chart = case.generate()
+
+    colors = _read(chart).colors
+
+    largest_group = {
+        thread: np.bincount(
+            np.array(colors.cells)[chart.cells == thread].reshape(-1)
+        ).argmax()
+        for thread in np.unique(chart.cells)
+    }
+    misread = {
+        (row, col)
+        for row in range(chart.rows)
+        for col in range(chart.cols)
+        if colors.cells[row][col] != largest_group[chart.cells[row, col]]
+    }
+    doubtful = {(doubt.row, doubt.col) for doubt in colors.doubts}
+    assert misread
+    assert misread <= doubtful
