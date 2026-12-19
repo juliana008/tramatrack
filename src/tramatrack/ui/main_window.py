@@ -1,0 +1,118 @@
+"""Main window: navigation between the screens of the approved prototype."""
+
+from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QStackedWidget, QWidget
+
+from tramatrack.ui.screens import (
+    HistoryPage,
+    ImportWizard,
+    ProjectPage,
+    ProjectsPage,
+    Screen,
+    SimplePage,
+    ThreadsPage,
+)
+from tramatrack.ui.sidebar import Sidebar
+from tramatrack.ui.style import STYLE_SHEET
+
+SIDEBAR_SCREENS = frozenset(
+    {Screen.PROJECTS, Screen.THREADS, Screen.TRASH, Screen.SETTINGS, Screen.HELP}
+)
+
+
+class MainWindow(QMainWindow):
+    """Top-level window of TramaTrack.
+
+    The sidebar areas share the window with the sidebar. The import wizard,
+    the project screen and its history take the whole window.
+    """
+
+    def __init__(self) -> None:
+        """Build the window and show the Projetos area."""
+        super().__init__()
+        self.setWindowTitle("TramaTrack")
+        self.setStyleSheet(STYLE_SHEET)
+        self.resize(1366, 768)
+
+        self.sidebar = Sidebar()
+        self.projects_page = ProjectsPage()
+        self.threads_page = ThreadsPage()
+        self.import_wizard = ImportWizard()
+        self.project_page = ProjectPage()
+        self.history_page = HistoryPage()
+        self._pages: dict[Screen, QWidget] = {
+            Screen.PROJECTS: self.projects_page,
+            Screen.THREADS: self.threads_page,
+            Screen.TRASH: SimplePage("Lixeira"),
+            Screen.SETTINGS: SimplePage("Configurações"),
+            Screen.HELP: SimplePage("Ajuda"),
+            Screen.IMPORT: self.import_wizard,
+            Screen.PROJECT: self.project_page,
+            Screen.HISTORY: self.history_page,
+        }
+
+        self._areas = QStackedWidget()
+        self._root = QStackedWidget()
+        self._shell = QWidget()
+        shell_layout = QHBoxLayout(self._shell)
+        shell_layout.setContentsMargins(0, 0, 0, 0)
+        shell_layout.setSpacing(0)
+        shell_layout.addWidget(self.sidebar)
+        shell_layout.addWidget(self._areas, 1)
+        self._root.addWidget(self._shell)
+        for screen, page in self._pages.items():
+            target = self._areas if screen in SIDEBAR_SCREENS else self._root
+            target.addWidget(page)
+        self.setCentralWidget(self._root)
+
+        self._current = Screen.PROJECTS
+        self._connect()
+        self.show_screen(Screen.PROJECTS)
+
+    @property
+    def current_screen(self) -> Screen:
+        """Screen shown right now."""
+        return self._current
+
+    def show_screen(self, screen: Screen) -> None:
+        """Show a screen.
+
+        Args:
+            screen: Screen to show.
+        """
+        if screen in SIDEBAR_SCREENS:
+            self.threads_page.set_back_visible(False)
+            self.sidebar.select(screen)
+            self._areas.setCurrentWidget(self._pages[screen])
+            self._root.setCurrentWidget(self._shell)
+        else:
+            self._root.setCurrentWidget(self._pages[screen])
+        self._current = screen
+
+    def _open_import(self) -> None:
+        self.import_wizard.restart()
+        self.show_screen(Screen.IMPORT)
+
+    def _open_threads_from_project(self) -> None:
+        self.show_screen(Screen.THREADS)
+        self.threads_page.set_back_visible(True)
+
+    def _connect(self) -> None:
+        self.sidebar.area_selected.connect(self.show_screen)
+        self.projects_page.choose_file_button.clicked.connect(self._open_import)
+        self.import_wizard.closed.connect(lambda: self.show_screen(Screen.PROJECTS))
+        self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))
+        self.project_page.projects_button.clicked.connect(
+            lambda: self.show_screen(Screen.PROJECTS)
+        )
+        self.project_page.history_button.clicked.connect(
+            lambda: self.show_screen(Screen.HISTORY)
+        )
+        self.project_page.threads_button.clicked.connect(
+            self._open_threads_from_project
+        )
+        self.history_page.back_button.clicked.connect(
+            lambda: self.show_screen(Screen.PROJECT)
+        )
+        self.threads_page.back_button.clicked.connect(
+            lambda: self.show_screen(Screen.PROJECT)
+        )
