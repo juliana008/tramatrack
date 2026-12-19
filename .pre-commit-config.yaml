@@ -18,6 +18,10 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+      - id: chart-files
+        name: no PDF or image outside allowed folders
+        entry: python scripts/check_chart_files.py
+        language: system
       - id: conventional-commit
         name: conventional commit
         entry: conventional-pre-commit
