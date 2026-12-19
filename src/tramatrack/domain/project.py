@@ -23,6 +23,37 @@ class ProjectStatus(StrEnum):
 
 
 @dataclass(frozen=True)
+class DesignerCredit:
+    """Who designed a chart and where it came from (RNF04).
+
+    Attributes:
+        name: Name of the designer, or empty when not informed.
+        source: Where the chart was found (shop, site, book), or empty.
+    """
+
+    name: str = ""
+    source: str = ""
+
+    @property
+    def is_empty(self) -> bool:
+        """Whether neither the name nor the source is informed."""
+        return not (self.name or self.source)
+
+
+def clean_credit(name: str, source: str) -> DesignerCredit:
+    """Return a designer credit without spaces around its texts.
+
+    Args:
+        name: Designer name typed by the person. May be empty.
+        source: Source typed by the person. May be empty.
+
+    Returns:
+        The credit with both texts stripped.
+    """
+    return DesignerCredit(name.strip(), source.strip())
+
+
+@dataclass(frozen=True)
 class Project:
     """A chart the person is stitching.
 
@@ -36,6 +67,7 @@ class Project:
         last_accessed_at: When the project was last opened, or None if it
             never was.
         status: Situation stored for the project. Defaults to in progress.
+        designer: Credit of the chart designer. Empty when not informed.
     """
 
     id: int
@@ -45,6 +77,7 @@ class Project:
     folder_id: int | None = None
     last_accessed_at: datetime | None = None
     status: ProjectStatus = ProjectStatus.IN_PROGRESS
+    designer: DesignerCredit = DesignerCredit()
 
     @property
     def last_access(self) -> datetime:

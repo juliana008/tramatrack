@@ -37,6 +37,12 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE project ADD COLUMN status TEXT NOT NULL DEFAULT 'in_progress'
         CHECK (status IN ('in_progress', 'paused', 'completed'));
     """,
+    # 5: designer credit (RNF04). Empty text = not informed; existing projects
+    # keep their data and start without a credit.
+    """
+    ALTER TABLE project ADD COLUMN designer_name TEXT NOT NULL DEFAULT '';
+    ALTER TABLE project ADD COLUMN designer_source TEXT NOT NULL DEFAULT '';
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

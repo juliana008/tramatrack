@@ -4,10 +4,13 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
-from tramatrack.domain.project import Project, ProjectStatus
+from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
 from tramatrack.infrastructure.sqlite_database import Database
 
-COLUMNS = "id, name, created_at, trashed_at, folder_id, last_accessed_at, status"
+COLUMNS = (
+    "id, name, created_at, trashed_at, folder_id, last_accessed_at, status, "
+    "designer_name, designer_source"
+)
 
 
 def _to_text(moment: datetime) -> str:
@@ -27,6 +30,8 @@ def _to_project(row: Sequence[Any]) -> Project:
         folder_id,
         last_accessed_at,
         status,
+        designer_name,
+        designer_source,
     ) = row
     return Project(
         id=int(project_id),
@@ -36,6 +41,7 @@ def _to_project(row: Sequence[Any]) -> Project:
         folder_id=None if folder_id is None else int(folder_id),
         last_accessed_at=_to_moment(last_accessed_at),
         status=ProjectStatus(status),
+        designer=DesignerCredit(str(designer_name), str(designer_source)),
     )
 
 
@@ -153,8 +159,10 @@ class SqliteProjectRepository:
         """
         with self._database.transaction() as conn:
             row = conn.execute(
-                f"INSERT INTO project (name, created_at, folder_id) "
-                f"SELECT ?, ?, folder_id FROM project WHERE id = ? "
+                f"INSERT INTO project "
+                f"(name, created_at, folder_id, designer_name, designer_source) "
+                f"SELECT ?, ?, folder_id, designer_name, designer_source "
+                f"FROM project WHERE id = ? "
                 f"RETURNING {COLUMNS}",
                 (name, _to_text(created_at), source_id),
             ).fetchone()
@@ -211,6 +219,20 @@ class SqliteProjectRepository:
             conn.execute(
                 "UPDATE project SET status = ? WHERE id = ?",
                 (status.value, project_id),
+            )
+
+    def set_designer(self, project_id: int, designer: DesignerCredit) -> None:
+        """Save the designer credit of a project.
+
+        Args:
+            project_id: Identifier of the project.
+            designer: New credit.
+        """
+        with self._database.transaction() as conn:
+            conn.execute(
+                "UPDATE project SET designer_name = ?, designer_source = ? "
+                "WHERE id = ?",
+                (designer.name, designer.source, project_id),
             )
 
     def list_outside_trash(self, folder_id: int | None = None) -> list[Project]:

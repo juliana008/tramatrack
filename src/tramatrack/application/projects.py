@@ -8,6 +8,7 @@ from tramatrack.application.ports import ProjectFiles, ProjectRepository
 from tramatrack.domain.project import (
     Project,
     ProjectStatus,
+    clean_credit,
     clean_name,
     copy_name,
     matches_search,
@@ -228,6 +229,26 @@ class ManageProjects:
                 else "",
             )
         ]
+
+    def set_designer(self, project_id: int, name: str, source: str) -> Project:
+        """Save who designed the chart and where it came from.
+
+        Args:
+            project_id: Identifier of the project.
+            name: Designer name typed by the person. May be empty.
+            source: Source typed by the person. May be empty.
+
+        Returns:
+            The project with its new credit.
+
+        Raises:
+            ProjectNotFoundError: If the project does not exist.
+            ProjectInTrashError: If the project is in the trash.
+        """
+        project = self._outside_trash(project_id)
+        credit = clean_credit(name, source)
+        self._repository.set_designer(project_id, credit)
+        return replace(project, designer=credit)
 
     def pause(self, project_id: int) -> None:
         """Mark a project as paused.
