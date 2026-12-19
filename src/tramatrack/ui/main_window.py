@@ -26,6 +26,7 @@ from tramatrack.application.color_identification import (
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid, GridNotFoundError
 from tramatrack.application.projects import ManageProjects
+from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
@@ -126,6 +127,8 @@ class MainWindow(QMainWindow):
         self._grid_detector = grid_detector
         self._color_identifier = color_identifier
         self.color_reading: ColorReading | None = None
+        self.color_list: ColorList | None = None
+        self._colors_before: ColorList | None = None
         self._read_grid: Grid | None = None
         self._calibrate = calibrate or self._ask_calibration
         self._current = Screen.PROJECTS
@@ -203,6 +206,8 @@ class MainWindow(QMainWindow):
             self.imported_path = path
             self.grid = self._detect_grid(chart)
             self.color_reading = None
+            self.color_list = None
+            self._colors_before = None
             self._read_grid = None
             self.import_wizard.restart()
             self.import_wizard.show_grid_preview(chart, self.grid)
@@ -257,18 +262,71 @@ class MainWindow(QMainWindow):
             finally:
                 QApplication.restoreOverrideCursor()
             self._read_grid = grid
-        self._show_colors(self.color_reading)
+            self.color_list = ColorList.of(self.color_reading.colors)
+            self._colors_before = None
+        self._show_colors()
 
     def _regroup_colors(self, level: int) -> None:
         if self._color_identifier is None or self.color_reading is None:
             return
-        self.color_reading = self._color_identifier.regroup(
+        regrouped = self._color_identifier.regroup(
             self.color_reading, Sensitivity(level)
         )
-        self._show_colors(self.color_reading)
+        if regrouped is self.color_reading:
+            return
+        self.color_reading = regrouped
+        # Another sensitivity finds other colors, so the edits start over.
+        self.color_list = ColorList.of(self.color_reading.colors)
+        self._colors_before = None
+        self._show_colors()
 
-    def _show_colors(self, reading: ColorReading) -> None:
-        self.import_wizard.show_colors(reading.colors, reading.sensitivity)
+    def _show_colors(self) -> None:
+        if self.color_reading is not None and self.color_list is not None:
+            self.import_wizard.show_colors(
+                self.color_list, self.color_reading.sensitivity
+            )
+
+    def _merge_colors(self, rows: list[int]) -> None:
+        if self.color_list is None:
+            return
+        before = self.color_list
+        try:
+            after = before.merge(rows)
+        except InvalidMergeError:
+            return
+        names = [f"“{before.groups[row].name}”" for row in sorted(rows)]
+        joined = ", ".join(names[:-1]) + f" e {names[-1]}"
+        self._apply_colors(before, after, f"{joined} viraram uma cor só.")
+
+    def _split_color(self, row: int) -> None:
+        if self.color_list is None:
+            return
+        before = self.color_list
+        try:
+            after = before.split(row)
+        except InvalidMergeError:
+            return
+        group = before.groups[row]
+        text = f"“{group.name}” foi separada em {len(group.parts)} cores."
+        self._apply_colors(before, after, text)
+
+    def _apply_colors(self, before: ColorList, after: ColorList, text: str) -> None:
+        self._colors_before = before
+        self.color_list = after
+        self._show_colors()
+        self.import_wizard.color_step.show_notice(text)
+
+    def _rename_color(self, row: int, name: str) -> None:
+        if self.color_list is None:
+            return
+        self.color_list = self.color_list.rename(row, name)
+        self.import_wizard.color_step.keep_colors(self.color_list)
+
+    def _undo_colors(self) -> None:
+        if self._colors_before is None:
+            return
+        self.color_list, self._colors_before = self._colors_before, None
+        self._show_colors()
 
     def _ask_for_file(self) -> Path | None:
         name, _ = QFileDialog.getOpenFileName(
@@ -292,6 +350,10 @@ class MainWindow(QMainWindow):
         self.import_wizard.calibrate_requested.connect(self._calibrate_grid)
         self.import_wizard.grid_confirmed.connect(self._identify_colors)
         self.import_wizard.sensitivity_changed.connect(self._regroup_colors)
+        self.import_wizard.merge_requested.connect(self._merge_colors)
+        self.import_wizard.split_requested.connect(self._split_color)
+        self.import_wizard.rename_requested.connect(self._rename_color)
+        self.import_wizard.colors_undo_requested.connect(self._undo_colors)
         self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.history_button.clicked.connect(

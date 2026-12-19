@@ -1,0 +1,153 @@
+"""The colors of a chart as the person edits them: names, merges, splits (RF11)."""
+
+from dataclasses import dataclass, replace
+
+from tramatrack.domain.colors import ChartColors, Rgb
+
+
+class InvalidMergeError(ValueError):
+    """The colors chosen cannot be merged or split."""
+
+
+@dataclass(frozen=True)
+class ColorGroup:
+    """One color of the list: a color found, or several joined into one.
+
+    Attributes:
+        name: Name given to the color.
+        rgb: The color shown. A merged color keeps the one of its first part.
+        sources: Indexes, in the palette found, of the colors it stands for.
+        count: Number of cells of this color.
+        parts: The colors it was made of, empty when it was never merged.
+    """
+
+    name: str
+    rgb: Rgb
+    sources: tuple[int, ...]
+    count: int
+    parts: tuple["ColorGroup", ...] = ()
+
+    @property
+    def merged(self) -> bool:
+        """Whether this color was made by joining others."""
+        return bool(self.parts)
+
+
+@dataclass(frozen=True)
+class ColorList:
+    """The colors found on a chart, with the edits the person made.
+
+    Every edit returns a new list, so the old one can be kept to undo it.
+
+    Attributes:
+        found: The colors as grouped by sensitivity, before any edit.
+        groups: The colors to show, in order.
+    """
+
+    found: ChartColors
+    groups: tuple[ColorGroup, ...]
+
+    @classmethod
+    def of(cls, found: ChartColors) -> "ColorList":
+        """Start a list with one color for each color found.
+
+        Args:
+            found: The colors found on the chart.
+
+        Returns:
+            The list, with names "Cor 1", "Cor 2" and so on.
+        """
+        counts = found.counts
+        groups = tuple(
+            ColorGroup(f"Cor {index + 1}", rgb, (index,), counts[index])
+            for index, rgb in enumerate(found.palette)
+        )
+        return cls(found, groups)
+
+    @property
+    def chart_colors(self) -> ChartColors:
+        """The colors and the color of each cell, with the merges applied."""
+        target = {
+            source: index
+            for index, group in enumerate(self.groups)
+            for source in group.sources
+        }
+        return ChartColors(
+            palette=tuple(group.rgb for group in self.groups),
+            cells=tuple(tuple(target[i] for i in row) for row in self.found.cells),
+        )
+
+    def rename(self, index: int, name: str) -> "ColorList":
+        """Give a color another name.
+
+        Args:
+            index: Position of the color in the list.
+            name: The new name. A blank one keeps the old name.
+
+        Returns:
+            The list with the new name.
+        """
+        name = name.strip()
+        if not name or name == self.groups[index].name:
+            return self
+        return self._with(index, replace(self.groups[index], name=name))
+
+    def merge(self, indexes: list[int]) -> "ColorList":
+        """Join two or more colors into one.
+
+        The first of them in the list gives its name and color, and takes
+        the place of the group.
+
+        Args:
+            indexes: Positions of the colors in the list.
+
+        Returns:
+            The list with those colors joined.
+
+        Raises:
+            InvalidMergeError: If fewer than two colors are given, or one
+                is out of the list.
+        """
+        chosen = sorted(set(indexes))
+        if len(chosen) < 2 or chosen[0] < 0 or chosen[-1] >= len(self.groups):
+            msg = "Pick two or more colors of the list to merge"
+            raise InvalidMergeError(msg)
+        picked = [self.groups[index] for index in chosen]
+        first = picked[0]
+        parts = tuple(part for group in picked for part in (group.parts or (group,)))
+        joined = ColorGroup(
+            name=first.name,
+            rgb=first.rgb,
+            sources=tuple(sorted(s for group in picked for s in group.sources)),
+            count=sum(group.count for group in picked),
+            parts=parts,
+        )
+        groups = [
+            joined if index == chosen[0] else group
+            for index, group in enumerate(self.groups)
+            if index == chosen[0] or index not in chosen
+        ]
+        return ColorList(self.found, tuple(groups))
+
+    def split(self, index: int) -> "ColorList":
+        """Give a merged color back as the colors it was made of.
+
+        Args:
+            index: Position of the merged color in the list.
+
+        Returns:
+            The list with the original colors in its place.
+
+        Raises:
+            InvalidMergeError: If the color was never merged.
+        """
+        group = self.groups[index]
+        if not group.merged:
+            msg = "Only a merged color can be split"
+            raise InvalidMergeError(msg)
+        groups = self.groups[:index] + group.parts + self.groups[index + 1 :]
+        return ColorList(self.found, groups)
+
+    def _with(self, index: int, group: ColorGroup) -> "ColorList":
+        groups = self.groups[:index] + (group,) + self.groups[index + 1 :]
+        return ColorList(self.found, groups)

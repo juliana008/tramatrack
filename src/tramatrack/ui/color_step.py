@@ -1,11 +1,13 @@
 """Cores step of the import: the colors found and their sensitivity (RF10)."""
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QHBoxLayout,
     QHeaderView,
+    QLineEdit,
     QSlider,
     QTableWidget,
     QTableWidgetItem,
@@ -13,18 +15,21 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from tramatrack.domain.color_list import ColorList
 from tramatrack.domain.colors import (
     DEFAULT_SENSITIVITY,
     MAX_SENSITIVITY,
     MIN_SENSITIVITY,
-    ChartColors,
     Rgb,
     Sensitivity,
 )
-from tramatrack.ui.widgets import make_label
+from tramatrack.ui.toast import Toast
+from tramatrack.ui.widgets import make_button, make_label
 
 SWATCH_PX = 32
 ROW_PX = 54
+COL_SELECT, COL_COLOR, COL_NAME, COL_SPLIT, COL_POINTS = range(5)
+MERGE_HINT = "Marque as cores que são a mesma linha."
 SWATCH_BORDER = QColor(46, 42, 38, 51)
 
 
@@ -62,11 +67,33 @@ def plural(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
 
+def _centered(widget: QWidget) -> QWidget:
+    holder = QWidget()
+    row = QHBoxLayout(holder)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.addStretch(1)
+    row.addWidget(widget)
+    row.addStretch(1)
+    return holder
+
+
 class ColorStep(QWidget):
     """The colors found on the chart, with the slider to find more or fewer."""
 
     sensitivity_changed = Signal(int)
     """Emitted with the new sensitivity level once the person lets go."""
+
+    merge_requested = Signal(list)
+    """Emitted with the positions of the colors the person wants as one."""
+
+    split_requested = Signal(int)
+    """Emitted with the position of a merged color to give back as parts."""
+
+    rename_requested = Signal(int, str)
+    """Emitted with the position of a color and the name the person typed."""
+
+    undo_requested = Signal()
+    """Emitted when the person clicks "Desfazer" on the notice."""
 
     def __init__(self) -> None:
         """Build the heading, the sensitivity slider and the color list."""
@@ -76,13 +103,28 @@ class ColorStep(QWidget):
         layout.setSpacing(14)
 
         header = QHBoxLayout()
-        header.addWidget(make_label("Confira as cores encontradas", "heading"))
+        titles = QVBoxLayout()
+        titles.addWidget(make_label("Confira as cores encontradas", "heading"))
+        titles.addWidget(
+            make_label(
+                "Clique no nome para renomear. "
+                "Marque duas ou mais cores para juntá-las.",
+                "muted",
+            )
+        )
+        header.addLayout(titles)
         header.addStretch(1)
         self.summary = make_label("", "summary")
         header.addWidget(self.summary)
         layout.addLayout(header)
 
         controls = QHBoxLayout()
+        controls.setSpacing(12)
+        self.merge_button = make_button("Juntar cores")
+        self.merge_button.setEnabled(False)
+        controls.addWidget(self.merge_button)
+        self.merge_hint = make_label(MERGE_HINT, "hint")
+        controls.addWidget(self.merge_hint)
         controls.addStretch(1)
         controls.addWidget(make_label("Sensibilidade", "summary"))
         controls.addSpacing(8)
@@ -103,20 +145,27 @@ class ColorStep(QWidget):
         controls.addWidget(make_label("Mais cores", "hint"))
         layout.addLayout(controls)
 
-        self.table = QTableWidget(0, 2)
+        self.table = QTableWidget(0, 5)
         self.table.setObjectName("colorTable")
-        self.table.setHorizontalHeaderLabels(["COR", "PONTOS"])
+        self.table.setHorizontalHeaderLabels(["", "COR", "NOME", "", "PONTOS"])
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(ROW_PX)
         header_view = self.table.horizontalHeader()
-        header_view.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        header_view.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
-        header_view.resizeSection(1, 200)
+        fixed = QHeaderView.ResizeMode.Fixed
+        header_view.setSectionResizeMode(COL_SELECT, fixed)
+        header_view.setSectionResizeMode(COL_COLOR, fixed)
+        header_view.setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
+        header_view.setSectionResizeMode(COL_SPLIT, fixed)
+        header_view.setSectionResizeMode(COL_POINTS, fixed)
+        header_view.resizeSection(COL_SELECT, 56)
+        header_view.resizeSection(COL_COLOR, 80)
+        header_view.resizeSection(COL_SPLIT, 110)
+        header_view.resizeSection(COL_POINTS, 140)
         header_view.setDefaultAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
         header_view.setHighlightSections(False)
-        points_header = self.table.horizontalHeaderItem(1)
+        points_header = self.table.horizontalHeaderItem(COL_POINTS)
         if points_header is not None:
             points_header.setTextAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
@@ -128,6 +177,10 @@ class ColorStep(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         layout.addWidget(self.table, 1)
 
+        self._list: ColorList | None = None
+        self.toast = Toast(self)
+        self.toast.undo_requested.connect(self.undo_requested)
+        self.merge_button.clicked.connect(self._merge)
         self.slider.valueChanged.connect(self._value_changed)
         self.slider.sliderReleased.connect(self._released)
 
@@ -136,33 +189,74 @@ class ColorStep(QWidget):
         """Level shown on the slider."""
         return self.slider.value()
 
-    def show_colors(self, colors: ChartColors, sensitivity: Sensitivity) -> None:
-        """Show the colors found and the sensitivity used to find them.
+    def show_colors(self, colors: ColorList, sensitivity: Sensitivity) -> None:
+        """Show the colors and the sensitivity used to find them.
 
         Args:
             colors: The colors, in the order to show them.
             sensitivity: The sensitivity they were found with.
         """
+        self._list = colors
         self.slider.blockSignals(True)
         self.slider.setValue(sensitivity.level)
         self.slider.blockSignals(False)
-        counts = colors.counts
-        self.table.setRowCount(len(colors.palette))
-        for row, (rgb, count) in enumerate(zip(colors.palette, counts, strict=True)):
-            hex_code = "#{:02X}{:02X}{:02X}".format(*rgb)
-            color_item = QTableWidgetItem(swatch_icon(rgb), "")
+        groups = colors.groups
+        self.table.setRowCount(0)  # drop the widgets of the old rows
+        self.table.setRowCount(len(groups))
+        for row, group in enumerate(groups):
+            hex_code = "#{:02X}{:02X}{:02X}".format(*group.rgb)
+            select = QCheckBox()
+            select.setAccessibleName(f"Selecionar {group.name} para juntar")
+            select.toggled.connect(self._selection_changed)
+            self.table.setCellWidget(row, COL_SELECT, _centered(select))
+            color_item = QTableWidgetItem(swatch_icon(group.rgb), "")
             color_item.setToolTip(hex_code)
             color_item.setData(Qt.ItemDataRole.AccessibleTextRole, f"Cor {hex_code}")
-            count_item = QTableWidgetItem(plural(count, "ponto", "pontos"))
+            self.table.setItem(row, COL_COLOR, color_item)
+            name = QLineEdit(group.name)
+            name.setObjectName("colorName")
+            name.setAccessibleName(f"Nome da cor {group.name}")
+            name.editingFinished.connect(self._renamed)
+            self.table.setCellWidget(row, COL_NAME, name)
+            if group.merged:
+                split = make_button("Separar")
+                split.setAccessibleName(f"Separar {group.name} nas cores originais")
+                split.clicked.connect(self._split)
+                self.table.setCellWidget(row, COL_SPLIT, _centered(split))
+            count_item = QTableWidgetItem(plural(group.count, "ponto", "pontos"))
             count_item.setTextAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
-            self.table.setItem(row, 0, color_item)
-            self.table.setItem(row, 1, count_item)
-        self.summary.setText(
-            f"{plural(len(colors.palette), 'cor', 'cores')} · "
-            f"{plural(sum(counts), 'ponto', 'pontos')}"
-        )
+            self.table.setItem(row, COL_POINTS, count_item)
+        total = sum(group.count for group in groups)
+        found = plural(len(groups), "cor", "cores")
+        self.summary.setText(f"{found} · {plural(total, 'ponto', 'pontos')}")
+        self._selection_changed()
+
+    def keep_colors(self, colors: ColorList) -> None:
+        """Take a list that differs only by names, without redrawing the rows.
+
+        Args:
+            colors: The list with the new names.
+        """
+        self._list = colors
+        self._selection_changed()
+
+    def show_notice(self, text: str) -> None:
+        """Tell the person what a merge or split did, with "Desfazer".
+
+        Args:
+            text: The message.
+        """
+        self.toast.show_message(text)
+
+    def selected_rows(self) -> list[int]:
+        """Positions of the colors the person ticked, from the top."""
+        return [
+            row
+            for row in range(self.table.rowCount())
+            if self._select_box(row).isChecked()
+        ]
 
     def clear(self) -> None:
         """Show no colors, back at the default sensitivity."""
@@ -171,6 +265,70 @@ class ColorStep(QWidget):
         self.slider.blockSignals(False)
         self.table.setRowCount(0)
         self.summary.setText("")
+        self._list = None
+        self.toast.hide()
+        self._selection_changed()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        """Keep the notice centered at the bottom."""
+        super().resizeEvent(event)
+        self.toast.reposition()
+
+    def _select_box(self, row: int) -> QCheckBox:
+        holder = self.table.cellWidget(row, COL_SELECT)
+        box = holder.findChild(QCheckBox) if holder is not None else None
+        assert box is not None
+        return box
+
+    def _row_of(self, widget: QWidget | None) -> int:
+        # Rows are rebuilt on every change, so find the row from the widget.
+        while widget is not None:
+            for row in range(self.table.rowCount()):
+                for col in (COL_SELECT, COL_NAME, COL_SPLIT):
+                    if self.table.cellWidget(row, col) is widget:
+                        return row
+            widget = widget.parentWidget()
+        return -1
+
+    def _selection_changed(self) -> None:
+        chosen = self.selected_rows()
+        count = len(chosen)
+        self.merge_button.setEnabled(count >= 2)
+        if count >= 2 and self._list is not None:
+            first = self._list.groups[chosen[0]].name
+            self.merge_button.setText(f"Juntar {count} cores")
+            self.merge_hint.setText(
+                f"Os pontos vão para “{first}”, a primeira da lista. "
+                "Dá para separar depois."
+            )
+        else:
+            self.merge_button.setText("Juntar cores")
+            self.merge_hint.setText(MERGE_HINT)
+
+    def _merge(self) -> None:
+        chosen = self.selected_rows()
+        if len(chosen) >= 2:
+            self.merge_requested.emit(chosen)
+
+    def _split(self) -> None:
+        sender = self.sender()
+        row = self._row_of(sender if isinstance(sender, QWidget) else None)
+        if row >= 0:
+            self.split_requested.emit(row)
+
+    def _renamed(self) -> None:
+        sender = self.sender()
+        row = self._row_of(sender if isinstance(sender, QWidget) else None)
+        if row < 0 or self._list is None:
+            return
+        edit = self.table.cellWidget(row, COL_NAME)
+        assert isinstance(edit, QLineEdit)
+        current = self._list.groups[row].name
+        typed = edit.text().strip()
+        if not typed:
+            edit.setText(current)
+        elif typed != current:
+            self.rename_requested.emit(row, typed)
 
     def _value_changed(self, level: int) -> None:
         # Dragging waits for the release; keys and clicks on the track do not.

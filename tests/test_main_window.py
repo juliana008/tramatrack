@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from synthetic.cases import CASES
 from synthetic.files import save_image
@@ -23,6 +23,7 @@ from tramatrack.infrastructure.image_reader import ImageChartReader
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
 from tramatrack.infrastructure.pdf_reader import PdfChartReader
+from tramatrack.ui.color_step import COL_SPLIT
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import ImportWizard, Screen
 
@@ -400,3 +401,57 @@ def test_a_new_chart_starts_at_the_default_sensitivity(
     assert window.color_reading is None
     assert window.import_wizard.color_step.sensitivity == Sensitivity().level
     assert window.import_wizard.color_step.table.rowCount() == 0
+
+
+def test_merging_colors_can_be_undone_and_split(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    spec = ChartSpec(rows=12, cols=15, colors=4, seed=3)
+    chart = save_image(generate(spec), tmp_path / "grafico.png")
+    window = _coloring_window(qapp, chart)
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+    wizard.next_button.click()
+    step = wizard.color_step
+
+    step._select_box(0).setChecked(True)
+    step._select_box(1).setChecked(True)
+    step.merge_button.click()
+
+    assert step.table.rowCount() == 4
+    assert step.summary.text() == "4 cores · 180 pontos"
+    assert step.toast.message.text().endswith("viraram uma cor só.")
+
+    step.toast.undo_button.click()
+    assert step.table.rowCount() == 5
+
+    step._select_box(0).setChecked(True)
+    step._select_box(1).setChecked(True)
+    step.merge_button.click()
+    assert window.color_list is not None
+    assert window.color_list.chart_colors.rows == 12
+    holder = step.table.cellWidget(0, COL_SPLIT)
+    assert holder is not None
+    holder.findChild(QPushButton).click()  # type: ignore[union-attr]
+
+    assert step.table.rowCount() == 5
+
+
+def test_a_new_name_is_kept_until_the_sensitivity_changes(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    spec = ChartSpec(rows=12, cols=15, colors=4, seed=3)
+    chart = save_image(generate(spec), tmp_path / "grafico.png")
+    window = _coloring_window(qapp, chart)
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+    wizard.next_button.click()
+
+    wizard.color_step.rename_requested.emit(0, "Azul")
+    assert window.color_list is not None
+    assert window.color_list.groups[0].name == "Azul"
+
+    wizard.back_button.click()
+    wizard.next_button.click()
+    assert window.color_list.groups[0].name == "Azul"
+    assert window.color_list is not None
