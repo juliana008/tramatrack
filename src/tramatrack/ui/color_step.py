@@ -1,10 +1,14 @@
-"""Cores step of the import: the colors found and their sensitivity (RF10)."""
+"""Cores step of the import: the colors found and their sensitivity (RF10).
+
+A notice leads to the cells whose color is not sure (RF53).
+"""
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLineEdit,
@@ -98,6 +102,9 @@ class ColorStep(QWidget):
     undo_requested = Signal()
     """Emitted when the person clicks "Desfazer" on the notice."""
 
+    review_requested = Signal()
+    """Emitted when the person asks to check the cells in doubt (RF53)."""
+
     def __init__(self) -> None:
         """Build the heading, the sensitivity slider and the color list."""
         super().__init__()
@@ -120,6 +127,21 @@ class ColorStep(QWidget):
         self.summary = make_label("", "summary")
         header.addWidget(self.summary)
         layout.addLayout(header)
+
+        self.doubt_notice = QFrame()
+        self.doubt_notice.setObjectName("doubtNotice")
+        self.doubt_notice.setAccessibleName("Aviso")
+        notice = QHBoxLayout(self.doubt_notice)
+        notice.setContentsMargins(16, 10, 16, 10)
+        notice.setSpacing(12)
+        notice.addWidget(make_label("ⓘ", "note-icon"))
+        self.doubt_text = make_label("")
+        notice.addWidget(self.doubt_text, 1)
+        self.review_button = make_button("Conferir pontos", "note")
+        self.review_button.clicked.connect(self.review_requested)
+        notice.addWidget(self.review_button)
+        self.doubt_notice.hide()
+        layout.addWidget(self.doubt_notice)
 
         controls = QHBoxLayout()
         controls.setSpacing(12)
@@ -275,6 +297,7 @@ class ColorStep(QWidget):
         self.slider.blockSignals(False)
         self.table.setRowCount(0)
         self.summary.setText("")
+        self.doubt_notice.hide()
         self._list = None
         self.toast.hide()
         self._selection_changed()
@@ -317,7 +340,20 @@ class ColorStep(QWidget):
                 f"{plural(len(colors.groups), 'cor', 'cores')} · "
                 f"{plural(total, 'ponto', 'pontos')}"
             )
+        self._show_doubts(colors)
         self._selection_changed()
+
+    def _show_doubts(self, colors: ColorList) -> None:
+        cells = colors.doubtful_cells
+        self.doubt_notice.setVisible(bool(cells))
+        if all(cell.checked for cell in cells):
+            self.doubt_text.setText(
+                "Você conferiu todos os pontos em que o app teve pouca certeza."
+            )
+        else:
+            self.doubt_text.setText(
+                f"O app teve pouca certeza em {plural(len(cells), 'ponto', 'pontos')}."
+            )
 
     def _fabric_box(self, row: int) -> QCheckBox:
         holder = self.table.cellWidget(row, COL_FABRIC)

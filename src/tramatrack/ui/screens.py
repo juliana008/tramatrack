@@ -279,6 +279,9 @@ class ImportWizard(QWidget):
     colors_undo_requested = Signal()
     """Emitted when the person undoes a merge or a split (RF11)."""
 
+    review_requested = Signal()
+    """Emitted when the person asks to check the cells in doubt (RF53)."""
+
     def __init__(self) -> None:
         """Build the wizard on its first page."""
         super().__init__()
@@ -311,6 +314,7 @@ class ImportWizard(QWidget):
         self.color_step.rename_requested.connect(self.rename_requested)
         self.color_step.fabric_requested.connect(self.fabric_requested)
         self.color_step.undo_requested.connect(self.colors_undo_requested)
+        self.color_step.review_requested.connect(self.review_requested)
         self.pages.addWidget(self.color_step)
         project_page = QWidget()
         project_layout = QVBoxLayout(project_page)

@@ -455,3 +455,42 @@ def test_a_new_name_is_kept_until_the_sensitivity_changes(
     wizard.next_button.click()
     assert window.color_list.groups[0].name == "Azul"
     assert window.color_list is not None
+
+
+def test_cells_in_doubt_can_be_checked_and_restart_with_the_sensitivity(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    case = next(case for case in CASES if case.name == "watermark")
+    chart = save_image(case.generate(), tmp_path / "grafico.png")
+    window = _coloring_window(qapp, chart)
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+    wizard.next_button.click()
+    step = wizard.color_step
+    assert window.color_list is not None
+    doubts = window.color_list.doubtful_cells
+    assert doubts
+    assert not step.doubt_notice.isHidden()
+    assert f"{len(doubts)} ponto" in step.doubt_text.text()
+
+    before = [group.count for group in window.color_list.groups]
+
+    step.review_button.click()
+    dialog = window.doubt_dialog
+    assert dialog is not None
+    first = doubts[0]
+    dialog.swatches[first.other].click()
+    dialog.confirm_button.click()
+
+    assert window.color_list.choices
+    cell = window.color_list.doubtful_cells[0]
+    assert cell.checked and cell.chosen == first.other
+    counts = [group.count for group in window.color_list.groups]
+    assert counts[first.other] == before[first.other] + 1
+    assert counts[first.group] == before[first.group] - 1
+    assert dialog.current == (1 if len(doubts) > 1 else -1)
+    dialog.close_button.click()
+    assert window.doubt_dialog is None
+
+    step.slider.setValue(4)
+    assert window.color_list.choices == ()
