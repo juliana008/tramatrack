@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from tramatrack.application.projects import ProjectSummary
+from tramatrack.domain.project import ProjectStatus
 from tramatrack.ui.folder_column import RENAME_HINT, NameEditor
 from tramatrack.ui.style import BORDER, SIDEBAR
 from tramatrack.ui.widgets import make_button, make_label
@@ -123,6 +124,12 @@ class ProjectCard(QFrame):
     trash_requested = Signal(int)
     """Emitted with the project identifier to move to the trash."""
 
+    pause_requested = Signal(int)
+    """Emitted with the project identifier to pause it."""
+
+    resume_requested = Signal(int)
+    """Emitted with the project identifier to resume it."""
+
     def __init__(self, summary: ProjectSummary, folders: list[tuple[int, str]]) -> None:
         """Build the card.
 
@@ -136,6 +143,7 @@ class ProjectCard(QFrame):
         self.project_name = project.name
         self._folder_id = project.folder_id
         self._folders = folders
+        self._status = summary.status
         self.setObjectName("projectCard")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -168,7 +176,10 @@ class ProjectCard(QFrame):
         layout.addWidget(self.progress)
 
         footer = QHBoxLayout()
-        self.percent_label = make_label(f"{summary.percent_done}% concluído", "muted")
+        percent_text = f"{summary.percent_done}% concluído"
+        if summary.status == ProjectStatus.PAUSED:
+            percent_text += " · pausado"
+        self.percent_label = make_label(percent_text, "muted")
         self.when_label = make_label(
             describe_last_access(
                 project.last_accessed_at is not None, project.last_access
@@ -260,6 +271,14 @@ class ProjectCard(QFrame):
         menu.addAction(f"{MOVE_TO_FOLDER} ›").triggered.connect(
             lambda: self._swap_menu("move")
         )
+        if self._status == ProjectStatus.IN_PROGRESS:
+            menu.addAction("Pausar").triggered.connect(
+                lambda: self.pause_requested.emit(self.project_id)
+            )
+        elif self._status == ProjectStatus.PAUSED:
+            menu.addAction("Retomar").triggered.connect(
+                lambda: self.resume_requested.emit(self.project_id)
+            )
         menu.addSeparator()
         menu.addAction(self._trash_action(menu))
         return menu

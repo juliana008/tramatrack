@@ -53,3 +53,12 @@ def test_copy_name_keeps_other_parentheses() -> None:
 
 def test_copy_name_of_a_bare_suffix_is_not_shortened() -> None:
     assert copy_name("(cópia)", set()) == "(cópia) (cópia)"
+
+
+def test_search_ignores_case_accents_and_spaces() -> None:
+    from tramatrack.domain.project import matches_search
+
+    assert matches_search("  CRANIO ", "Crânio com flores")
+    assert matches_search("natal", "Presente", "Natal")
+    assert matches_search("", "Qualquer")
+    assert not matches_search("rato", "Gato")

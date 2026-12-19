@@ -5,10 +5,12 @@ from enum import StrEnum
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QScrollArea,
     QSpinBox,
@@ -23,12 +25,21 @@ from tramatrack.domain.color_list import ColorList
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.grid_size_hint import GridSizeHint
+from tramatrack.domain.project import ProjectStatus
 from tramatrack.ui.color_step import ColorStep
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
 from tramatrack.ui.project_card import ProjectCard
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
+
+STATUS_FILTERS: tuple[tuple[str, ProjectStatus | None], ...] = (
+    ("Todas", None),
+    ("Em andamento", ProjectStatus.IN_PROGRESS),
+    ("Pausado", ProjectStatus.PAUSED),
+    ("Concluído", ProjectStatus.COMPLETED),
+)
+"""Choices of the "Situação" selector, with the status each one keeps."""
 
 MAX_GRID_SIDE = 500
 """Largest number of columns or rows the person may type."""
@@ -86,6 +97,15 @@ class ProjectsPage(_Page):
     trash_requested = Signal(int)
     """Emitted with a project identifier to move to the trash."""
 
+    pause_requested = Signal(int)
+    """Emitted with a project identifier to pause."""
+
+    resume_requested = Signal(int)
+    """Emitted with a project identifier to resume."""
+
+    filters_changed = Signal(str, object)
+    """Emitted with the search text and a ProjectStatus, or None for all."""
+
     def __init__(self) -> None:
         """Build the empty state, the folder column and the card grid."""
         super().__init__("Projetos")
@@ -100,8 +120,31 @@ class ProjectsPage(_Page):
         body.setSpacing(32)
         self.column = FolderColumn()
         body.addWidget(self.column)
+        right = QVBoxLayout()
+        right.setSpacing(16)
+        self.filter_bar = QWidget()
+        filter_layout = QHBoxLayout(self.filter_bar)
+        filter_layout.setContentsMargins(0, 0, 0, 0)
+        filter_layout.setSpacing(12)
+        self.search_field = QLineEdit()
+        self.search_field.setPlaceholderText("Buscar projeto")
+        self.search_field.setAccessibleName("Buscar projeto")
+        self.search_field.setClearButtonEnabled(True)
+        self.search_field.setProperty("role", "search")
+        filter_layout.addWidget(self.search_field, 1)
+        filter_layout.addWidget(make_label("Situação", "muted"))
+        self.status_filter = QComboBox()
+        self.status_filter.setAccessibleName("Situação")
+        self.status_filter.setProperty("role", "status-filter")
+        for choice, _status in STATUS_FILTERS:
+            self.status_filter.addItem(choice)
+        filter_layout.addWidget(self.status_filter)
+        right.addWidget(self.filter_bar)
         self.views = QStackedWidget()
-        body.addWidget(self.views, 1)
+        right.addWidget(self.views, 1)
+        body.addLayout(right, 1)
+        self.search_field.textChanged.connect(self._emit_filters)
+        self.status_filter.currentIndexChanged.connect(self._emit_filters)
         self.page_layout.addLayout(body, 1)
 
         drop_area = QFrame()
@@ -132,6 +175,24 @@ class ProjectsPage(_Page):
         )
         self.views.addWidget(self.nothing_here)
 
+        not_found = QWidget()
+        not_found_layout = QVBoxLayout(not_found)
+        not_found_layout.setAlignment(
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop
+        )
+        not_found_layout.setSpacing(12)
+        not_found_text = make_label("Nenhum projeto encontrado.", "muted")
+        not_found_layout.addWidget(
+            not_found_text, alignment=Qt.AlignmentFlag.AlignHCenter
+        )
+        self.clear_filters_button = make_button("Limpar filtros", "link")
+        self.clear_filters_button.clicked.connect(self.clear_filters)
+        not_found_layout.addWidget(
+            self.clear_filters_button, alignment=Qt.AlignmentFlag.AlignHCenter
+        )
+        self.nothing_found = not_found
+        self.views.addWidget(not_found)
+
         self.cards_scroll = QScrollArea()
         self.cards_scroll.setWidgetResizable(True)
         self.cards_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -143,6 +204,22 @@ class ProjectsPage(_Page):
         self.cards: list[ProjectCard] = []
         self.toast = Toast(self)
         self.show_projects([], [], has_projects=False, has_folders=False)
+
+    def search_text(self) -> str:
+        """Return what is typed in the search field."""
+        return self.search_field.text()
+
+    def selected_status(self) -> ProjectStatus | None:
+        """Return the situation chosen in the selector, or None for all."""
+        return STATUS_FILTERS[self.status_filter.currentIndex()][1]
+
+    def clear_filters(self) -> None:
+        """Empty the search and choose "Todas" in the selector."""
+        self.search_field.clear()
+        self.status_filter.setCurrentIndex(0)
+
+    def _emit_filters(self, *_: object) -> None:
+        self.filters_changed.emit(self.search_text(), self.selected_status())
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
         """Keep the notice at the bottom.
@@ -160,6 +237,7 @@ class ProjectsPage(_Page):
         *,
         has_projects: bool,
         has_folders: bool,
+        filtered: bool = False,
     ) -> None:
         """Show the cards, or the empty state when there is nothing to show.
 
@@ -168,6 +246,7 @@ class ProjectsPage(_Page):
             folders: Identifier and name of every folder, for "Mover para pasta".
             has_projects: Whether any project exists, in any folder.
             has_folders: Whether any folder exists.
+            filtered: Whether a search or a situation is limiting the list.
         """
         for card in self.cards:
             card.hide()
@@ -187,6 +266,8 @@ class ProjectsPage(_Page):
             card.duplicate_requested.connect(self.duplicate_requested)
             card.move_requested.connect(self.move_requested)
             card.trash_requested.connect(self.trash_requested)
+            card.pause_requested.connect(self.pause_requested)
+            card.resume_requested.connect(self.resume_requested)
             grid.addWidget(
                 card,
                 index // self.CARD_COLUMNS,
@@ -200,8 +281,11 @@ class ProjectsPage(_Page):
         first_run = not has_projects and not has_folders
         self.column.setVisible(not first_run)
         self.import_button.setVisible(not first_run)
+        self.filter_bar.setVisible(not first_run)
         if summaries:
             self.views.setCurrentWidget(self.cards_scroll)
+        elif has_projects and filtered:
+            self.views.setCurrentWidget(self.nothing_found)
         elif has_projects:
             self.views.setCurrentWidget(self.nothing_here)
         else:

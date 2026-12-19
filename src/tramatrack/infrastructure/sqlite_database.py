@@ -32,6 +32,11 @@ MIGRATIONS: tuple[str, ...] = (
     """
     ALTER TABLE project ADD COLUMN last_accessed_at TEXT;
     """,
+    # 4: status (RF04). Existing projects stay "in_progress".
+    """
+    ALTER TABLE project ADD COLUMN status TEXT NOT NULL DEFAULT 'in_progress'
+        CHECK (status IN ('in_progress', 'paused', 'completed'));
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

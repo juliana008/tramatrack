@@ -9,7 +9,11 @@ from tramatrack.application.projects import (
     ProjectInTrashError,
     ProjectNotFoundError,
 )
-from tramatrack.domain.project import InvalidProjectNameError, Project
+from tramatrack.domain.project import (
+    InvalidProjectNameError,
+    Project,
+    ProjectStatus,
+)
 from tramatrack.ui.folder_presenter import FolderPresenter
 from tramatrack.ui.project_card import NO_FOLDER
 from tramatrack.ui.screens import ProjectsPage
@@ -45,6 +49,8 @@ class ProjectsPresenter:
         self._folders = folders
         self._open_project = open_project
         self._selected: int | None = None
+        self._search = ""
+        self._status: ProjectStatus | None = None
         self._shown: dict[int, Project] = {}
         self._undo: Callable[[], object] | None = None
         self.folder_presenter = FolderPresenter(page.column, folders)
@@ -59,6 +65,9 @@ class ProjectsPresenter:
         page.duplicate_requested.connect(self._duplicate)
         page.move_requested.connect(self._move)
         page.trash_requested.connect(self._trash)
+        page.pause_requested.connect(self._pause)
+        page.resume_requested.connect(self._resume)
+        page.filters_changed.connect(self._filter)
         page.toast.undo_requested.connect(self._undo_last)
         self.refresh()
 
@@ -69,18 +78,48 @@ class ProjectsPresenter:
 
     def _show_projects(self) -> None:
         overview = self._folders.overview()
-        summaries = self._projects.list_projects(self._selected)
+        folder_names = {item.folder.id: item.folder.name for item in overview.folders}
+        summaries = self._projects.list_projects(
+            self._selected, self._search, self._status, folder_names
+        )
         self._shown = {s.project.id: s.project for s in summaries}
         self._page.show_projects(
             summaries,
             [(item.folder.id, item.folder.name) for item in overview.folders],
             has_projects=overview.all_projects > 0,
             has_folders=bool(overview.folders),
+            filtered=bool(self._search.strip()) or self._status is not None,
         )
 
     def _select(self, folder_id: object) -> None:
         self._selected = folder_id if isinstance(folder_id, int) else None
         self._show_projects()
+
+    def _filter(self, search: str, status: object) -> None:
+        self._search = search
+        self._status = status if isinstance(status, ProjectStatus) else None
+        self._show_projects()
+
+    def _pause(self, project_id: int) -> None:
+        self._change_status(project_id, "pausado", True)
+
+    def _resume(self, project_id: int) -> None:
+        self._change_status(project_id, "em andamento", False)
+
+    def _change_status(self, project_id: int, label: str, pause: bool) -> None:
+        old = self._shown.get(project_id)
+        change, revert = (
+            (self._projects.pause, self._projects.resume)
+            if pause
+            else (self._projects.resume, self._projects.pause)
+        )
+        try:
+            change(project_id)
+        except STALE:
+            self.refresh()
+            return
+        name = old.name if old is not None else "O projeto"
+        self._notify(f"“{name}” ficou {label}.", lambda: revert(project_id))
 
     def _folders_changed(self, *_: object) -> None:
         self._show_projects()

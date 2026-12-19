@@ -8,9 +8,14 @@ from tramatrack.application.projects import (
     ManageProjects,
     ProjectInTrashError,
     ProjectNotFoundError,
+    ProjectSummary,
     utc_now,
 )
-from tramatrack.domain.project import InvalidProjectNameError
+from tramatrack.domain.project import (
+    InvalidProjectNameError,
+    Project,
+    ProjectStatus,
+)
 from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.project_files import ProjectChartFiles
 from tramatrack.infrastructure.sqlite_database import Database
@@ -283,3 +288,42 @@ def test_open_refuses_missing_and_trashed_projects(projects: ManageProjects) -> 
         projects.open(project.id)
     with pytest.raises(ProjectNotFoundError):
         projects.open(999)
+
+
+def test_pause_and_resume_are_saved_and_filterable(projects: ManageProjects) -> None:
+    first = projects.create("Um")
+    projects.create("Dois")
+
+    projects.pause(first.id)
+
+    paused = projects.list_projects(status=ProjectStatus.PAUSED)
+    assert [s.project.name for s in paused] == ["Um"]
+    projects.resume(first.id)
+    assert projects.list_projects(status=ProjectStatus.PAUSED) == []
+    with pytest.raises(ProjectNotFoundError):
+        projects.pause(999)
+
+
+def test_a_duplicate_starts_in_progress(projects: ManageProjects) -> None:
+    original = projects.create("Um")
+    projects.pause(original.id)
+
+    copy = projects.duplicate(original.id)
+
+    assert copy.status == ProjectStatus.IN_PROGRESS
+
+
+def test_search_looks_at_the_name_and_the_folder_name(
+    projects: ManageProjects,
+) -> None:
+    named = projects.create("Crânio")
+    other = projects.create("Presente")
+    assert other.folder_id is None
+    assert [s.project.id for s in projects.list_projects(search="cranio")] == [named.id]
+    assert projects.list_projects(search="xyz") == []
+    assert projects.list_projects(search="natal", folder_names={}) == []
+
+
+def test_a_full_chart_counts_as_completed() -> None:
+    summary = ProjectSummary(Project(1, "x", START), percent_done=100)
+    assert summary.status == ProjectStatus.COMPLETED

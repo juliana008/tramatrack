@@ -72,7 +72,12 @@ def test_lists_cards_by_last_access(qapp: QApplication, services: Services) -> N
     assert first_card.percent_label.text() == "0% concluído"
     assert first_card.when_label.text() == "aberto hoje"
     assert first_card.more_button.accessibleName() == "Mais ações: Primeiro"
-    assert menu_texts(first_card) == ["Renomear", "Duplicar", "Mover para pasta ›"]
+    assert menu_texts(first_card) == [
+        "Renomear",
+        "Duplicar",
+        "Mover para pasta ›",
+        "Pausar",
+    ]
     trash = first_card.build_menu().actions()[-1].defaultWidget()
     assert trash.text() == "Mover para a lixeira"
 
@@ -231,3 +236,67 @@ def test_trash_menu_button_trashes_the_project(
     button.click()
 
     assert names(window) == []
+
+
+def test_search_ignores_case_and_accents_and_matches_the_folder(
+    qapp: QApplication, services: Services
+) -> None:
+    services.projects.create("Crânio")
+    gift = services.projects.create("Presente")
+    natal = services.folders.create("Natal")
+    services.folders.move_project(gift.id, natal.id)
+    window = make_window(services)
+    page = window.projects_page
+
+    page.search_field.setText("CRANIO")
+    assert names(window) == ["Crânio"]
+
+    page.search_field.setText("natal")
+    assert names(window) == ["Presente"]
+
+    page.search_field.setText("zzz")
+    assert page.views.currentWidget() is page.nothing_found
+
+    page.clear_filters_button.click()
+    assert page.search_field.text() == ""
+    assert sorted(names(window)) == ["Crânio", "Presente"]
+
+
+def test_pause_resume_and_status_filter(qapp: QApplication, services: Services) -> None:
+    services.projects.create("Item")
+    services.projects.create("Outro")
+    window = make_window(services)
+    page = window.projects_page
+    item = card(window, "Item")
+    assert "Pausar" in menu_texts(item)
+
+    page.pause_requested.emit(item.project_id)
+
+    assert page.toast.message.text() == "“Item” ficou pausado."
+    assert "Retomar" in menu_texts(card(window, "Item"))
+    page.status_filter.setCurrentIndex(2)
+    assert names(window) == ["Item"]
+    page.status_filter.setCurrentIndex(1)
+    assert names(window) == ["Outro"]
+
+    page.status_filter.setCurrentIndex(0)
+    page.toast.undo_button.click()
+    assert "Pausar" in menu_texts(card(window, "Item"))
+    page.status_filter.setCurrentIndex(3)
+    assert page.views.currentWidget() is page.nothing_found
+
+
+def test_filters_apply_within_the_selected_folder(
+    qapp: QApplication, services: Services
+) -> None:
+    inside = services.projects.create("Rato")
+    services.projects.create("Rato fora")
+    natal = services.folders.create("Natal")
+    services.folders.move_project(inside.id, natal.id)
+    window = make_window(services)
+    page = window.projects_page
+
+    page.column.buttons[natal.id].click()
+    page.search_field.setText("rato")
+
+    assert names(window) == ["Rato"]
