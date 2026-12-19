@@ -38,7 +38,7 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
-      - run: pytest
+      - run: pytest --cov=tramatrack --cov-report=term
         env:
           QT_QPA_PLATFORM: offscreen
       - run: pip-audit --skip-editable
