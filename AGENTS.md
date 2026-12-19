@@ -32,7 +32,7 @@ Rules for any coding assistant working in this repository.
 - Identifiers, comments, docstrings and commits in English; user-facing text in Brazilian Portuguese.
 
 ## Git
-- Branches: main, feat/<short-name>, fix/<short-name>. Work happens in branches merged by pull request.
+- Branches: main, feat/<short-name>, fix/<short-name>, docs/<short-name>, chore/<short-name>. Work happens in branches merged by pull request.
 - Conventional commits: feat, fix, docs, test, refactor, chore, ci, build.
 - Small, focused commits.
 - Commit from a terminal with the .venv activated, so the pre-commit hooks find their tools.
