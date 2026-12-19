@@ -1,0 +1,109 @@
+"""The grid of a chart: where it lies on the page and how many cells it has."""
+
+import math
+from dataclasses import dataclass
+
+Point = tuple[float, float]
+"""A position on the chart image, as x and y in pixels."""
+
+
+class InvalidGridError(ValueError):
+    """The grid has no cells or its corners do not make a shape."""
+
+
+@dataclass(frozen=True)
+class Grid:
+    """The cells of a chart, as columns and rows inside four corners.
+
+    The corners are the outer corners of the grid on the chart image. They
+    are four separate points, not a rectangle, so a crooked scan or a photo
+    taken at an angle can still be described.
+
+    Attributes:
+        cols: Number of columns of cells.
+        rows: Number of rows of cells.
+        top_left: Top left corner, in image pixels.
+        top_right: Top right corner, in image pixels.
+        bottom_right: Bottom right corner, in image pixels.
+        bottom_left: Bottom left corner, in image pixels.
+    """
+
+    cols: int
+    rows: int
+    top_left: Point
+    top_right: Point
+    bottom_right: Point
+    bottom_left: Point
+
+    def __post_init__(self) -> None:
+        """Check that the grid has cells and a size.
+
+        Raises:
+            InvalidGridError: If there are no columns or rows, or the corners
+                leave no room for the cells.
+        """
+        if self.cols < 1 or self.rows < 1:
+            msg = f"A grid needs cells, got {self.cols} x {self.rows}"
+            raise InvalidGridError(msg)
+        if self.width <= 0 or self.height <= 0:
+            msg = "The corners of the grid leave no room for the cells"
+            raise InvalidGridError(msg)
+
+    @property
+    def corners(self) -> tuple[Point, Point, Point, Point]:
+        """Top left, top right, bottom right and bottom left corners."""
+        return self.top_left, self.top_right, self.bottom_right, self.bottom_left
+
+    @property
+    def width(self) -> float:
+        """Mean length of the top and bottom edges, in pixels."""
+        top = math.dist(self.top_left, self.top_right)
+        bottom = math.dist(self.bottom_left, self.bottom_right)
+        return (top + bottom) / 2
+
+    @property
+    def height(self) -> float:
+        """Mean length of the left and right edges, in pixels."""
+        left = math.dist(self.top_left, self.bottom_left)
+        right = math.dist(self.top_right, self.bottom_right)
+        return (left + right) / 2
+
+    @property
+    def cell_width(self) -> float:
+        """Mean width of a cell, in pixels."""
+        return self.width / self.cols
+
+    @property
+    def cell_height(self) -> float:
+        """Mean height of a cell, in pixels."""
+        return self.height / self.rows
+
+    @property
+    def cell_count(self) -> int:
+        """Number of cells of the grid."""
+        return self.cols * self.rows
+
+    def cell_center(self, row: int, col: int) -> Point:
+        """Return the center of a cell on the image.
+
+        The corners are blended, so the center follows a crooked grid.
+
+        Args:
+            row: Row of the cell, from 0 at the top.
+            col: Column of the cell, from 0 at the left.
+
+        Returns:
+            The x and y of the center, in image pixels.
+        """
+        u = (col + 0.5) / self.cols
+        v = (row + 0.5) / self.rows
+        top = _blend(self.top_left, self.top_right, u)
+        bottom = _blend(self.bottom_left, self.bottom_right, u)
+        return _blend(top, bottom, v)
+
+
+def _blend(start: Point, end: Point, share: float) -> Point:
+    return (
+        start[0] + (end[0] - start[0]) * share,
+        start[1] + (end[1] - start[1]) * share,
+    )
