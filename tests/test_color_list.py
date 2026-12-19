@@ -166,3 +166,32 @@ def test_choosing_outside_the_chart_or_the_list_is_refused(
 ) -> None:
     with pytest.raises(IndexError):
         ColorList.of(DOUBTED).choose(row, col, index)
+
+
+def test_every_color_gets_its_own_symbol() -> None:
+    many = ChartColors(((0, 0, 0),) * 70, (tuple(range(70)),))
+    symbols = [group.symbol for group in ColorList.of(many).groups]
+
+    assert all(symbols)
+    assert len(set(symbols)) == 70
+
+
+def test_merge_keeps_the_first_symbol_and_split_gives_them_back() -> None:
+    colors = ColorList.of(FOUND)
+    first, third = colors.groups[0].symbol, colors.groups[2].symbol
+    merged = colors.merge([2, 0])
+
+    assert merged.groups[0].symbol == first
+    assert merged.groups[1].symbol == colors.groups[1].symbol
+    assert [group.symbol for group in merged.split(0).groups] == [
+        first,
+        third,
+        colors.groups[1].symbol,
+    ]
+
+
+def test_symbols_stay_with_their_color_after_a_rename_or_fabric_mark() -> None:
+    colors = ColorList.of(FOUND)
+    edited = colors.rename(0, "Branco").set_fabric(0, True)
+
+    assert [g.symbol for g in edited.groups] == [g.symbol for g in colors.groups]

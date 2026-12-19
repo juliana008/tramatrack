@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 
 from tramatrack.domain.colors import CellDoubt, ChartColors, Rgb
+from tramatrack.domain.symbols import symbol_for
 
 
 class InvalidMergeError(ValueError):
@@ -60,6 +61,8 @@ class ColorGroup:
         count: Number of cells of this color.
         parts: The colors it was made of, empty when it was never merged.
         fabric: Whether it is the fabric, so it is not stitched (RF12).
+        symbol: The symbol that marks it, different for each color (RF18).
+            A merged color keeps the one of its first part.
     """
 
     name: str
@@ -68,6 +71,7 @@ class ColorGroup:
     count: int
     parts: tuple["ColorGroup", ...] = ()
     fabric: bool = False
+    symbol: str = ""
 
     @property
     def merged(self) -> bool:
@@ -100,11 +104,18 @@ class ColorList:
             found: The colors found on the chart.
 
         Returns:
-            The list, with names "Cor 1", "Cor 2" and so on.
+            The list, with names "Cor 1", "Cor 2" and so on, and a symbol
+            for each color.
         """
         counts = found.counts
         groups = tuple(
-            ColorGroup(f"Cor {index + 1}", rgb, (index,), counts[index])
+            ColorGroup(
+                f"Cor {index + 1}",
+                rgb,
+                (index,),
+                counts[index],
+                symbol=symbol_for(index),
+            )
             for index, rgb in enumerate(found.palette)
         )
         return cls(found, groups)
@@ -281,6 +292,7 @@ class ColorList:
             sources=tuple(sorted(s for group in picked for s in group.sources)),
             count=sum(group.count for group in picked),
             parts=parts,
+            symbol=first.symbol,
         )
         groups = [
             joined if index == chosen[0] else group
