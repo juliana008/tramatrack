@@ -10,12 +10,35 @@
       "Bash(gh pr create:*)", "Bash(gh pr merge:*)", "Bash(gh pr view:*)",
       "Bash(gh pr list:*)", "Bash(gh pr checks:*)",
       "Bash(gh run view:*)", "Bash(gh run list:*)",
-      "Bash(ruff:*)", "Bash(mypy:*)", "Bash(pytest:*)", "Bash(pre-commit:*)"
+      "Bash(ruff:*)", "Bash(mypy:*)", "Bash(pytest:*)", "Bash(pre-commit:*)",
+      "Bash(.venv/Scripts/ruff*)", "Bash(.venv/Scripts/mypy*)",
+      "Bash(.venv/Scripts/pytest*)", "Bash(.venv/Scripts/pre-commit*)",
+
+      "PowerShell(git status *)", "PowerShell(git diff *)", "PowerShell(git log *)",
+      "PowerShell(git switch *)", "PowerShell(git checkout *)", "PowerShell(git pull *)",
+      "PowerShell(git add *)", "PowerShell(git commit *)", "PowerShell(git push *)", "PowerShell(git branch *)",
+      "PowerShell(gh issue view *)", "PowerShell(gh issue list *)",
+      "PowerShell(gh pr create *)", "PowerShell(gh pr merge *)", "PowerShell(gh pr view *)",
+      "PowerShell(gh pr list *)", "PowerShell(gh pr checks *)",
+      "PowerShell(gh run view *)", "PowerShell(gh run list *)",
+      "PowerShell(ruff *)", "PowerShell(mypy *)", "PowerShell(pytest *)", "PowerShell(pre-commit *)",
+      "PowerShell(.venv/Scripts/ruff*)", "PowerShell(.venv/Scripts/mypy*)",
+      "PowerShell(.venv/Scripts/pytest*)", "PowerShell(.venv/Scripts/pre-commit*)",
+      "PowerShell(.venv\\Scripts\\ruff*)", "PowerShell(.venv\\Scripts\\mypy*)",
+      "PowerShell(.venv\\Scripts\\pytest*)", "PowerShell(.venv\\Scripts\\pre-commit*)"
     ],
     "deny": [
-      "Bash(git push --force:*)", "Bash(git push -f:*)",
-      "Bash(git commit --no-verify:*)", "Bash(git commit -n:*)",
-      "Bash(git reset --hard:*)", "Bash(gh pr merge --admin:*)"
+      "Bash(git push --force*)", "Bash(git push * --force*)",
+      "Bash(git push -f*)", "Bash(git push * -f*)",
+      "Bash(git commit --no-verify*)", "Bash(git commit * --no-verify*)",
+      "Bash(git commit -n*)", "Bash(git commit * -n*)",
+      "Bash(git reset --hard:*)", "Bash(gh pr merge --admin:*)",
+
+      "PowerShell(git push --force*)", "PowerShell(git push * --force*)",
+      "PowerShell(git push -f*)", "PowerShell(git push * -f*)",
+      "PowerShell(git commit --no-verify*)", "PowerShell(git commit * --no-verify*)",
+      "PowerShell(git commit -n*)", "PowerShell(git commit * -n*)",
+      "PowerShell(git reset --hard *)", "PowerShell(gh pr merge --admin *)"
     ]
   }
 }
