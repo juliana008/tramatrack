@@ -1,8 +1,10 @@
 """Ports: what the use cases need from the outside world (ADR 001)."""
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Protocol
 
+from tramatrack.domain.folder import Folder
 from tramatrack.domain.project import Project
 
 
@@ -45,8 +47,28 @@ class ProjectRepository(Protocol):
         """
         ...
 
+    def move_to_folder(self, project_id: int, folder_id: int | None) -> None:
+        """Put a project in a folder, or take it out of any folder.
+
+        Args:
+            project_id: Identifier of the project.
+            folder_id: Identifier of an existing folder, or None for no folder.
+        """
+        ...
+
+    def count_by_folder(self) -> Mapping[int | None, int]:
+        """Count the projects outside the trash in each folder.
+
+        Returns:
+            The number of projects per folder identifier, with None for the
+            projects in no folder. Folders without projects are left out.
+        """
+        ...
+
     def duplicate(self, source_id: int, name: str, created_at: datetime) -> Project:
         """Save a new project with a copy of the data of another one.
+
+        The copy is in the same folder as the source project.
 
         Args:
             source_id: Identifier of the project to copy.
@@ -72,6 +94,53 @@ class ProjectRepository(Protocol):
 
         Args:
             project_id: Identifier of the project.
+        """
+        ...
+
+
+class FolderRepository(Protocol):
+    """Where folders are saved. Each method is one transaction."""
+
+    def add(self, name: str) -> Folder:
+        """Save a new folder at the end of the list.
+
+        Args:
+            name: Clean name of the folder.
+
+        Returns:
+            The saved folder, with its identifier and position.
+        """
+        ...
+
+    def get(self, folder_id: int) -> Folder | None:
+        """Return a folder.
+
+        Args:
+            folder_id: Identifier of the folder.
+
+        Returns:
+            The folder, or None if there is none with this identifier.
+        """
+        ...
+
+    def all(self) -> list[Folder]:
+        """Return every folder, in the order of the list."""
+        ...
+
+    def rename(self, folder_id: int, name: str) -> None:
+        """Change the name of a folder.
+
+        Args:
+            folder_id: Identifier of the folder.
+            name: Clean new name.
+        """
+        ...
+
+    def remove(self, folder_id: int) -> None:
+        """Delete a folder. Its projects stay, in no folder.
+
+        Args:
+            folder_id: Identifier of the folder.
         """
         ...
 

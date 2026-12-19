@@ -8,6 +8,7 @@ TEXT = "#2E2A26"
 MUTED = "#6B635A"
 ACCENT = "#A04A28"
 ACCENT_HOVER = "#8C3F21"
+FOCUS = "#4F6B58"
 
 STYLE_SHEET = f"""
 QMainWindow, QStackedWidget {{
@@ -92,6 +93,67 @@ QPushButton[role="nav-secondary"]:checked {{
     border: 1px solid {BORDER};
     color: {TEXT};
     font-weight: 700;
+}}
+QLabel[role="section"] {{
+    color: {MUTED};
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    padding: 0 12px 8px 12px;
+}}
+QPushButton[role="folder"], QPushButton[role="folder-new"] {{
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    text-align: left;
+}}
+QPushButton[role="folder"]:hover, QPushButton[role="folder-new"]:hover {{
+    background: {BACKGROUND};
+}}
+QPushButton[role="folder"]:checked {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+}}
+QPushButton[role="folder-new"] {{
+    color: {MUTED};
+}}
+QLabel[role="folder-name"][current="true"] {{
+    font-weight: 700;
+}}
+QPushButton[role="folder-more"] {{
+    min-height: 30px;
+    max-height: 30px;
+    min-width: 30px;
+    max-width: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: {MUTED};
+    font-size: 18px;
+}}
+QPushButton[role="folder-more"]:hover {{
+    background: {SIDEBAR};
+    color: {TEXT};
+}}
+QLineEdit[role="folder-field"] {{
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid {FOCUS};
+    border-radius: 6px;
+    background: #FFFFFF;
+    selection-background-color: {FOCUS};
+    selection-color: #FFFFFF;
+}}
+QLabel[role="hint"] {{
+    color: {MUTED};
+    font-size: 13px;
+}}
+QLabel[role="error"] {{
+    color: {ACCENT};
+    font-size: 13px;
 }}
 QPushButton[role="link"] {{
     border: none;

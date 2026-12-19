@@ -17,6 +17,17 @@ MIGRATIONS: tuple[str, ...] = (
         trashed_at TEXT
     );
     """,
+    # 2: folders (RF02). position orders the list; folder_id NULL = no folder.
+    """
+    CREATE TABLE folder (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        position INTEGER NOT NULL
+    );
+    ALTER TABLE project
+        ADD COLUMN folder_id INTEGER REFERENCES folder (id) ON DELETE SET NULL;
+    CREATE INDEX project_folder_id ON project (folder_id);
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

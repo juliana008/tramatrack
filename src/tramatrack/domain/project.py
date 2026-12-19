@@ -21,12 +21,15 @@ class Project:
         name: Name shown to the person. Two projects may share a name.
         created_at: When the project was created.
         trashed_at: When the project went to the trash, or None.
+        folder_id: Identifier of the folder the project is in, or None when
+            it is in no folder ("Sem pasta").
     """
 
     id: int
     name: str
     created_at: datetime
     trashed_at: datetime | None = None
+    folder_id: int | None = None
 
     @property
     def in_trash(self) -> bool:
