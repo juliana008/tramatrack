@@ -1,7 +1,10 @@
-"""The colors of a chart and how alike two tones may be to count as one (RF10)."""
+"""The colors of a chart and how alike two tones may be to count as one (RF10).
+
+The reader also notes the cells whose color it is not sure of (RF53).
+"""
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 Rgb = tuple[int, int, int]
 """A color as red, green and blue, each from 0 to 255."""
@@ -66,24 +69,43 @@ class Sensitivity:
 
 
 @dataclass(frozen=True)
+class CellDoubt:
+    """A cell whose color the reader is not sure of (RF53).
+
+    Attributes:
+        row: Row of the cell, from 0 at the top.
+        col: Column of the cell, from 0 at the left.
+        other: Index in the palette of the color the cell may be instead.
+    """
+
+    row: int
+    col: int
+    other: int
+
+
+@dataclass(frozen=True)
 class ChartColors:
     """The colors found on a chart and the color of each of its cells.
 
     Attributes:
         palette: The colors found, as RGB.
         cells: For each row, the index in palette of the color of each cell.
+        doubts: The cells whose color the reader is not sure of, from the
+            top left, row by row.
     """
 
     palette: tuple[Rgb, ...]
     cells: tuple[tuple[int, ...], ...]
+    doubts: tuple[CellDoubt, ...] = ()
 
     def __post_init__(self) -> None:
         """Check that the cells form a grid and point to palette colors.
 
         Raises:
             InvalidColorsError: If there are no cells, the rows differ in
-                length, a cell points outside the palette, or a color is
-                not a valid RGB value.
+                length, a cell points outside the palette, a color is not
+                a valid RGB value, or a doubt is outside the grid or points
+                to the color the cell already has.
         """
         if not self.cells or not self.cells[0]:
             msg = "A chart needs cells"
@@ -99,6 +121,16 @@ class ChartColors:
         for rgb in self.palette:
             if len(rgb) != 3 or any(not 0 <= value <= 255 for value in rgb):
                 msg = f"Not an RGB color: {rgb}"
+                raise InvalidColorsError(msg)
+        for doubt in self.doubts:
+            if not (0 <= doubt.row < len(self.cells) and 0 <= doubt.col < cols):
+                msg = f"A doubt is outside the grid: {doubt}"
+                raise InvalidColorsError(msg)
+            if not 0 <= doubt.other < count:
+                msg = f"A doubt points to a color outside the palette: {doubt}"
+                raise InvalidColorsError(msg)
+            if doubt.other == self.cells[doubt.row][doubt.col]:
+                msg = f"A doubt points to the color the cell already has: {doubt}"
                 raise InvalidColorsError(msg)
 
     @property
@@ -132,10 +164,12 @@ class ChartColors:
     def by_use(self) -> "ChartColors":
         """Return the same colors, most used first and unused ones dropped.
 
-        Colors used by as many cells keep their order.
+        Colors used by as many cells keep their order. A doubt about a
+        color that is dropped goes with it.
 
         Returns:
-            The colors in the new order, with the cells pointing to them.
+            The colors in the new order, with the cells and doubts pointing
+            to them.
         """
         counts = self.counts
         order = sorted(
@@ -146,4 +180,9 @@ class ChartColors:
         return ChartColors(
             palette=tuple(self.palette[old] for old in order),
             cells=tuple(tuple(new_index[index] for index in row) for row in self.cells),
+            doubts=tuple(
+                replace(doubt, other=new_index[doubt.other])
+                for doubt in self.doubts
+                if doubt.other in new_index
+            ),
         )

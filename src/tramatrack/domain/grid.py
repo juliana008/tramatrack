@@ -139,8 +139,29 @@ class Grid:
         Returns:
             The x and y of the center, in image pixels.
         """
-        u = (col + 0.5) / self.cols
-        v = (row + 0.5) / self.rows
+        return self._point((col + 0.5) / self.cols, (row + 0.5) / self.rows)
+
+    def cell_corners(self, row: int, col: int) -> tuple[Point, Point, Point, Point]:
+        """Return the corners of a cell on the image.
+
+        Args:
+            row: Row of the cell, from 0 at the top.
+            col: Column of the cell, from 0 at the left.
+
+        Returns:
+            Top left, top right, bottom right and bottom left, in pixels.
+        """
+        left, right = col / self.cols, (col + 1) / self.cols
+        top, bottom = row / self.rows, (row + 1) / self.rows
+        return (
+            self._point(left, top),
+            self._point(right, top),
+            self._point(right, bottom),
+            self._point(left, bottom),
+        )
+
+    def _point(self, u: float, v: float) -> Point:
+        """Return a point given as shares of the width and height of the grid."""
         top = _blend(self.top_left, self.top_right, u)
         bottom = _blend(self.bottom_left, self.bottom_right, u)
         return _blend(top, bottom, v)

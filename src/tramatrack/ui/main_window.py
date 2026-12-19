@@ -29,6 +29,7 @@ from tramatrack.application.projects import ManageProjects
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
+from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
 from tramatrack.ui.projects_presenter import ProjectsPresenter
 from tramatrack.ui.screens import (
@@ -130,6 +131,7 @@ class MainWindow(QMainWindow):
         self.color_list: ColorList | None = None
         self._colors_before: ColorList | None = None
         self._read_grid: Grid | None = None
+        self.doubt_dialog: DoubtReviewDialog | None = None
         self._calibrate = calibrate or self._ask_calibration
         self._current = Screen.PROJECTS
         self._projects_presenter: ProjectsPresenter | None = None
@@ -328,6 +330,33 @@ class MainWindow(QMainWindow):
         self.color_list = self.color_list.set_fabric(row, fabric)
         self.import_wizard.color_step.keep_colors(self.color_list)
 
+    def _review_doubts(self) -> None:
+        chart, grid, colors = self.imported_chart, self._read_grid, self.color_list
+        if chart is None or grid is None or colors is None:
+            return
+        dialog = DoubtReviewDialog(chart, grid, colors, self)
+        dialog.setStyleSheet(STYLE_SHEET)
+        dialog.cell_confirmed.connect(self._choose_cell_color)
+        dialog.finished.connect(self._review_closed)
+        self.doubt_dialog = dialog
+        dialog.open()
+
+    def _review_closed(self) -> None:
+        if self.doubt_dialog is not None:
+            self.doubt_dialog.deleteLater()
+            self.doubt_dialog = None
+
+    def _choose_cell_color(self, row: int, col: int, index: int) -> None:
+        if self.color_list is None:
+            return
+        self.color_list = self.color_list.choose(row, col, index)
+        # The notice of an earlier merge would undo this choice too.
+        self._colors_before = None
+        self.import_wizard.color_step.toast.hide()
+        self._show_colors()
+        if self.doubt_dialog is not None:
+            self.doubt_dialog.show_colors(self.color_list)
+
     def _undo_colors(self) -> None:
         if self._colors_before is None:
             return
@@ -361,6 +390,7 @@ class MainWindow(QMainWindow):
         self.import_wizard.rename_requested.connect(self._rename_color)
         self.import_wizard.fabric_requested.connect(self._mark_fabric)
         self.import_wizard.colors_undo_requested.connect(self._undo_colors)
+        self.import_wizard.review_requested.connect(self._review_doubts)
         self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.history_button.clicked.connect(

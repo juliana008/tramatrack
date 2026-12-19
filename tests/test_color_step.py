@@ -3,7 +3,12 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
 
 from tramatrack.domain.color_list import ColorList
-from tramatrack.domain.colors import DEFAULT_SENSITIVITY, ChartColors, Sensitivity
+from tramatrack.domain.colors import (
+    DEFAULT_SENSITIVITY,
+    CellDoubt,
+    ChartColors,
+    Sensitivity,
+)
 from tramatrack.ui.color_step import (
     COL_COLOR,
     COL_NAME,
@@ -199,3 +204,49 @@ def test_marking_fabric_asks_and_updates_the_summary(qapp: QApplication) -> None
     assert step.summary.text() == "1 cor · 1 ponto a bordar"
     assert not step._select_box(0).isEnabled()
     assert step._select_box(1).isEnabled()
+
+
+DOUBTED = ColorList.of(
+    ChartColors((WHITE, RED), ((0, 0, 1), (0, 0, 0)), (CellDoubt(0, 2, 0),))
+)
+
+
+def test_no_notice_when_the_app_is_sure_of_every_cell(qapp: QApplication) -> None:
+    step = ColorStep()
+
+    step.show_colors(COLORS, Sensitivity())
+
+    assert step.doubt_notice.isHidden()
+
+
+def test_notice_counts_the_cells_in_doubt_and_asks_to_check_them(
+    qapp: QApplication,
+) -> None:
+    step = ColorStep()
+    asked: list[bool] = []
+    step.review_requested.connect(lambda: asked.append(True))
+
+    step.show_colors(DOUBTED, Sensitivity())
+    step.review_button.click()
+
+    assert not step.doubt_notice.isHidden()
+    assert step.doubt_text.text() == "O app teve pouca certeza em 1 ponto."
+    assert asked == [True]
+
+
+def test_notice_tells_when_every_cell_was_checked(qapp: QApplication) -> None:
+    step = ColorStep()
+
+    step.show_colors(DOUBTED.choose(0, 2, 0), Sensitivity())
+
+    assert "conferiu todos os pontos" in step.doubt_text.text()
+    assert step.table.item(0, COL_POINTS).text() == "6 pontos"  # type: ignore[union-attr]
+
+
+def test_clearing_hides_the_notice(qapp: QApplication) -> None:
+    step = ColorStep()
+    step.show_colors(DOUBTED, Sensitivity())
+
+    step.clear()
+
+    assert step.doubt_notice.isHidden()

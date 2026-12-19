@@ -1,12 +1,52 @@
-"""The colors of a chart as the person edits them: names, merges, splits (RF11)."""
+"""The colors of a chart as the person edits them: names, merges, splits (RF11).
 
+The person can also confirm the color of a cell in doubt (RF53).
+"""
+
+from collections import Counter
 from dataclasses import dataclass, replace
 
-from tramatrack.domain.colors import ChartColors, Rgb
+from tramatrack.domain.colors import CellDoubt, ChartColors, Rgb
 
 
 class InvalidMergeError(ValueError):
     """The colors chosen cannot be merged or split."""
+
+
+@dataclass(frozen=True)
+class DoubtfulCell:
+    """A cell whose color is not sure, as the list shows it (RF53).
+
+    Attributes:
+        row: Row of the cell, from 0 at the top.
+        col: Column of the cell, from 0 at the left.
+        group: Position in the list of the color the app gave the cell.
+        other: Position in the list of the color it may be instead.
+        chosen: Position in the list of the color the cell has now.
+        checked: Whether the person confirmed the color of the cell.
+    """
+
+    row: int
+    col: int
+    group: int
+    other: int
+    chosen: int
+    checked: bool = False
+
+
+@dataclass(frozen=True)
+class CellChoice:
+    """The color the person confirmed for one cell (RF53).
+
+    Attributes:
+        row: Row of the cell, from 0 at the top.
+        col: Column of the cell, from 0 at the left.
+        source: Index, in the palette found, of the color of the cell.
+    """
+
+    row: int
+    col: int
+    source: int
 
 
 @dataclass(frozen=True)
@@ -44,10 +84,13 @@ class ColorList:
     Attributes:
         found: The colors as grouped by sensitivity, before any edit.
         groups: The colors to show, in order.
+        choices: The colors the person confirmed for single cells, in the
+            order they were confirmed.
     """
 
     found: ChartColors
     groups: tuple[ColorGroup, ...]
+    choices: tuple[CellChoice, ...] = ()
 
     @classmethod
     def of(cls, found: ChartColors) -> "ColorList":
@@ -68,16 +111,103 @@ class ColorList:
 
     @property
     def chart_colors(self) -> ChartColors:
-        """The colors and the color of each cell, with the merges applied."""
-        target = {
-            source: index
-            for index, group in enumerate(self.groups)
-            for source in group.sources
-        }
+        """The color of each cell, with the merges and choices applied.
+
+        The cells whose color the person confirmed are no longer in doubt.
+        """
+        target = self._targets()
         return ChartColors(
             palette=tuple(group.rgb for group in self.groups),
-            cells=tuple(tuple(target[i] for i in row) for row in self.found.cells),
+            cells=tuple(
+                tuple(target[source] for source in row) for row in self._sources()
+            ),
+            doubts=tuple(
+                CellDoubt(cell.row, cell.col, cell.other)
+                for cell in self.doubtful_cells
+                if not cell.checked
+            ),
         )
+
+    @property
+    def doubtful_cells(self) -> tuple[DoubtfulCell, ...]:
+        """The cells whose color is not sure, with the edits applied (RF53).
+
+        A cell that may be one of two colors stops being in doubt once
+        both colors are merged into one.
+        """
+        target = self._targets()
+        cells = self.found.cells
+        chosen = {(choice.row, choice.col): choice.source for choice in self.choices}
+        doubtful = []
+        for doubt in self.found.doubts:
+            group = target[cells[doubt.row][doubt.col]]
+            other = target[doubt.other]
+            if group == other:
+                continue
+            source = chosen.get((doubt.row, doubt.col))
+            doubtful.append(
+                DoubtfulCell(
+                    doubt.row,
+                    doubt.col,
+                    group,
+                    other,
+                    chosen=group if source is None else target[source],
+                    checked=source is not None,
+                )
+            )
+        return tuple(doubtful)
+
+    def choose(self, row: int, col: int, index: int) -> "ColorList":
+        """Confirm the color of one cell, which may differ from the one found.
+
+        Only that cell changes. The counts of the colors follow it.
+
+        Args:
+            row: Row of the cell, from 0 at the top.
+            col: Column of the cell, from 0 at the left.
+            index: Position in the list of the color the cell has.
+
+        Returns:
+            The list with the color of the cell confirmed.
+
+        Raises:
+            IndexError: If the cell is outside the chart or the color is
+                outside the list.
+        """
+        if not (0 <= row < self.found.rows and 0 <= col < self.found.cols):
+            msg = f"No cell at row {row}, column {col}"
+            raise IndexError(msg)
+        if not 0 <= index < len(self.groups):
+            msg = f"No color at position {index}"
+            raise IndexError(msg)
+        # A merged color is known by its first part, which gave its name.
+        group = self.groups[index]
+        choice = CellChoice(row, col, (group.parts or (group,))[0].sources[0])
+        choices = tuple(
+            kept for kept in self.choices if (kept.row, kept.col) != (row, col)
+        )
+        updated = replace(self, choices=(*choices, choice))
+        return replace(updated, groups=updated._recounted())
+
+    def _sources(self) -> list[list[int]]:
+        """The color found of each cell, or the one the person confirmed."""
+        sources = [list(row) for row in self.found.cells]
+        for choice in self.choices:
+            sources[choice.row][choice.col] = choice.source
+        return sources
+
+    def _recounted(self) -> tuple[ColorGroup, ...]:
+        """The groups and their parts, counting the cells as they are now."""
+        per_source = Counter(source for row in self._sources() for source in row)
+
+        def counted(group: ColorGroup) -> ColorGroup:
+            return replace(
+                group,
+                count=sum(per_source[source] for source in group.sources),
+                parts=tuple(counted(part) for part in group.parts),
+            )
+
+        return tuple(counted(group) for group in self.groups)
 
     @property
     def stitch_groups(self) -> tuple[ColorGroup, ...]:
@@ -157,7 +287,7 @@ class ColorList:
             for index, group in enumerate(self.groups)
             if index == chosen[0] or index not in chosen
         ]
-        return ColorList(self.found, tuple(groups))
+        return replace(self, groups=tuple(groups))
 
     def split(self, index: int) -> "ColorList":
         """Give a merged color back as the colors it was made of.
@@ -176,8 +306,16 @@ class ColorList:
             msg = "Only a merged color can be split"
             raise InvalidMergeError(msg)
         groups = self.groups[:index] + group.parts + self.groups[index + 1 :]
-        return ColorList(self.found, groups)
+        return replace(self, groups=groups)
+
+    def _targets(self) -> dict[int, int]:
+        """Position in the list of each color found."""
+        return {
+            source: index
+            for index, group in enumerate(self.groups)
+            for source in group.sources
+        }
 
     def _with(self, index: int, group: ColorGroup) -> "ColorList":
         groups = self.groups[:index] + (group,) + self.groups[index + 1 :]
-        return ColorList(self.found, groups)
+        return replace(self, groups=groups)

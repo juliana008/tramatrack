@@ -296,6 +296,73 @@ QPushButton[role="toast"] {{
 QPushButton[role="toast"]:hover, QPushButton[role="toast-close"]:hover {{
     background: rgba(255, 255, 255, 0.12);
 }}
+QFrame#doubtNotice {{
+    background: #FBEFD9;
+    border: 1px solid #E8CF9B;
+    border-radius: 10px;
+}}
+QLabel[role="note-icon"] {{
+    color: #8A6414;
+    font-size: 18px;
+    font-weight: 700;
+}}
+QPushButton[role="note"] {{
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid #C9A65A;
+    background: #FFFFFF;
+}}
+QPushButton[role="note"]:hover {{
+    background: {BACKGROUND};
+}}
+QFrame#reviewPanel {{
+    background: {SURFACE};
+    border-left: 1px solid {BORDER};
+}}
+QFrame#reviewFooter {{
+    background: {SURFACE};
+    border-top: 1px solid {BORDER};
+}}
+QLabel[role="panel-heading"] {{
+    font-family: Georgia;
+    font-size: 20px;
+    font-weight: 600;
+}}
+QFrame#reviewCard {{
+    background: #FFFFFF;
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+}}
+QFrame#reviewDone {{
+    background: #EEF3EE;
+    border: 1px solid #C5D3C7;
+    border-radius: 10px;
+}}
+QPushButton[role="link-quiet"] {{
+    min-height: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: {FOCUS};
+    font-size: 14px;
+    text-decoration: underline;
+}}
+QListWidget#doubtPoints {{
+    background: transparent;
+    border: none;
+}}
+QListWidget#doubtPoints::item {{
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid #D9B26A;
+    border-radius: 15px;
+    font-size: 13px;
+}}
+QListWidget#doubtPoints::item:selected {{
+    background: {TEXT};
+    color: #FFFFFF;
+    border: 1px solid {TEXT};
+}}
 QPushButton[role="toast-close"] {{
     min-height: 30px;
     max-height: 30px;

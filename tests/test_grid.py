@@ -52,6 +52,14 @@ def test_cell_center_follows_a_crooked_grid() -> None:
     assert grid.cell_center(1, 1) == pytest.approx((13.5, 16.5))
 
 
+def test_cell_corners_of_a_straight_grid() -> None:
+    grid = _square_grid()
+
+    corners = [value for point in grid.cell_corners(1, 3) for value in point]
+
+    assert corners == pytest.approx([35.0, 17.0, 45.0, 17.0, 45.0, 27.0, 35.0, 27.0])
+
+
 @pytest.mark.parametrize(("cols", "rows"), [(0, 3), (3, 0), (-1, 2)])
 def test_a_grid_needs_cells(cols: int, rows: int) -> None:
     with pytest.raises(InvalidGridError):
