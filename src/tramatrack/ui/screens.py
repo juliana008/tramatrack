@@ -16,8 +16,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from tramatrack.application.chart_import import ChartImage
 from tramatrack.application.projects import ProjectSummary
+from tramatrack.domain.grid import Grid
 from tramatrack.ui.folder_column import FolderColumn
+from tramatrack.ui.grid_preview import GridPreview
 from tramatrack.ui.project_card import ProjectCard
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
@@ -255,6 +258,7 @@ class ImportWizard(QWidget):
     def __init__(self) -> None:
         """Build the wizard on its first page."""
         super().__init__()
+        self._grid_ready = True
         layout = QVBoxLayout(self)
         layout.setContentsMargins(40, 24, 40, 24)
         layout.setSpacing(24)
@@ -281,13 +285,18 @@ class ImportWizard(QWidget):
             page_layout.setContentsMargins(0, 0, 0, 0)
             page_layout.addWidget(make_label(title, "heading"))
             if not self.pages.count():
+                self.grid_summary = make_label("", "muted")
+                page_layout.addWidget(self.grid_summary)
+                self.preview_holder = QVBoxLayout()
+                page_layout.addLayout(self.preview_holder, 1)
                 self.calibrate_button = make_button("Ajustar o grid à mão")
                 self.calibrate_button.clicked.connect(self.calibrate_requested)
                 row = QHBoxLayout()
                 row.addWidget(self.calibrate_button)
                 row.addStretch(1)
                 page_layout.addLayout(row)
-            page_layout.addStretch(1)
+            if self.pages.count():
+                page_layout.addStretch(1)
             self.pages.addWidget(page)
         self._body = QStackedWidget()
         self._body.addWidget(self.pages)
@@ -322,6 +331,7 @@ class ImportWizard(QWidget):
     def restart(self) -> None:
         """Go back to the first page, as when a new file is chosen."""
         self._body.setCurrentWidget(self.pages)
+        self._grid_ready = True
         self.footer.setVisible(True)
         self._show_step(0)
 
@@ -341,6 +351,40 @@ class ImportWizard(QWidget):
         self._body.setCurrentWidget(self.error_page)
         self.footer.setVisible(False)
         self.step_labels[0].setText(f"! {self.STEPS[0]}")
+
+    def show_grid_preview(self, chart: ChartImage, grid: Grid | None) -> None:
+        """Show the grid over the chart so the person can check it (RF09).
+
+        Without a grid the person cannot go on until one is placed by hand.
+
+        Args:
+            chart: The imported chart.
+            grid: Grid found or placed so far, or None when there is none.
+        """
+        while self.preview_holder.count():
+            item = self.preview_holder.takeAt(0)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                widget.deleteLater()
+        self.grid_preview = GridPreview(chart, grid)
+        self.preview_holder.addWidget(self.grid_preview, 1)
+        self._grid_ready = grid is not None
+        if grid is None:
+            text = (
+                'Não encontrei o grid sozinho. Use "Ajustar o grid à mão" '
+                "para marcar os cantos e a contagem."
+            )
+        else:
+            text = (
+                f"{grid.cols} colunas por {grid.rows} linhas, "
+                f"{grid.cell_count} células. Se estiver certo, continue; "
+                "se não, ajuste à mão."
+            )
+        self.grid_summary.setText(text)
+        self._update_next()
+
+    def _update_next(self) -> None:
+        self.next_button.setEnabled(self.step != 0 or self._grid_ready)
 
     def _build_error_page(self) -> QWidget:
         page = QWidget()
@@ -390,6 +434,7 @@ class ImportWizard(QWidget):
         self.pages.setCurrentIndex(step)
         last = step == self.pages.count() - 1
         self.next_button.setText("Criar projeto" if last else "Continuar")
+        self._update_next()
         for index, label in enumerate(self.step_labels):
             # The file step (index 0) is always done once the wizard is open.
             page_index = index - 1

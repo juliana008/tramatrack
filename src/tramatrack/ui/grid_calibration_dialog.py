@@ -4,11 +4,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
-    QImage,
     QPainter,
-    QPainterPath,
     QPen,
-    QPixmap,
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
@@ -27,13 +24,13 @@ from PySide6.QtWidgets import (
 from tramatrack.application.chart_import import ChartImage
 from tramatrack.application.grid_calibration import CalibrateGrid
 from tramatrack.domain.grid import Grid, InvalidGridError, Point
+from tramatrack.ui.grid_preview import GRID_COLOR, chart_pixmap, grid_path
 from tramatrack.ui.widgets import make_button, make_label
 
 HANDLE_RADIUS = 8.0
 ZOOM_STEP = 1.25
 MAX_ZOOM = 16.0
 MAX_CELLS = 2000
-GRID_COLOR = QColor("#d6336c")
 
 
 class _Handle(QGraphicsEllipseItem):
@@ -87,11 +84,8 @@ class CalibrationView(QGraphicsView):
         self._zoom = 1.0
         scene = QGraphicsScene(self)
         self.setScene(scene)
-        height, width = chart.pixels.shape[:2]
-        image = QImage(
-            chart.pixels.data, width, height, 3 * width, QImage.Format.Format_RGB888
-        )
-        scene.addPixmap(QPixmap.fromImage(image.copy()))
+        width, height = chart.width, chart.height
+        scene.addPixmap(chart_pixmap(chart))
         bounds = QRectF(0, 0, width, height)
         scene.setSceneRect(bounds)
         self._lines = QGraphicsPathItem()
@@ -125,17 +119,8 @@ class CalibrationView(QGraphicsView):
         """Draw the cell lines between the four handles."""
         if not hasattr(self, "_lines") or len(self.handles) < 4:
             return
-        tl, tr, br, bl = (QPointF(h.pos()) for h in self.handles)
-        path = QPainterPath()
-        for i in range(self.cols + 1):
-            u = i / self.cols
-            path.moveTo(tl + (tr - tl) * u)
-            path.lineTo(bl + (br - bl) * u)
-        for j in range(self.rows + 1):
-            v = j / self.rows
-            path.moveTo(tl + (bl - tl) * v)
-            path.lineTo(tr + (br - tr) * v)
-        self._lines.setPath(path)
+        corners = tuple((h.pos().x(), h.pos().y()) for h in self.handles)
+        self._lines.setPath(grid_path(corners, self.cols, self.rows))  # type: ignore[arg-type]
 
     @property
     def zoom(self) -> float:

@@ -8,9 +8,16 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from synthetic.files import save_image
 from synthetic.generator import ChartSpec, generate
 from tramatrack.__main__ import main
-from tramatrack.application.chart_import import ImportChart
+from tramatrack.application.chart_import import ChartImage, ImportChart
+from tramatrack.application.grid_detection import (
+    DetectGrid,
+    GridDetection,
+    GridNotFoundError,
+)
+from tramatrack.domain.grid import Grid
 from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.image_reader import ImageChartReader
+from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
 from tramatrack.infrastructure.pdf_reader import PdfChartReader
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import ImportWizard, Screen
@@ -253,3 +260,61 @@ def test_unsupported_file_shows_its_own_error(
     assert window.import_wizard.error_title.text() == (
         "Este tipo de arquivo não é aceito"
     )
+
+
+def _detecting_window(
+    qapp: QApplication, chart: Path, detector: DetectGrid
+) -> MainWindow:
+    return MainWindow(
+        chart_importer=ImportChart([ImageChartReader()]),
+        choose_file=lambda: chart,
+        grid_detector=detector,
+    )
+
+
+def test_grid_step_previews_the_detected_grid(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    chart = save_image(generate(ChartSpec(seed=1)), tmp_path / "grafico.png")
+    window = _detecting_window(qapp, chart, DetectGrid(OpenCvGridDetector()))
+
+    window.projects_page.choose_file_button.click()
+
+    wizard = window.import_wizard
+    assert window.grid is not None
+    assert wizard.grid_preview.has_grid
+    assert str(window.grid.cols) in wizard.grid_summary.text()
+    assert wizard.next_button.isEnabled()
+
+
+def test_grid_step_blocks_continuing_without_a_grid(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    chart = save_image(generate(ChartSpec(seed=1)), tmp_path / "grafico.png")
+    window = MainWindow(
+        chart_importer=ImportChart([ImageChartReader()]),
+        choose_file=lambda: chart,
+        calibrate=lambda c, g: Grid(
+            5, 4, (1.0, 1.0), (40.0, 1.0), (40.0, 30.0), (1.0, 30.0)
+        ),
+        grid_detector=DetectGrid(_NoGrid()),
+    )
+
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+    assert not wizard.grid_preview.has_grid
+    assert not wizard.next_button.isEnabled()
+
+    wizard.calibrate_button.click()
+
+    assert wizard.grid_preview.has_grid
+    assert "5 colunas por 4 linhas" in wizard.grid_summary.text()
+    assert wizard.next_button.isEnabled()
+
+
+_PLACED = Grid(5, 4, (1.0, 1.0), (40.0, 1.0), (40.0, 30.0), (1.0, 30.0))
+
+
+class _NoGrid:
+    def detect(self, chart: ChartImage) -> GridDetection:
+        raise GridNotFoundError
