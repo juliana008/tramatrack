@@ -44,8 +44,8 @@ For one issue: when Juliana runs /proxima-issue, and for each issue of a queue r
 4. Create the branch `<type>/<n>-<short-name>`.
 5. Implement it with tests, inside the layers of ADR 001. While working, run only the tests of the part you changed (`pytest -q <path>`).
 6. Before each commit, once: `ruff check --quiet .`, `ruff format --check .`, `mypy` and the whole `pytest`. All must pass.
-7. Commit and push after every step that works. The squash merge joins the commits.
-8. Open the PR with `gh pr create --title "<conventional title>" --body "Closes #<n>"` plus a short summary, then `gh pr merge --auto --squash`.
+7. Commit and push after every step that works. The PR is merged with a merge commit, so the branch and its commits stay visible in the history.
+8. Open the PR with `gh pr create --title "<conventional title>" --body "Closes #<n>"` plus a short summary, then `gh pr merge --auto --merge`.
 9. Report: the issue, the PR link, what was done and any choice made. Then continue with the next issue unless running /proxima-issue.
 
 ### Comments on the issue
@@ -65,7 +65,7 @@ For one issue: when Juliana runs /proxima-issue, and for each issue of a queue r
 When Juliana runs /fila, work through the queue in order without waiting for her. A new session that runs /fila continues where the last one stopped.
 
 ### Starting or resuming
-1. `git status` and `git branch`. An issue branch with uncommitted changes, or with commits not on main, is the issue in progress. Ignore branches whose PR is merged (`gh pr list --head <branch> --state merged`): a squash merge leaves their commits off main. Read the issue's last `**Progresso:**` comment, if any, and the diff against main, and continue without starting over.
+1. `git status` and `git branch`. An issue branch with uncommitted changes, or with commits not on main, is the issue in progress. Ignore branches whose PR is merged (`gh pr list --head <branch> --state merged`). Read the issue's last `**Progresso:**` comment, if any, and the diff against main, and continue without starting over.
 2. If a PR from the queue is open (`gh pr list --state open`), deal with it first: wait for CI, fix it if it failed, confirm the merge.
 3. If an issue has a `**Pergunta:**` comment with no `**Decisão:**` after it, ask Juliana again before going on with it.
 4. Only then take the next open issue.
