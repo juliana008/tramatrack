@@ -19,19 +19,19 @@ def test_database_lives_in_the_root(tmp_path: Path) -> None:
     assert folder.database_path == tmp_path / "tramatrack.db"
 
 
-def test_chart_dir_is_created_under_graficos(tmp_path: Path) -> None:
+def test_project_chart_dir_is_created_under_graficos(tmp_path: Path) -> None:
     folder = DataFolder(tmp_path)
 
-    chart_dir = folder.chart_dir(7)
+    project_chart_dir = folder.project_chart_dir(7)
 
-    assert chart_dir == tmp_path / "graficos" / "7"
-    assert chart_dir.is_dir()
-    assert folder.chart_dir(7) == chart_dir
+    assert project_chart_dir == tmp_path / "graficos" / "7"
+    assert project_chart_dir.is_dir()
+    assert folder.project_chart_dir(7) == project_chart_dir
 
 
-@pytest.mark.parametrize("chart_id", [0, -1, True])
-def test_chart_dir_rejects_invalid_ids(tmp_path: Path, chart_id: int) -> None:
+@pytest.mark.parametrize("project_id", [0, -1, True])
+def test_project_chart_dir_rejects_invalid_ids(tmp_path: Path, project_id: int) -> None:
     with pytest.raises(ValueError, match="positive integer"):
-        DataFolder(tmp_path).chart_dir(chart_id)
+        DataFolder(tmp_path).project_chart_dir(project_id)
 
     assert not (tmp_path / "graficos").exists()
