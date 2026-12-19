@@ -184,3 +184,18 @@ def test_undo_on_the_notice_is_forwarded(qapp: QApplication) -> None:
     step.toast.undo_button.click()
 
     assert asked == [True]
+
+
+def test_marking_fabric_asks_and_updates_the_summary(qapp: QApplication) -> None:
+    step = ColorStep()
+    step.show_colors(COLORS, Sensitivity(5))
+    asked: list[tuple[int, bool]] = []
+    step.fabric_requested.connect(lambda row, on: asked.append((row, on)))
+
+    step._fabric_box(0).setChecked(True)
+
+    assert asked == [(0, True)]
+    step.keep_colors(COLORS.set_fabric(0, True))
+    assert step.summary.text() == "1 cor · 1 ponto a bordar"
+    assert not step._select_box(0).isEnabled()
+    assert step._select_box(1).isEnabled()

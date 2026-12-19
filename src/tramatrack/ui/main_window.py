@@ -322,6 +322,12 @@ class MainWindow(QMainWindow):
         self.color_list = self.color_list.rename(row, name)
         self.import_wizard.color_step.keep_colors(self.color_list)
 
+    def _mark_fabric(self, row: int, fabric: bool) -> None:
+        if self.color_list is None:
+            return
+        self.color_list = self.color_list.set_fabric(row, fabric)
+        self.import_wizard.color_step.keep_colors(self.color_list)
+
     def _undo_colors(self) -> None:
         if self._colors_before is None:
             return
@@ -353,6 +359,7 @@ class MainWindow(QMainWindow):
         self.import_wizard.merge_requested.connect(self._merge_colors)
         self.import_wizard.split_requested.connect(self._split_color)
         self.import_wizard.rename_requested.connect(self._rename_color)
+        self.import_wizard.fabric_requested.connect(self._mark_fabric)
         self.import_wizard.colors_undo_requested.connect(self._undo_colors)
         self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))
         self.project_page.projects_button.clicked.connect(self._back_to_projects)

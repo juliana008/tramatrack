@@ -273,6 +273,9 @@ class ImportWizard(QWidget):
     rename_requested = Signal(int, str)
     """Emitted with the position of a color and its new name (RF11)."""
 
+    fabric_requested = Signal(int, bool)
+    """Emitted with the position of a color and whether it is fabric (RF12)."""
+
     colors_undo_requested = Signal()
     """Emitted when the person undoes a merge or a split (RF11)."""
 
@@ -306,6 +309,7 @@ class ImportWizard(QWidget):
         self.color_step.merge_requested.connect(self.merge_requested)
         self.color_step.split_requested.connect(self.split_requested)
         self.color_step.rename_requested.connect(self.rename_requested)
+        self.color_step.fabric_requested.connect(self.fabric_requested)
         self.color_step.undo_requested.connect(self.colors_undo_requested)
         self.pages.addWidget(self.color_step)
         project_page = QWidget()

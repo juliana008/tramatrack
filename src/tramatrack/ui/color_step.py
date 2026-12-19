@@ -28,7 +28,7 @@ from tramatrack.ui.widgets import make_button, make_label
 
 SWATCH_PX = 32
 ROW_PX = 54
-COL_SELECT, COL_COLOR, COL_NAME, COL_SPLIT, COL_POINTS = range(5)
+COL_SELECT, COL_COLOR, COL_NAME, COL_FABRIC, COL_SPLIT, COL_POINTS = range(6)
 MERGE_HINT = "Marque as cores que são a mesma linha."
 SWATCH_BORDER = QColor(46, 42, 38, 51)
 
@@ -92,6 +92,9 @@ class ColorStep(QWidget):
     rename_requested = Signal(int, str)
     """Emitted with the position of a color and the name the person typed."""
 
+    fabric_requested = Signal(int, bool)
+    """Emitted with the position of a color and whether it is the fabric."""
+
     undo_requested = Signal()
     """Emitted when the person clicks "Desfazer" on the notice."""
 
@@ -145,9 +148,11 @@ class ColorStep(QWidget):
         controls.addWidget(make_label("Mais cores", "hint"))
         layout.addLayout(controls)
 
-        self.table = QTableWidget(0, 5)
+        self.table = QTableWidget(0, 6)
         self.table.setObjectName("colorTable")
-        self.table.setHorizontalHeaderLabels(["", "COR", "NOME", "", "PONTOS"])
+        self.table.setHorizontalHeaderLabels(
+            ["", "COR", "NOME", "TECIDO", "", "PONTOS"]
+        )
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(ROW_PX)
         header_view = self.table.horizontalHeader()
@@ -155,10 +160,12 @@ class ColorStep(QWidget):
         header_view.setSectionResizeMode(COL_SELECT, fixed)
         header_view.setSectionResizeMode(COL_COLOR, fixed)
         header_view.setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
+        header_view.setSectionResizeMode(COL_FABRIC, fixed)
         header_view.setSectionResizeMode(COL_SPLIT, fixed)
         header_view.setSectionResizeMode(COL_POINTS, fixed)
         header_view.resizeSection(COL_SELECT, 56)
         header_view.resizeSection(COL_COLOR, 80)
+        header_view.resizeSection(COL_FABRIC, 120)
         header_view.resizeSection(COL_SPLIT, 110)
         header_view.resizeSection(COL_POINTS, 140)
         header_view.setDefaultAlignment(
@@ -218,6 +225,12 @@ class ColorStep(QWidget):
             name.setAccessibleName(f"Nome da cor {group.name}")
             name.editingFinished.connect(self._renamed)
             self.table.setCellWidget(row, COL_NAME, name)
+            fabric = QCheckBox("Tecido")
+            fabric.setChecked(group.fabric)
+            fabric.setAccessibleName(f"Marcar {group.name} como tecido")
+            fabric.setToolTip("Tecido não é bordado e não entra nos pontos a bordar.")
+            fabric.toggled.connect(self._fabric_toggled)
+            self.table.setCellWidget(row, COL_FABRIC, _centered(fabric))
             if group.merged:
                 split = make_button("Separar")
                 split.setAccessibleName(f"Separar {group.name} nas cores originais")
@@ -228,10 +241,7 @@ class ColorStep(QWidget):
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
             self.table.setItem(row, COL_POINTS, count_item)
-        total = sum(group.count for group in groups)
-        found = plural(len(groups), "cor", "cores")
-        self.summary.setText(f"{found} · {plural(total, 'ponto', 'pontos')}")
-        self._selection_changed()
+        self._refresh()
 
     def keep_colors(self, colors: ColorList) -> None:
         """Take a list that differs only by names, without redrawing the rows.
@@ -240,7 +250,7 @@ class ColorStep(QWidget):
             colors: The list with the new names.
         """
         self._list = colors
-        self._selection_changed()
+        self._refresh()
 
     def show_notice(self, text: str) -> None:
         """Tell the person what a merge or split did, with "Desfazer".
@@ -273,6 +283,56 @@ class ColorStep(QWidget):
         """Keep the notice centered at the bottom."""
         super().resizeEvent(event)
         self.toast.reposition()
+
+    def _refresh(self) -> None:
+        """Update the summary and how each row looks from the list."""
+        colors = self._list
+        if colors is None:
+            return
+        for row, group in enumerate(colors.groups):
+            select = self._select_box(row)
+            if group.fabric:
+                select.setChecked(False)
+            select.setEnabled(not group.fabric)
+            muted = QColor(139, 130, 120) if group.fabric else QColor(46, 42, 38)
+            item = self.table.item(row, COL_POINTS)
+            if item is not None:
+                item.setForeground(muted)
+            name = self.table.cellWidget(row, COL_NAME)
+            if isinstance(name, QLineEdit):
+                name.setStyleSheet(f"color: {muted.name()};" if group.fabric else "")
+            fabric = self._fabric_box(row)
+            fabric.blockSignals(True)
+            fabric.setChecked(group.fabric)
+            fabric.blockSignals(False)
+        if any(group.fabric for group in colors.groups):
+            stitch = colors.stitch_groups
+            self.summary.setText(
+                f"{plural(len(stitch), 'cor', 'cores')} · "
+                f"{plural(colors.stitch_count, 'ponto', 'pontos')} a bordar"
+            )
+        else:
+            total = sum(group.count for group in colors.groups)
+            self.summary.setText(
+                f"{plural(len(colors.groups), 'cor', 'cores')} · "
+                f"{plural(total, 'ponto', 'pontos')}"
+            )
+        self._selection_changed()
+
+    def _fabric_box(self, row: int) -> QCheckBox:
+        holder = self.table.cellWidget(row, COL_FABRIC)
+        box = holder.findChild(QCheckBox) if holder is not None else None
+        assert box is not None
+        return box
+
+    def _fabric_toggled(self, checked: bool) -> None:
+        sender = self.sender()
+        row = -1
+        for candidate in range(self.table.rowCount()):
+            if self._fabric_box(candidate) is sender:
+                row = candidate
+        if row >= 0:
+            self.fabric_requested.emit(row, checked)
 
     def _select_box(self, row: int) -> QCheckBox:
         holder = self.table.cellWidget(row, COL_SELECT)
