@@ -1,6 +1,6 @@
 """Read-only preview of the grid drawn over the chart (RF09)."""
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import (
     QColor,
     QImage,
@@ -8,16 +8,12 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
-    QResizeEvent,
 )
-from PySide6.QtWidgets import (
-    QGraphicsPathItem,
-    QGraphicsScene,
-    QGraphicsView,
-)
+from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsScene
 
 from tramatrack.application.chart_import import ChartImage
 from tramatrack.domain.grid import Grid, Point
+from tramatrack.ui.zoom_view import ZoomView
 
 GRID_COLOR = QColor("#d6336c")
 
@@ -67,7 +63,7 @@ def grid_path(
     return path
 
 
-class GridPreview(QGraphicsView):
+class GridPreview(ZoomView):
     """The chart, fitted to the view, with the grid lines drawn over it."""
 
     def __init__(self, chart: ChartImage, grid: Grid | None) -> None:
@@ -86,7 +82,6 @@ class GridPreview(QGraphicsView):
         self._lines.setPen(QPen(GRID_COLOR, 0))
         scene.addItem(self._lines)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.set_grid(grid)
 
     def set_grid(self, grid: Grid | None) -> None:
@@ -101,8 +96,3 @@ class GridPreview(QGraphicsView):
             if grid is None
             else grid_path(grid.corners, grid.cols, grid.rows)
         )
-
-    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
-        """Keep the whole chart in view."""
-        super().resizeEvent(event)
-        self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)

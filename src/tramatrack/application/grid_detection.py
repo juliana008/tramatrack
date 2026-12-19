@@ -26,7 +26,22 @@ class GridDetection:
 
 
 class GridNotFoundError(Exception):
-    """No grid could be found on the chart, or not with enough certainty."""
+    """No grid could be found on the chart, or not with enough certainty.
+
+    Attributes:
+        guess: The doubtful grid, when one was found. It is never used as
+            found, only as a place to start adjusting by hand (RF08).
+    """
+
+    def __init__(self, message: str = "", guess: Grid | None = None) -> None:
+        """Keep the doubtful grid, if any.
+
+        Args:
+            message: What went wrong.
+            guess: The grid found with too little confidence.
+        """
+        super().__init__(message)
+        self.guess = guess
 
 
 class GridDetector(Protocol):
@@ -81,8 +96,10 @@ class DetectGrid:
         """
         if chart.exact is not None:
             return GridDetection(chart.exact.grid, EXACT_CONFIDENCE)
+        if chart.vector_grid is not None:
+            return GridDetection(chart.vector_grid, EXACT_CONFIDENCE)
         detection = self._detector.detect(chart)
         if detection.confidence < self._min_confidence:
             msg = f"Grid found with low confidence {detection.confidence:.2f}"
-            raise GridNotFoundError(msg)
+            raise GridNotFoundError(msg, guess=detection.grid)
         return detection

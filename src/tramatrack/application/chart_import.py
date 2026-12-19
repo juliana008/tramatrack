@@ -90,6 +90,9 @@ class ChartImage:
             a PDF (RF13). Empty when the file has none or is only a picture.
         size_hint: The grid size the file states, or its border numbers
             imply (RF58), or None when it says none.
+        vector_grid: The grid read from the lines of a vector drawing whose
+            cells are pictures, so their colors come from the pixels. None
+            when exact has the grid or the file has no drawn grid.
     """
 
     pixels: npt.NDArray[np.uint8]
@@ -100,6 +103,7 @@ class ChartImage:
     pages: tuple[npt.NDArray[np.uint8], ...] = ()
     legend: tuple[LegendEntry, ...] = ()
     size_hint: GridSizeHint | None = None
+    vector_grid: Grid | None = None
 
     @property
     def width(self) -> int:
@@ -211,4 +215,4 @@ def _join(chart: ChartImage, *, first_page_only: bool) -> ChartImage:
         pixels = stitch_pages(chart.pages)
     except StitchingError as error:
         raise PagesNotJoinedError(first) from error
-    return replace(first, pixels=pixels, exact=None)
+    return replace(first, pixels=pixels, exact=None, vector_grid=None)

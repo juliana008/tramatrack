@@ -14,7 +14,10 @@ from tramatrack.application.chart_import import (
 )
 from tramatrack.infrastructure.pdf_legend import read_legend
 from tramatrack.infrastructure.pdf_size_hint import read_size_hint
-from tramatrack.infrastructure.pdf_vector_cells import read_exact_cells
+from tramatrack.infrastructure.pdf_vector_cells import (
+    read_exact_cells,
+    read_vector_grid,
+)
 
 RENDER_DPI = 200
 MAX_SIDE_PX = 8000
@@ -37,12 +40,17 @@ class PdfChartReader:
     def read(self, path: Path) -> ChartImage:
         """Read a PDF chart.
 
+        Pages of a vector PDF with no grid drawn on them, such as a cover or
+        the thread key, are left out, so only the chart pages are shown and
+        joined (RF15). Scanned pages are all kept: their grid is only found
+        later, from the pixels.
+
         Args:
             path: The file.
 
         Returns:
-            The first page as RGB pixels and, when there are several pages,
-            the pixels of all of them in ``pages``.
+            The first chart page as RGB pixels and, when there are several
+            chart pages, the pixels of all of them in ``pages``.
 
         Raises:
             UnreadableFileError: If the PDF is damaged, protected or empty.
@@ -52,23 +60,20 @@ class PdfChartReader:
                 if document.needs_pass or document.page_count < 1:
                     msg = f"Cannot open {path.name}"
                     raise UnreadableFileError(msg)
-                first = _read_page(document, 0, exact=True)
+                read = [_read_page(document, index) for index in range(len(document))]
+                charts = [page for page in read if _has_chart(page)] or read
                 legend = tuple(
                     entry for page in document for entry in read_legend(page)
                 )
                 first = replace(
-                    first, legend=legend, size_hint=read_size_hint(document)
+                    charts[0],
+                    page_count=document.page_count,
+                    legend=legend,
+                    size_hint=read_size_hint(document),
                 )
-                if document.page_count == 1:
+                if len(charts) == 1:
                     return first
-                pages = (
-                    first.pixels,
-                    *(
-                        _read_page(document, index, exact=False).pixels
-                        for index in range(1, document.page_count)
-                    ),
-                )
-                return replace(first, page_count=document.page_count, pages=pages)
+                return replace(first, pages=tuple(page.pixels for page in charts))
         except UnreadableFileError:
             raise
         except (RuntimeError, ValueError, OSError) as error:
@@ -76,7 +81,16 @@ class PdfChartReader:
             raise UnreadableFileError(msg) from error
 
 
-def _read_page(document: pymupdf.Document, index: int, *, exact: bool) -> ChartImage:
+def _has_chart(chart: ChartImage) -> bool:
+    """Tell whether a page may hold part of the chart."""
+    return (
+        chart.kind == ChartKind.SCANNED_PDF
+        or chart.exact is not None
+        or chart.vector_grid is not None
+    )
+
+
+def _read_page(document: pymupdf.Document, index: int) -> ChartImage:
     """Read one page as a chart."""
     page = document[index]
     scanned = _scanned_picture(document, page)
@@ -87,12 +101,14 @@ def _read_page(document: pymupdf.Document, index: int, *, exact: bool) -> ChartI
         )
     scale = _render_scale(page)
     pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+    exact = read_exact_cells(page, scale)
     return ChartImage(
         _to_rgb(pixmap),
         ChartKind.VECTOR_PDF,
         document.page_count,
         float(RENDER_DPI),
-        read_exact_cells(page, scale) if exact else None,
+        exact,
+        vector_grid=None if exact is not None else read_vector_grid(page, scale),
     )
 
 

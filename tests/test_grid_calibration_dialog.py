@@ -32,21 +32,42 @@ def test_apply_returns_moved_corners_and_counts(qapp: QApplication) -> None:
 def test_corners_stay_inside_the_image(qapp: QApplication) -> None:
     dialog = GridCalibrationDialog(CHART, START)
 
-    dialog.view.set_corner(0, (-20.0, 90.0))
+    dialog.view.set_corner(0, (-20.0, -9.0))
 
-    assert dialog.view.corners[0] == (0.0, 40.0)
+    assert dialog.view.corners[0] == (0.0, 0.0)
 
 
-def test_bad_corners_show_a_message_and_keep_the_dialog_open(
-    qapp: QApplication,
-) -> None:
+def test_dragging_a_corner_keeps_a_rectangle(qapp: QApplication) -> None:
     dialog = GridCalibrationDialog(CHART, START)
 
-    dialog.view.set_corner(0, (45.0, 35.0))
+    dialog.view.set_corner(1, (40.0, 10.0))
+
+    assert dialog.view.corners == ((5.0, 10.0), (40.0, 10.0), (40.0, 35.0), (5.0, 35.0))
+
+
+def test_a_tilted_grid_keeps_its_tilt_and_right_angles(qapp: QApplication) -> None:
+    tilted = Grid(4, 3, (10.0, 5.0), (40.0, 8.0), (37.0, 38.0), (7.0, 35.0))
+    dialog = GridCalibrationDialog(CHART, tilted)
+
+    dialog.view.set_corner(2, (39.0, 36.0))
+
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = dialog.view.corners
+    top = (x1 - x0, y1 - y0)
+    side = (x3 - x0, y3 - y0)
+    assert abs(top[0] * side[0] + top[1] * side[1]) < 1e-6
+    assert abs(top[1] / top[0] - 0.1) < 1e-6
+    assert dialog.view.corners[0] == (10.0, 5.0)
+
+
+def test_a_corner_cannot_cross_the_opposite_one(qapp: QApplication) -> None:
+    dialog = GridCalibrationDialog(CHART, START)
+
+    dialog.view.set_corner(0, (49.0, 39.0))
     dialog.apply_button.click()
 
-    assert dialog.result_grid is None
-    assert dialog.error_label.text()
+    assert dialog.result_grid is not None
+    x, y = dialog.view.corners[0]
+    assert x < 45.0 and y < 35.0
 
 
 def test_cancel_gives_no_grid(qapp: QApplication) -> None:
@@ -60,11 +81,12 @@ def test_cancel_gives_no_grid(qapp: QApplication) -> None:
 def test_zoom_buttons_change_the_zoom(qapp: QApplication) -> None:
     dialog = GridCalibrationDialog(CHART, START)
 
+    start = dialog.view.zoom
     dialog.zoom_in_button.click()
-    assert dialog.view.zoom > 1
+    zoomed = dialog.view.zoom
+    assert zoomed > start
     dialog.zoom_out_button.click()
-    dialog.zoom_out_button.click()
-    assert dialog.view.zoom < 1
+    assert dialog.view.zoom < zoomed
 
 
 def test_the_wizard_button_runs_the_calibration_and_keeps_the_grid(

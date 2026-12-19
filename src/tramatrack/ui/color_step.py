@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLineEdit,
     QSlider,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -27,11 +28,14 @@ from tramatrack.domain.colors import (
     Rgb,
     Sensitivity,
 )
+from tramatrack.ui.color_preview import ColorGridPreview
 from tramatrack.ui.symbol_picker import SymbolPicker
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
+from tramatrack.ui.zoom_view import ZoomButtons
 
 SWATCH_PX = 32
+PREVIEW_MIN_PX = 260
 ROW_PX = 54
 (
     COL_SELECT,
@@ -294,7 +298,33 @@ class ColorStep(QWidget):
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        layout.addWidget(self.table, 1)
+        self.preview = ColorGridPreview()
+        preview_side = QWidget()
+        preview_column = QVBoxLayout(preview_side)
+        preview_column.setContentsMargins(12, 0, 0, 0)
+        preview_column.addWidget(make_label("Prévia com estas cores", "summary"))
+        hint = make_label(
+            "Cada quadrado tem a cor da lista. Compare com o gráfico.", "hint"
+        )
+        hint.setWordWrap(True)
+        preview_column.addWidget(hint)
+        preview_column.addWidget(self.preview, 1)
+        zoom_row = QHBoxLayout()
+        self.preview_zoom = ZoomButtons(self.preview)
+        zoom_row.addWidget(self.preview_zoom)
+        zoom_row.addStretch(1)
+        preview_column.addLayout(zoom_row)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.addWidget(self.table)
+        self.splitter.addWidget(preview_side)
+        self.splitter.setStretchFactor(0, 5)
+        self.splitter.setStretchFactor(1, 2)
+        # The table needs most of the width; the preview takes the rest and
+        # can be widened by dragging the divider.
+        self.splitter.setSizes([5000, 2000])
+        preview_side.setMinimumWidth(PREVIEW_MIN_PX)
+        layout.addWidget(self.splitter, 1)
 
         self._list: ColorList | None = None
         self.picker: SymbolPicker | None = None
@@ -379,6 +409,7 @@ class ColorStep(QWidget):
             self.table.setItem(row, COL_POINTS, count_item)
         self._refresh()
         self._show_legend_gaps(colors)
+        self.preview.show_colors(colors.chart_colors)
 
     def keep_colors(self, colors: ColorList) -> None:
         """Take a list that differs only by names, without redrawing the rows.
@@ -416,6 +447,7 @@ class ColorStep(QWidget):
         self.slider.blockSignals(False)
         self._show_exact(False)
         self.table.setRowCount(0)
+        self.preview.show_colors(None)
         self.summary.setText("")
         self.doubt_notice.hide()
         self.legend_notice.hide()
