@@ -1,0 +1,149 @@
+"""The colors of a chart and how alike two tones may be to count as one (RF10)."""
+
+from collections import Counter
+from dataclasses import dataclass
+
+Rgb = tuple[int, int, int]
+"""A color as red, green and blue, each from 0 to 255."""
+
+MIN_SENSITIVITY = 1
+"""Least sensitive level: only clearly different tones are told apart."""
+MAX_SENSITIVITY = 10
+"""Most sensitive level: even near shades count as separate colors."""
+DEFAULT_SENSITIVITY = 5
+"""Level used until the person chooses another one."""
+MAX_TOLERANCE = 30.0
+"""Color difference (CIELAB Delta E) still grouped at the least sensitive level."""
+MIN_TOLERANCE = 3.0
+"""Color difference (CIELAB Delta E) still grouped at the most sensitive level."""
+
+
+class InvalidSensitivityError(ValueError):
+    """The sensitivity level is outside the allowed range."""
+
+
+class InvalidColorsError(ValueError):
+    """The colors of a chart do not match its cells."""
+
+
+@dataclass(frozen=True)
+class Sensitivity:
+    """How finely the tones of a chart are told apart.
+
+    A higher level finds more colors, since tones must be closer to be
+    grouped. A lower level groups more tones together, which helps with
+    faded scans and photos.
+
+    Attributes:
+        level: From MIN_SENSITIVITY to MAX_SENSITIVITY.
+    """
+
+    level: int = DEFAULT_SENSITIVITY
+
+    def __post_init__(self) -> None:
+        """Check the level.
+
+        Raises:
+            InvalidSensitivityError: If the level is out of range.
+        """
+        if not MIN_SENSITIVITY <= self.level <= MAX_SENSITIVITY:
+            msg = (
+                f"Sensitivity must be from {MIN_SENSITIVITY} to {MAX_SENSITIVITY},"
+                f" got {self.level}"
+            )
+            raise InvalidSensitivityError(msg)
+
+    @property
+    def tolerance(self) -> float:
+        """Largest color difference (CIELAB Delta E) of tones grouped as one.
+
+        The tolerance shrinks by the same factor at each level, from
+        MAX_TOLERANCE at the least sensitive level to MIN_TOLERANCE at the
+        most sensitive one, so each step changes the result about as much.
+        """
+        share = (self.level - MIN_SENSITIVITY) / (MAX_SENSITIVITY - MIN_SENSITIVITY)
+        return float(MAX_TOLERANCE * (MIN_TOLERANCE / MAX_TOLERANCE) ** share)
+
+
+@dataclass(frozen=True)
+class ChartColors:
+    """The colors found on a chart and the color of each of its cells.
+
+    Attributes:
+        palette: The colors found, as RGB.
+        cells: For each row, the index in palette of the color of each cell.
+    """
+
+    palette: tuple[Rgb, ...]
+    cells: tuple[tuple[int, ...], ...]
+
+    def __post_init__(self) -> None:
+        """Check that the cells form a grid and point to palette colors.
+
+        Raises:
+            InvalidColorsError: If there are no cells, the rows differ in
+                length, a cell points outside the palette, or a color is
+                not a valid RGB value.
+        """
+        if not self.cells or not self.cells[0]:
+            msg = "A chart needs cells"
+            raise InvalidColorsError(msg)
+        cols = len(self.cells[0])
+        if any(len(row) != cols for row in self.cells):
+            msg = "Every row of cells must have the same length"
+            raise InvalidColorsError(msg)
+        count = len(self.palette)
+        if any(not 0 <= index < count for row in self.cells for index in row):
+            msg = "A cell points to a color outside the palette"
+            raise InvalidColorsError(msg)
+        for rgb in self.palette:
+            if len(rgb) != 3 or any(not 0 <= value <= 255 for value in rgb):
+                msg = f"Not an RGB color: {rgb}"
+                raise InvalidColorsError(msg)
+
+    @property
+    def rows(self) -> int:
+        """Number of rows of cells."""
+        return len(self.cells)
+
+    @property
+    def cols(self) -> int:
+        """Number of columns of cells."""
+        return len(self.cells[0])
+
+    @property
+    def counts(self) -> tuple[int, ...]:
+        """Number of cells of each palette color, in palette order."""
+        found = Counter(index for row in self.cells for index in row)
+        return tuple(found[index] for index in range(len(self.palette)))
+
+    def color_of(self, row: int, col: int) -> Rgb:
+        """Return the color of a cell.
+
+        Args:
+            row: Row of the cell, from 0 at the top.
+            col: Column of the cell, from 0 at the left.
+
+        Returns:
+            The color of the cell.
+        """
+        return self.palette[self.cells[row][col]]
+
+    def by_use(self) -> "ChartColors":
+        """Return the same colors, most used first and unused ones dropped.
+
+        Colors used by as many cells keep their order.
+
+        Returns:
+            The colors in the new order, with the cells pointing to them.
+        """
+        counts = self.counts
+        order = sorted(
+            (index for index, count in enumerate(counts) if count),
+            key=lambda index: -counts[index],
+        )
+        new_index = {old: new for new, old in enumerate(order)}
+        return ChartColors(
+            palette=tuple(self.palette[old] for old in order),
+            cells=tuple(tuple(new_index[index] for index in row) for row in self.cells),
+        )

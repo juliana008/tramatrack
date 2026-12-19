@@ -5,18 +5,22 @@ import pytest
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from synthetic.cases import CASES
 from synthetic.files import save_image
 from synthetic.generator import ChartSpec, generate
 from tramatrack.__main__ import main
 from tramatrack.application.chart_import import ChartImage, ImportChart
+from tramatrack.application.color_identification import IdentifyColors
 from tramatrack.application.grid_detection import (
     DetectGrid,
     GridDetection,
     GridNotFoundError,
 )
+from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
 from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.image_reader import ImageChartReader
+from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
 from tramatrack.infrastructure.pdf_reader import PdfChartReader
 from tramatrack.ui.main_window import MainWindow
@@ -318,3 +322,81 @@ _PLACED = Grid(5, 4, (1.0, 1.0), (40.0, 1.0), (40.0, 30.0), (1.0, 30.0))
 class _NoGrid:
     def detect(self, chart: ChartImage) -> GridDetection:
         raise GridNotFoundError
+
+
+def _coloring_window(qapp: QApplication, chart: Path) -> MainWindow:
+    return MainWindow(
+        chart_importer=ImportChart([ImageChartReader()]),
+        choose_file=lambda: chart,
+        grid_detector=DetectGrid(OpenCvGridDetector()),
+        color_identifier=IdentifyColors(OpenCvColorReader()),
+    )
+
+
+def test_leaving_the_grid_step_shows_the_colors(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    spec = ChartSpec(rows=12, cols=15, colors=4, seed=3)
+    chart = save_image(generate(spec), tmp_path / "grafico.png")
+    window = _coloring_window(qapp, chart)
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+
+    wizard.next_button.click()
+
+    assert wizard.step == 1
+    assert window.color_reading is not None
+    assert wizard.color_step.table.rowCount() == 5
+    assert wizard.color_step.summary.text() == "5 cores · 180 pontos"
+
+
+def test_the_slider_regroups_the_colors(qapp: QApplication, tmp_path: Path) -> None:
+    case = next(case for case in CASES if case.name == "close_colors")
+    chart = save_image(case.generate(), tmp_path / "grafico.png")
+    window = _coloring_window(qapp, chart)
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+    wizard.next_button.click()
+    found = wizard.color_step.table.rowCount()
+
+    wizard.color_step.slider.setValue(10)
+
+    assert window.color_reading is not None
+    assert window.color_reading.sensitivity == Sensitivity(10)
+    assert wizard.color_step.table.rowCount() > found
+
+
+def test_colors_are_read_again_only_for_another_grid(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    chart = save_image(generate(ChartSpec(seed=1)), tmp_path / "grafico.png")
+    window = _coloring_window(qapp, chart)
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+    wizard.next_button.click()
+    first = window.color_reading
+    wizard.color_step.slider.setValue(7)
+    regrouped = window.color_reading
+
+    wizard.back_button.click()
+    wizard.next_button.click()
+
+    assert window.color_reading is regrouped
+    assert regrouped is not first
+    assert wizard.color_step.sensitivity == 7
+
+
+def test_a_new_chart_starts_at_the_default_sensitivity(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    chart = save_image(generate(ChartSpec(seed=1)), tmp_path / "grafico.png")
+    window = _coloring_window(qapp, chart)
+    window.projects_page.choose_file_button.click()
+    window.import_wizard.next_button.click()
+    window.import_wizard.color_step.slider.setValue(9)
+
+    window.projects_page.choose_file_button.click()
+
+    assert window.color_reading is None
+    assert window.import_wizard.color_step.sensitivity == Sensitivity().level
+    assert window.import_wizard.color_step.table.rowCount() == 0

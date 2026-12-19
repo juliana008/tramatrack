@@ -3,7 +3,9 @@
 from collections.abc import Callable
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QHBoxLayout,
     QMainWindow,
@@ -17,9 +19,14 @@ from tramatrack.application.chart_import import (
     ImportChart,
     UnsupportedFormatError,
 )
+from tramatrack.application.color_identification import (
+    ColorReading,
+    IdentifyColors,
+)
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid, GridNotFoundError
 from tramatrack.application.projects import ManageProjects
+from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
 from tramatrack.ui.projects_presenter import ProjectsPresenter
@@ -55,6 +62,7 @@ class MainWindow(QMainWindow):
         choose_file: Callable[[], Path | None] | None = None,
         calibrate: Callable[[ChartImage, Grid], Grid | None] | None = None,
         grid_detector: DetectGrid | None = None,
+        color_identifier: IdentifyColors | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -71,6 +79,8 @@ class MainWindow(QMainWindow):
                 to the calibration dialog.
             grid_detector: Use case that finds the grid of a new chart. Without
                 it the person always places the grid by hand.
+            color_identifier: Use case that finds the colors of the chart once
+                its grid is confirmed. Without it the Cores step stays empty.
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
@@ -114,6 +124,9 @@ class MainWindow(QMainWindow):
         self.imported_path: Path | None = None
         self.grid: Grid | None = None
         self._grid_detector = grid_detector
+        self._color_identifier = color_identifier
+        self.color_reading: ColorReading | None = None
+        self._read_grid: Grid | None = None
         self._calibrate = calibrate or self._ask_calibration
         self._current = Screen.PROJECTS
         self._projects_presenter: ProjectsPresenter | None = None
@@ -189,6 +202,8 @@ class MainWindow(QMainWindow):
             self.imported_chart = chart
             self.imported_path = path
             self.grid = self._detect_grid(chart)
+            self.color_reading = None
+            self._read_grid = None
             self.import_wizard.restart()
             self.import_wizard.show_grid_preview(chart, self.grid)
             self.show_screen(Screen.IMPORT)
@@ -228,6 +243,33 @@ class MainWindow(QMainWindow):
             self.grid = result
             self.import_wizard.show_grid_preview(self.imported_chart, result)
 
+    def _identify_colors(self) -> None:
+        chart, grid = self.imported_chart, self.grid
+        if self._color_identifier is None or chart is None or grid is None:
+            return
+        if self.color_reading is None or grid != self._read_grid:
+            sensitivity = Sensitivity(self.import_wizard.color_step.sensitivity)
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                self.color_reading = self._color_identifier.run(
+                    chart, grid, sensitivity
+                )
+            finally:
+                QApplication.restoreOverrideCursor()
+            self._read_grid = grid
+        self._show_colors(self.color_reading)
+
+    def _regroup_colors(self, level: int) -> None:
+        if self._color_identifier is None or self.color_reading is None:
+            return
+        self.color_reading = self._color_identifier.regroup(
+            self.color_reading, Sensitivity(level)
+        )
+        self._show_colors(self.color_reading)
+
+    def _show_colors(self, reading: ColorReading) -> None:
+        self.import_wizard.show_colors(reading.colors, reading.sensitivity)
+
     def _ask_for_file(self) -> Path | None:
         name, _ = QFileDialog.getOpenFileName(
             self,
@@ -248,6 +290,8 @@ class MainWindow(QMainWindow):
         self.import_wizard.closed.connect(self._back_to_projects)
         self.import_wizard.choose_another.connect(self._open_import)
         self.import_wizard.calibrate_requested.connect(self._calibrate_grid)
+        self.import_wizard.grid_confirmed.connect(self._identify_colors)
+        self.import_wizard.sensitivity_changed.connect(self._regroup_colors)
         self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.history_button.clicked.connect(

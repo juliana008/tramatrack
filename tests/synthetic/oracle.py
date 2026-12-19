@@ -152,6 +152,35 @@ def cell_accuracy(
     return float(np.mean(expected == found))
 
 
+def grouping_accuracy(
+    expected: npt.NDArray[np.generic], found: npt.NDArray[np.generic]
+) -> float:
+    """Return the share of cells grouped right by a reader that names no thread.
+
+    Each group found stands for the thread most of its cells belong to. A
+    thread split into several groups only counts its largest group as
+    right, so finding too many colors costs as much as finding too few.
+
+    Args:
+        expected: The ground truth, one thread per cell.
+        found: The group a reader put each cell in, with the same shape.
+
+    Returns:
+        A number from 0 to 1.
+
+    Raises:
+        ValueError: When the shapes differ.
+    """
+    if expected.shape != found.shape:
+        raise ValueError(f"shape {found.shape} differs from {expected.shape}")
+    best: dict[object, int] = {}
+    for group in np.unique(found):
+        threads, counts = np.unique(expected[found == group], return_counts=True)
+        thread = threads[counts.argmax()].item()
+        best[thread] = max(best.get(thread, 0), int(counts.max()))
+    return sum(best.values()) / expected.size
+
+
 def corner_error(
     expected: npt.NDArray[np.float64], found: npt.NDArray[np.float64]
 ) -> float:

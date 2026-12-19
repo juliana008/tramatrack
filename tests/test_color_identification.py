@@ -1,0 +1,91 @@
+import numpy as np
+import pytest
+
+from tramatrack.application.chart_import import ChartImage, ChartKind
+from tramatrack.application.color_identification import (
+    CellSamples,
+    ColorReading,
+    IdentifyColors,
+)
+from tramatrack.domain.colors import ChartColors, Sensitivity
+from tramatrack.domain.grid import Grid
+
+GRID = Grid(2, 1, (0.0, 0.0), (20.0, 0.0), (20.0, 10.0), (0.0, 10.0))
+CHART = ChartImage(np.zeros((10, 20, 3), dtype=np.uint8), ChartKind.IMAGE)
+SAMPLES = CellSamples(np.zeros((1, 3, 3)))
+RED = (200, 30, 40)
+WHITE = (255, 255, 255)
+
+
+class FakeReader:
+    def __init__(self) -> None:
+        self.sampled: list[tuple[ChartImage, Grid]] = []
+        self.tolerances: list[float] = []
+
+    def sample(self, chart: ChartImage, grid: Grid) -> CellSamples:
+        self.sampled.append((chart, grid))
+        return SAMPLES
+
+    def group(self, samples: CellSamples, tolerance: float) -> ChartColors:
+        assert samples is SAMPLES
+        self.tolerances.append(tolerance)
+        return ChartColors((RED, WHITE), ((0, 1, 1),))
+
+
+def test_reads_the_cells_and_groups_with_the_default_sensitivity() -> None:
+    reader = FakeReader()
+
+    reading = IdentifyColors(reader).run(CHART, GRID)
+
+    assert reader.sampled == [(CHART, GRID)]
+    assert reader.tolerances == [pytest.approx(Sensitivity().tolerance)]
+    assert reading.samples is SAMPLES
+    assert reading.sensitivity == Sensitivity()
+
+
+def test_colors_come_most_used_first() -> None:
+    reading = IdentifyColors(FakeReader()).run(CHART, GRID)
+
+    assert reading.colors.palette == (WHITE, RED)
+    assert reading.colors.cells == ((1, 0, 0),)
+
+
+def test_the_sensitivity_can_be_chosen() -> None:
+    reader = FakeReader()
+
+    reading = IdentifyColors(reader).run(CHART, GRID, Sensitivity(9))
+
+    assert reader.tolerances == [pytest.approx(Sensitivity(9).tolerance)]
+    assert reading.sensitivity == Sensitivity(9)
+
+
+def test_regroup_does_not_read_the_cells_again() -> None:
+    reader = FakeReader()
+    use_case = IdentifyColors(reader)
+    first = use_case.run(CHART, GRID)
+
+    again = use_case.regroup(first, Sensitivity(2))
+
+    assert len(reader.sampled) == 1
+    assert reader.tolerances[-1] == pytest.approx(Sensitivity(2).tolerance)
+    assert again.sensitivity == Sensitivity(2)
+    assert again.samples is first.samples
+
+
+def test_regroup_with_the_same_sensitivity_changes_nothing() -> None:
+    reader = FakeReader()
+    use_case = IdentifyColors(reader)
+    first = use_case.run(CHART, GRID)
+
+    assert use_case.regroup(first, Sensitivity()) is first
+    assert len(reader.tolerances) == 1
+
+
+def test_samples_know_their_size() -> None:
+    samples = CellSamples(np.zeros((4, 7, 3)))
+
+    assert (samples.rows, samples.cols) == (4, 7)
+    assert isinstance(
+        ColorReading(samples, Sensitivity(), ChartColors((RED,), ((0,),))),
+        ColorReading,
+    )
