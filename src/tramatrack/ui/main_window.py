@@ -18,6 +18,7 @@ from tramatrack.application.chart_import import (
     UnsupportedFormatError,
 )
 from tramatrack.application.folders import ManageFolders
+from tramatrack.application.grid_detection import DetectGrid, GridNotFoundError
 from tramatrack.application.projects import ManageProjects
 from tramatrack.domain.grid import Grid
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
@@ -53,6 +54,7 @@ class MainWindow(QMainWindow):
         chart_importer: ImportChart | None = None,
         choose_file: Callable[[], Path | None] | None = None,
         calibrate: Callable[[ChartImage, Grid], Grid | None] | None = None,
+        grid_detector: DetectGrid | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -67,6 +69,8 @@ class MainWindow(QMainWindow):
             calibrate: Lets the person place the grid by hand, starting from
                 a grid, and returns the result or None on cancel. Defaults
                 to the calibration dialog.
+            grid_detector: Use case that finds the grid of a new chart. Without
+                it the person always places the grid by hand.
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
@@ -109,6 +113,7 @@ class MainWindow(QMainWindow):
         self.imported_chart: ChartImage | None = None
         self.imported_path: Path | None = None
         self.grid: Grid | None = None
+        self._grid_detector = grid_detector
         self._calibrate = calibrate or self._ask_calibration
         self._current = Screen.PROJECTS
         self._projects_presenter: ProjectsPresenter | None = None
@@ -183,8 +188,18 @@ class MainWindow(QMainWindow):
         else:
             self.imported_chart = chart
             self.imported_path = path
+            self.grid = self._detect_grid(chart)
             self.import_wizard.restart()
+            self.import_wizard.show_grid_preview(chart, self.grid)
             self.show_screen(Screen.IMPORT)
+
+    def _detect_grid(self, chart: ChartImage) -> Grid | None:
+        if self._grid_detector is None:
+            return None
+        try:
+            return self._grid_detector.run(chart).grid
+        except GridNotFoundError:
+            return None
 
     def _show_import_error(self, path: Path, title: str, why: str, fix: str) -> None:
         self.import_wizard.show_file_error(title, path.name, why, fix)
@@ -211,6 +226,7 @@ class MainWindow(QMainWindow):
         )
         if result is not None:
             self.grid = result
+            self.import_wizard.show_grid_preview(self.imported_chart, result)
 
     def _ask_for_file(self) -> Path | None:
         name, _ = QFileDialog.getOpenFileName(
