@@ -22,6 +22,21 @@ class ChartKind(StrEnum):
 
 
 @dataclass(frozen=True)
+class ExactHalf:
+    """A half stitch read from the drawing: a filled triangle in a cell (RF17).
+
+    Attributes:
+        row: Row of the cell, from 0 at the top of the image.
+        col: Column of the cell, from 0 at the left of the image.
+        rgb: The color of the triangle, from 0 to 255.
+    """
+
+    row: int
+    col: int
+    rgb: tuple[int, int, int]
+
+
+@dataclass(frozen=True)
 class ExactCells:
     """The grid and cell colors read from the drawing of a vector file (RF16).
 
@@ -32,10 +47,12 @@ class ExactCells:
         grid: The grid, in pixels of the chart image.
         rgb: rows x cols x 3 colors painted inside the cells, from 0 to 255.
             A cell with nothing painted in it is white, like the paper.
+        halves: The triangles that fill half of a cell, apart from rgb.
     """
 
     grid: Grid
     rgb: npt.NDArray[np.uint8]
+    halves: tuple[ExactHalf, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,7 @@ from tramatrack.domain.colors import (
     DEFAULT_SENSITIVITY,
     CellDoubt,
     ChartColors,
+    HalfStitch,
     Sensitivity,
 )
 from tramatrack.domain.legend import LegendEntry
@@ -380,3 +381,18 @@ def test_entendi_hides_the_legend_warning_until_it_changes(
     step.clear()
     step.show_colors(colors, Sensitivity(5))
     assert not step.legend_notice.isHidden()
+
+
+def test_half_stitches_show_apart_from_the_points(qapp: QApplication) -> None:
+    found = ChartColors(
+        ((255, 255, 255), (250, 0, 0)),
+        ((0, 0), (0, 0)),
+        halves=(HalfStitch(0, 0, 1),) * 6,
+    )
+    step = ColorStep()
+
+    step.show_colors(ColorList.of(found), Sensitivity(), exact=True)
+
+    assert step.table.item(0, COL_POINTS).text() == "4 pontos"  # type: ignore[union-attr]
+    assert step.table.item(1, COL_POINTS).text() == "0 pontos · 6 meios pontos"  # type: ignore[union-attr]
+    assert step.summary.text() == "2 cores · 4 pontos · 6 meios pontos"

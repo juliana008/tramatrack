@@ -6,7 +6,7 @@ The person can also confirm the color of a cell in doubt (RF53).
 from collections import Counter
 from dataclasses import dataclass, replace
 
-from tramatrack.domain.colors import CellDoubt, ChartColors, Rgb
+from tramatrack.domain.colors import CellDoubt, ChartColors, HalfStitch, Rgb
 from tramatrack.domain.legend import LegendEntry, color_distance, count_tolerance
 from tramatrack.domain.symbols import symbol_for
 
@@ -69,6 +69,8 @@ class ColorGroup:
             A merged color keeps those of its first part.
         legend_stitches: The stitches the legend gives for it (RF14), None
             when it gives none. A merged color adds up those of its parts.
+        half_count: Number of half stitches of this color, apart from count
+            (RF17).
     """
 
     name: str
@@ -81,6 +83,7 @@ class ColorGroup:
     brand: str = ""
     code: str = ""
     legend_stitches: int | None = None
+    half_count: int = 0
 
     @property
     def merged(self) -> bool:
@@ -148,6 +151,7 @@ class ColorList:
             for each color.
         """
         counts = found.counts
+        halves = found.half_counts
         lines = _match_legend(found.palette, legend, tolerance)
         groups = tuple(
             ColorGroup(
@@ -159,6 +163,7 @@ class ColorList:
                 brand=lines[index].brand if index in lines else "",
                 code=lines[index].code if index in lines else "",
                 legend_stitches=lines[index].stitches if index in lines else None,
+                half_count=halves[index],
             )
             for index, rgb in enumerate(found.palette)
         )
@@ -180,6 +185,10 @@ class ColorList:
                 CellDoubt(cell.row, cell.col, cell.other)
                 for cell in self.doubtful_cells
                 if not cell.checked
+            ),
+            halves=tuple(
+                HalfStitch(half.row, half.col, target[half.color])
+                for half in self.found.halves
             ),
         )
 
@@ -289,6 +298,11 @@ class ColorList:
         """Number of cells to stitch, leaving out the fabric."""
         return sum(group.count for group in self.stitch_groups)
 
+    @property
+    def half_stitch_count(self) -> int:
+        """Number of half stitches to stitch, leaving out the fabric (RF17)."""
+        return sum(group.half_count for group in self.stitch_groups)
+
     def set_fabric(self, index: int, fabric: bool) -> "ColorList":
         """Mark a color as fabric, or take the mark off.
 
@@ -397,6 +411,7 @@ class ColorList:
             rgb=first.rgb,
             sources=tuple(sorted(s for group in picked for s in group.sources)),
             count=sum(group.count for group in picked),
+            half_count=sum(group.half_count for group in picked),
             parts=parts,
             symbol=first.symbol,
             brand=first.brand,

@@ -1,7 +1,7 @@
 import pytest
 
 from tramatrack.domain.color_list import ColorList, DoubtfulCell, InvalidMergeError
-from tramatrack.domain.colors import CellDoubt, ChartColors
+from tramatrack.domain.colors import CellDoubt, ChartColors, HalfStitch
 from tramatrack.domain.legend import LegendEntry
 
 A, B, C = (250, 250, 250), (200, 30, 40), (30, 120, 60)
@@ -299,3 +299,19 @@ def test_a_merged_color_is_checked_against_the_sum_of_its_parts() -> None:
 
     assert merged.count_differences == ()
     assert len(_counted_list(100, 50).merge([0, 1]).count_differences) == 1
+
+
+def test_half_stitches_are_counted_apart_and_add_up_on_merge() -> None:
+    found = ChartColors(
+        ((255, 255, 255), (250, 0, 0), (0, 0, 250)),
+        ((0, 0), (0, 0)),
+        halves=(HalfStitch(0, 0, 1), HalfStitch(1, 1, 1), HalfStitch(0, 1, 2)),
+    )
+
+    colors = ColorList.of(found)
+
+    assert [g.half_count for g in colors.groups] == [0, 2, 1]
+    assert colors.half_stitch_count == 3
+    assert colors.stitch_count == 4
+    assert colors.merge([1, 2]).groups[1].half_count == 3
+    assert len(colors.chart_colors.halves) == 3

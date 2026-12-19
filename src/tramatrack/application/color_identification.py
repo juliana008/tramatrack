@@ -6,8 +6,8 @@ from typing import Protocol
 import numpy as np
 import numpy.typing as npt
 
-from tramatrack.application.chart_import import ChartImage
-from tramatrack.domain.colors import ChartColors, Rgb, Sensitivity
+from tramatrack.application.chart_import import ChartImage, ExactHalf
+from tramatrack.domain.colors import ChartColors, HalfStitch, Rgb, Sensitivity
 from tramatrack.domain.grid import Grid
 
 
@@ -118,7 +118,7 @@ class IdentifyColors:
         exact = chart.exact
         if exact is not None and exact.grid == grid:
             samples = CellSamples(exact.rgb.astype(np.float64))
-            colors = exact_colors(exact.rgb).by_use()
+            colors = exact_colors(exact.rgb, exact.halves).by_use()
             return ColorReading(samples, sensitivity, colors, exact=True)
         return self._group(self._reader.sample(chart, grid), sensitivity)
 
@@ -145,19 +145,36 @@ class IdentifyColors:
         return ColorReading(samples, sensitivity, colors.by_use())
 
 
-def exact_colors(rgb: npt.NDArray[np.uint8]) -> ChartColors:
+def exact_colors(
+    rgb: npt.NDArray[np.uint8], halves: tuple[ExactHalf, ...] = ()
+) -> ChartColors:
     """Make each color painted in the cells a color of its own, none in doubt.
+
+    The colors of the half stitches (RF17) join the palette, so a color seen
+    only as triangles is a color too.
 
     Args:
         rgb: rows x cols x 3 colors of the cells, from 0 to 255.
+        halves: The half stitches read from the drawing.
 
     Returns:
         The colors, in no particular order, and the color of each cell.
     """
     rows, cols = int(rgb.shape[0]), int(rgb.shape[1])
-    palette, cells = np.unique(rgb.reshape(-1, 3), axis=0, return_inverse=True)
+    flat = rgb.reshape(-1, 3)
+    extra = np.array([half.rgb for half in halves], dtype=np.uint8).reshape(-1, 3)
+    palette, found = np.unique(np.vstack([flat, extra]), axis=0, return_inverse=True)
+    found = found.reshape(-1)
     colors: tuple[Rgb, ...] = tuple(
         (int(red), int(green), int(blue)) for red, green, blue in palette.tolist()
     )
-    indexes = cells.reshape(rows, cols).tolist()
-    return ChartColors(colors, tuple(tuple(int(i) for i in row) for row in indexes))
+    indexes = found[: rows * cols].reshape(rows, cols).tolist()
+    stitches = tuple(
+        HalfStitch(half.row, half.col, int(index))
+        for half, index in zip(halves, found[rows * cols :].tolist(), strict=True)
+    )
+    return ChartColors(
+        colors,
+        tuple(tuple(int(i) for i in row) for row in indexes),
+        halves=stitches,
+    )

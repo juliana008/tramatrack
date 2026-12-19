@@ -233,3 +233,58 @@ def test_cells_left_blank_are_white(tmp_path: Path) -> None:
 
     assert tuple(exact.rgb[0, 0]) == chart.palette[0].rgb
     assert np.all(exact.rgb.reshape(-1, 3)[1:] == 255)
+
+
+def _triangle(page: pymupdf.Page, corners: list[tuple[float, float]], fill) -> None:  # type: ignore[no-untyped-def]
+    page.draw_polyline([*corners, corners[0]], color=None, fill=fill, closePath=True)
+
+
+def test_a_filled_triangle_is_a_half_stitch_not_a_painted_cell(tmp_path: Path) -> None:
+    def draw(page: pymupdf.Page) -> None:
+        _triangle(page, [(60, 40), (80, 40), (80, 60)], (1, 0, 0))
+
+    _, exact = _read(_page_with_lines(tmp_path / "meio.pdf", draw))
+
+    assert [(h.row, h.col, h.rgb) for h in exact.halves] == [(0, 1, (255, 0, 0))]
+    assert tuple(exact.rgb[0, 1]) == (255, 255, 255)
+
+
+def test_two_triangles_of_two_colors_in_a_cell_are_two_half_stitches(
+    tmp_path: Path,
+) -> None:
+    def draw(page: pymupdf.Page) -> None:
+        _triangle(page, [(60, 60), (80, 60), (60, 80)], (1, 0, 0))
+        _triangle(page, [(80, 60), (80, 80), (60, 80)], (0, 0, 1))
+
+    _, exact = _read(_page_with_lines(tmp_path / "dois.pdf", draw))
+
+    assert sorted((h.row, h.col, h.rgb) for h in exact.halves) == [
+        (1, 1, (0, 0, 255)),
+        (1, 1, (255, 0, 0)),
+    ]
+
+
+def test_a_triangle_that_is_not_half_a_cell_is_ignored(tmp_path: Path) -> None:
+    def draw(page: pymupdf.Page) -> None:
+        _triangle(page, [(45, 45), (55, 45), (50, 55)], (0, 0, 0))
+
+    _, exact = _read(_page_with_lines(tmp_path / "pequeno.pdf", draw))
+
+    assert exact.halves == ()
+
+
+def test_a_turned_page_turns_the_half_stitches_with_the_cells(
+    tmp_path: Path,
+) -> None:
+    def draw(page: pymupdf.Page) -> None:
+        _triangle(page, [(100, 40), (120, 40), (120, 60)], (1, 0, 0))
+
+    path = _page_with_lines(tmp_path / "meio.pdf", draw)
+    with pymupdf.open(path) as document:
+        document[0].set_rotation(90)
+        document.save(tmp_path / "virado.pdf")
+
+    _, exact = _read(tmp_path / "virado.pdf")
+
+    # Row 0, column 3 turns clockwise into row 3, last column.
+    assert [(h.row, h.col) for h in exact.halves] == [(3, 3)]

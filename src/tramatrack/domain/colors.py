@@ -84,6 +84,23 @@ class CellDoubt:
 
 
 @dataclass(frozen=True)
+class HalfStitch:
+    """A half stitch: a triangle that fills half of a cell (RF17).
+
+    A cell may hold two of them, each in its own color.
+
+    Attributes:
+        row: Row of the cell, from 0 at the top.
+        col: Column of the cell, from 0 at the left.
+        color: Index in the palette of the color of the half stitch.
+    """
+
+    row: int
+    col: int
+    color: int
+
+
+@dataclass(frozen=True)
 class ChartColors:
     """The colors found on a chart and the color of each of its cells.
 
@@ -92,11 +109,13 @@ class ChartColors:
         cells: For each row, the index in palette of the color of each cell.
         doubts: The cells whose color the reader is not sure of, from the
             top left, row by row.
+        halves: The half stitches found, counted apart from the cells (RF17).
     """
 
     palette: tuple[Rgb, ...]
     cells: tuple[tuple[int, ...], ...]
     doubts: tuple[CellDoubt, ...] = ()
+    halves: tuple[HalfStitch, ...] = ()
 
     def __post_init__(self) -> None:
         """Check that the cells form a grid and point to palette colors.
@@ -133,6 +152,14 @@ class ChartColors:
                 msg = f"A doubt points to the color the cell already has: {doubt}"
                 raise InvalidColorsError(msg)
 
+        for half in self.halves:
+            if not (0 <= half.row < len(self.cells) and 0 <= half.col < cols):
+                msg = f"A half stitch is outside the grid: {half}"
+                raise InvalidColorsError(msg)
+            if not 0 <= half.color < count:
+                msg = f"A half stitch has a color outside the palette: {half}"
+                raise InvalidColorsError(msg)
+
     @property
     def rows(self) -> int:
         """Number of rows of cells."""
@@ -147,6 +174,12 @@ class ChartColors:
     def counts(self) -> tuple[int, ...]:
         """Number of cells of each palette color, in palette order."""
         found = Counter(index for row in self.cells for index in row)
+        return tuple(found[index] for index in range(len(self.palette)))
+
+    @property
+    def half_counts(self) -> tuple[int, ...]:
+        """Number of half stitches of each palette color, in palette order."""
+        found = Counter(half.color for half in self.halves)
         return tuple(found[index] for index in range(len(self.palette)))
 
     def color_of(self, row: int, col: int) -> Rgb:
@@ -164,16 +197,18 @@ class ChartColors:
     def by_use(self) -> "ChartColors":
         """Return the same colors, most used first and unused ones dropped.
 
-        Colors used by as many cells keep their order. A doubt about a
-        color that is dropped goes with it.
+        Colors used by as many cells keep their order. A color used only by
+        half stitches is kept, after the others. A doubt about a color that
+        is dropped goes with it.
 
         Returns:
             The colors in the new order, with the cells and doubts pointing
             to them.
         """
         counts = self.counts
+        halves = self.half_counts
         order = sorted(
-            (index for index, count in enumerate(counts) if count),
+            (index for index, count in enumerate(counts) if count or halves[index]),
             key=lambda index: -counts[index],
         )
         new_index = {old: new for new, old in enumerate(order)}
@@ -184,5 +219,8 @@ class ChartColors:
                 replace(doubt, other=new_index[doubt.other])
                 for doubt in self.doubts
                 if doubt.other in new_index
+            ),
+            halves=tuple(
+                replace(half, color=new_index[half.color]) for half in self.halves
             ),
         )
