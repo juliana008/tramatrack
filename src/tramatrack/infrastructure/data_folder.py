@@ -53,9 +53,23 @@ class DataFolder:
         Raises:
             ValueError: If project_id is not a positive integer.
         """
+        folder = self.project_chart_path(project_id)
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def project_chart_path(self, project_id: int) -> Path:
+        """Return where a project's chart folder is, without creating it.
+
+        Args:
+            project_id: Identifier of the project in the database.
+
+        Returns:
+            The path graficos/<project_id> inside the data folder.
+
+        Raises:
+            ValueError: If project_id is not a positive integer.
+        """
         if isinstance(project_id, bool) or project_id < 1:
             msg = f"project_id must be a positive integer, got {project_id!r}"
             raise ValueError(msg)
-        folder = self.root / CHARTS_FOLDER / str(project_id)
-        folder.mkdir(parents=True, exist_ok=True)
-        return folder
+        return self.root / CHARTS_FOLDER / str(project_id)

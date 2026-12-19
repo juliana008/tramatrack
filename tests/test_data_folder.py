@@ -29,6 +29,13 @@ def test_project_chart_dir_is_created_under_graficos(tmp_path: Path) -> None:
     assert folder.project_chart_dir(7) == project_chart_dir
 
 
+def test_project_chart_path_does_not_create_the_folder(tmp_path: Path) -> None:
+    path = DataFolder(tmp_path).project_chart_path(7)
+
+    assert path == tmp_path / "graficos" / "7"
+    assert not path.exists()
+
+
 @pytest.mark.parametrize("project_id", [0, -1, True])
 def test_project_chart_dir_rejects_invalid_ids(tmp_path: Path, project_id: int) -> None:
     with pytest.raises(ValueError, match="positive integer"):
