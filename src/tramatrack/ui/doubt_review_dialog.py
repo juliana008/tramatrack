@@ -13,7 +13,6 @@ from PySide6.QtGui import (
     QPainter,
     QPen,
     QPolygonF,
-    QResizeEvent,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -21,7 +20,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QGraphicsPolygonItem,
     QGraphicsScene,
-    QGraphicsView,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -39,6 +37,7 @@ from tramatrack.domain.grid import Grid
 from tramatrack.ui.grid_preview import chart_pixmap
 from tramatrack.ui.style import FOCUS, MUTED, SURFACE, TEXT
 from tramatrack.ui.widgets import make_button, make_label
+from tramatrack.ui.zoom_view import ZoomButtons, ZoomView
 
 AMBER = QColor("#A66300")
 """Ring of a cell still to check, as in the prototype."""
@@ -83,8 +82,8 @@ def _hex(rgb: tuple[int, int, int]) -> str:
     return "#{:02X}{:02X}{:02X}".format(*rgb)
 
 
-class DoubtPreview(QGraphicsView):
-    """The chart fitted to the view, with the cells in doubt marked."""
+class DoubtPreview(ZoomView):
+    """The chart, with the cells in doubt marked, to zoom into."""
 
     cell_clicked = Signal(int)
     """Emitted with the position of the cell in doubt the person clicked."""
@@ -103,7 +102,6 @@ class DoubtPreview(QGraphicsView):
         scene.addPixmap(chart_pixmap(chart))
         scene.setSceneRect(QRectF(0, 0, chart.width, chart.height))
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._marks: list[QGraphicsPolygonItem] = []
         self._cells: list[QPolygonF] = []
 
@@ -147,10 +145,14 @@ class DoubtPreview(QGraphicsView):
                 return
         super().mousePressEvent(event)
 
-    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
-        """Keep the whole chart in view."""
-        super().resizeEvent(event)
-        self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+    def show_cell(self, index: int) -> None:
+        """Bring a cell in doubt into sight when the view is zoomed in.
+
+        Args:
+            index: Position of the cell in the list shown.
+        """
+        if not self.fitted and 0 <= index < len(self._cells):
+            self.centerOn(self._cells[index].boundingRect().center())
 
     def _near(self, polygon: QPolygonF, point: QPointF) -> bool:
         # Small cells are hard to hit, so the ring around them counts too.
@@ -222,7 +224,21 @@ class DoubtReviewDialog(QDialog):
         self.preview = DoubtPreview(chart, grid)
         self.preview.setAccessibleName("Prévia do gráfico com os pontos a conferir")
         self.preview.cell_clicked.connect(self._select)
-        body.addWidget(self.preview, 1)
+        chart_side = QVBoxLayout()
+        chart_side.setContentsMargins(16, 12, 16, 12)
+        zoom_row = QHBoxLayout()
+        zoom_row.addWidget(
+            make_label(
+                "Ctrl e a roda do mouse dão zoom; Shift e a roda andam para os lados.",
+                "hint",
+            )
+        )
+        zoom_row.addStretch(1)
+        self.zoom_buttons = ZoomButtons(self.preview)
+        zoom_row.addWidget(self.zoom_buttons)
+        chart_side.addLayout(zoom_row)
+        chart_side.addWidget(self.preview, 1)
+        body.addLayout(chart_side, 1)
         body.addWidget(self._build_panel())
         layout.addLayout(body, 1)
 
@@ -382,6 +398,7 @@ class DoubtReviewDialog(QDialog):
             fills[self._current] = groups[tested].rgb
             self._show_card(cell, tested)
         self.preview.show_cells(cells, fills, self._current)
+        self.preview.show_cell(self._current)
 
     def _where(self, cell: DoubtfulCell) -> str:
         text = f"Linha {cell.row + 1}, coluna {cell.col + 1}"

@@ -118,3 +118,14 @@ def test_point_label_marks_checked_cells() -> None:
     cell = ColorList.of(FOUND).choose(0, 1, 1).doubtful_cells[0]
 
     assert point_label(cell) == "✓ L1 · C2"
+
+
+def test_the_chart_can_be_zoomed_with_buttons(qapp: QApplication) -> None:
+    dialog, _ = _dialog(ColorList.of(FOUND))
+    start = dialog.preview.zoom
+
+    dialog.zoom_buttons.zoom_in_button.click()
+    assert dialog.preview.zoom > start
+    assert not dialog.preview.fitted
+    dialog.zoom_buttons.fit_button.click()
+    assert dialog.preview.fitted
