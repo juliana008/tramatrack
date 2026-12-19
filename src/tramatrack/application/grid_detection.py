@@ -1,0 +1,83 @@
+"""Automatic detection of the grid of a chart (RF06)."""
+
+from dataclasses import dataclass
+from typing import Protocol
+
+from tramatrack.application.chart_import import ChartImage
+from tramatrack.domain.grid import Grid
+
+MIN_CONFIDENCE = 0.5
+"""Below this confidence the grid counts as not found, never as found."""
+
+
+@dataclass(frozen=True)
+class GridDetection:
+    """A grid found on a chart and how sure the detector is about it.
+
+    Attributes:
+        grid: Columns, rows and corners of the grid.
+        confidence: From 0 (a guess) to 1 (every line where it should be).
+    """
+
+    grid: Grid
+    confidence: float
+
+
+class GridNotFoundError(Exception):
+    """No grid could be found on the chart, or not with enough certainty."""
+
+
+class GridDetector(Protocol):
+    """Finds the grid lines of a chart image (ADR 001)."""
+
+    def detect(self, chart: ChartImage) -> GridDetection:
+        """Find the grid of a chart.
+
+        Args:
+            chart: The chart as pixels.
+
+        Returns:
+            The grid found and the confidence in it.
+
+        Raises:
+            GridNotFoundError: If there is nothing that looks like a grid.
+        """
+        ...
+
+
+class DetectGrid:
+    """Use case: find the grid of an imported chart without help."""
+
+    def __init__(
+        self, detector: GridDetector, min_confidence: float = MIN_CONFIDENCE
+    ) -> None:
+        """Use a detector and the least confidence to accept its answer.
+
+        Args:
+            detector: What finds the grid lines.
+            min_confidence: Answers below it count as no grid found.
+        """
+        self._detector = detector
+        self._min_confidence = min_confidence
+
+    def run(self, chart: ChartImage) -> GridDetection:
+        """Find the grid of a chart.
+
+        A doubtful grid is never handed on as found: the person is asked to
+        give the size or the corners instead (RF07, RF08).
+
+        Args:
+            chart: The imported chart.
+
+        Returns:
+            The grid, with enough confidence.
+
+        Raises:
+            GridNotFoundError: If no grid was found, or the one found is too
+                doubtful.
+        """
+        detection = self._detector.detect(chart)
+        if detection.confidence < self._min_confidence:
+            msg = f"Grid found with low confidence {detection.confidence:.2f}"
+            raise GridNotFoundError(msg)
+        return detection
