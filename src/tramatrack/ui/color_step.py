@@ -4,7 +4,7 @@ A notice leads to the cells whose color is not sure (RF53).
 """
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QResizeEvent
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -32,7 +32,18 @@ from tramatrack.ui.widgets import make_button, make_label
 
 SWATCH_PX = 32
 ROW_PX = 54
-COL_SELECT, COL_COLOR, COL_NAME, COL_FABRIC, COL_SPLIT, COL_POINTS = range(6)
+(
+    COL_SELECT,
+    COL_COLOR,
+    COL_SYMBOL,
+    COL_NAME,
+    COL_FABRIC,
+    COL_SPLIT,
+    COL_POINTS,
+) = range(7)
+SYMBOL_FONT = QFont()
+SYMBOL_FONT.setFamilies(["Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2"])
+SYMBOL_FONT.setPixelSize(18)
 MERGE_HINT = "Marque as cores que são a mesma linha."
 SWATCH_BORDER = QColor(46, 42, 38, 51)
 
@@ -170,10 +181,10 @@ class ColorStep(QWidget):
         controls.addWidget(make_label("Mais cores", "hint"))
         layout.addLayout(controls)
 
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 7)
         self.table.setObjectName("colorTable")
         self.table.setHorizontalHeaderLabels(
-            ["", "COR", "NOME", "TECIDO", "", "PONTOS"]
+            ["", "COR", "SÍMBOLO", "NOME", "TECIDO", "", "PONTOS"]
         )
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(ROW_PX)
@@ -181,12 +192,14 @@ class ColorStep(QWidget):
         fixed = QHeaderView.ResizeMode.Fixed
         header_view.setSectionResizeMode(COL_SELECT, fixed)
         header_view.setSectionResizeMode(COL_COLOR, fixed)
+        header_view.setSectionResizeMode(COL_SYMBOL, fixed)
         header_view.setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
         header_view.setSectionResizeMode(COL_FABRIC, fixed)
         header_view.setSectionResizeMode(COL_SPLIT, fixed)
         header_view.setSectionResizeMode(COL_POINTS, fixed)
         header_view.resizeSection(COL_SELECT, 56)
         header_view.resizeSection(COL_COLOR, 80)
+        header_view.resizeSection(COL_SYMBOL, 80)
         header_view.resizeSection(COL_FABRIC, 120)
         header_view.resizeSection(COL_SPLIT, 110)
         header_view.resizeSection(COL_POINTS, 140)
@@ -242,6 +255,13 @@ class ColorStep(QWidget):
             color_item.setToolTip(hex_code)
             color_item.setData(Qt.ItemDataRole.AccessibleTextRole, f"Cor {hex_code}")
             self.table.setItem(row, COL_COLOR, color_item)
+            symbol_item = QTableWidgetItem(group.symbol)
+            symbol_item.setFont(SYMBOL_FONT)
+            symbol_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            symbol_item.setData(
+                Qt.ItemDataRole.AccessibleTextRole, f"Símbolo {group.symbol}"
+            )
+            self.table.setItem(row, COL_SYMBOL, symbol_item)
             name = QLineEdit(group.name)
             name.setObjectName("colorName")
             name.setAccessibleName(f"Nome da cor {group.name}")

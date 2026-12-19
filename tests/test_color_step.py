@@ -14,6 +14,7 @@ from tramatrack.ui.color_step import (
     COL_NAME,
     COL_POINTS,
     COL_SPLIT,
+    COL_SYMBOL,
     ColorStep,
     plural,
 )
@@ -250,3 +251,15 @@ def test_clearing_hides_the_notice(qapp: QApplication) -> None:
     step.clear()
 
     assert step.doubt_notice.isHidden()
+
+
+def test_symbol_column_shows_the_symbol_of_each_color() -> None:
+    colors = ColorList.of(ChartColors(((250, 250, 250), (200, 30, 40)), ((0, 1),)))
+    step = ColorStep()
+
+    step.show_colors(colors, Sensitivity())
+
+    assert step.table.horizontalHeaderItem(COL_SYMBOL).text() == "SÍMBOLO"  # type: ignore[union-attr]
+    shown = [step.table.item(row, COL_SYMBOL).text() for row in range(2)]  # type: ignore[union-attr]
+    assert shown == [group.symbol for group in colors.groups]
+    assert len(set(shown)) == 2
