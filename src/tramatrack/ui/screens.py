@@ -246,6 +246,9 @@ class ImportWizard(QWidget):
     finished = Signal()
     """Emitted when the person creates the project."""
 
+    choose_another = Signal()
+    """Emitted when the person asks to pick a different file after an error."""
+
     def __init__(self) -> None:
         """Build the wizard on its first page."""
         super().__init__()
@@ -268,6 +271,7 @@ class ImportWizard(QWidget):
         layout.addLayout(header)
 
         self.pages = QStackedWidget()
+        self.error_page = self._build_error_page()
         for title in self.PAGE_TITLES:
             page = QWidget()
             page_layout = QVBoxLayout(page)
@@ -275,15 +279,20 @@ class ImportWizard(QWidget):
             page_layout.addWidget(make_label(title, "heading"))
             page_layout.addStretch(1)
             self.pages.addWidget(page)
-        layout.addWidget(self.pages, 1)
+        self._body = QStackedWidget()
+        self._body.addWidget(self.pages)
+        self._body.addWidget(self.error_page)
+        layout.addWidget(self._body, 1)
 
-        footer = QHBoxLayout()
+        self.footer = QWidget()
+        footer = QHBoxLayout(self.footer)
+        footer.setContentsMargins(0, 0, 0, 0)
         self.back_button = make_button("Voltar")
         self.next_button = make_button("Continuar", "primary")
         footer.addWidget(self.back_button)
         footer.addStretch(1)
         footer.addWidget(self.next_button)
-        layout.addLayout(footer)
+        layout.addWidget(self.footer)
 
         self.back_button.clicked.connect(self._go_back)
         self.next_button.clicked.connect(self._go_next)
@@ -295,9 +304,58 @@ class ImportWizard(QWidget):
         """Index of the current page: 0 for Grid, 1 for Cores, 2 for Projeto."""
         return self.pages.currentIndex()
 
+    @property
+    def showing_error(self) -> bool:
+        """Whether the file error page is shown."""
+        return self._body.currentWidget() is self.error_page
+
     def restart(self) -> None:
         """Go back to the first page, as when a new file is chosen."""
+        self._body.setCurrentWidget(self.pages)
+        self.footer.setVisible(True)
         self._show_step(0)
+
+    def show_file_error(self, title: str, file_name: str, why: str, fix: str) -> None:
+        """Show that the chosen file could not be imported.
+
+        Args:
+            title: What went wrong, in one sentence.
+            file_name: Name of the file the person chose.
+            why: Why it may have happened.
+            fix: What the person can do.
+        """
+        self.error_title.setText(title)
+        self.error_file.setText(file_name)
+        self.error_why.setText(why)
+        self.error_fix.setText(f"O que fazer: {fix}")
+        self._body.setCurrentWidget(self.error_page)
+        self.footer.setVisible(False)
+        self.step_labels[0].setText(f"! {self.STEPS[0]}")
+
+    def _build_error_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        self.error_title = make_label("", "heading")
+        self.error_file = make_label("")
+        self.error_why = make_label("")
+        self.error_fix = make_label("")
+        for label in (self.error_why, self.error_fix):
+            label.setWordWrap(True)
+        layout.addStretch(1)
+        for label in (
+            self.error_title,
+            self.error_file,
+            self.error_why,
+            self.error_fix,
+        ):
+            layout.addWidget(label)
+        self.choose_other_button = make_button("Escolher outro arquivo", "primary")
+        layout.addWidget(self.choose_other_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addStretch(1)
+        self.choose_other_button.clicked.connect(self.choose_another)
+        return page
 
     def confirm_cancel(self) -> bool:
         """Ask whether to leave the import.

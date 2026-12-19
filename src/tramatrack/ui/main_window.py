@@ -1,7 +1,22 @@
 """Main window: navigation between the screens of the approved prototype."""
 
-from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QStackedWidget, QWidget
+from collections.abc import Callable
+from pathlib import Path
 
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QHBoxLayout,
+    QMainWindow,
+    QStackedWidget,
+    QWidget,
+)
+
+from tramatrack.application.chart_import import (
+    ChartFileError,
+    ChartImage,
+    ImportChart,
+    UnsupportedFormatError,
+)
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.projects import ManageProjects
 from tramatrack.ui.projects_presenter import ProjectsPresenter
@@ -33,6 +48,8 @@ class MainWindow(QMainWindow):
         self,
         projects: ManageProjects | None = None,
         folders: ManageFolders | None = None,
+        chart_importer: ImportChart | None = None,
+        choose_file: Callable[[], Path | None] | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -40,6 +57,10 @@ class MainWindow(QMainWindow):
             projects: Use cases for projects. Without them the Projetos
                 screen only shows its empty state.
             folders: Use cases for folders, needed together with projects.
+            chart_importer: Use case that reads the chart file. Without it
+                the import wizard opens without asking for a file.
+            choose_file: Asks the person for a file, or returns None when
+                they cancel. Defaults to the system file dialog.
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
@@ -56,7 +77,7 @@ class MainWindow(QMainWindow):
             Screen.PROJECTS: self.projects_page,
             Screen.THREADS: self.threads_page,
             Screen.TRASH: SimplePage("Lixeira"),
-            Screen.SETTINGS: SimplePage("Configurações"),
+            Screen.SETTINGS: SimplePage("ConfiguraÃ§Ãµes"),
             Screen.HELP: SimplePage("Ajuda"),
             Screen.IMPORT: self.import_wizard,
             Screen.PROJECT: self.project_page,
@@ -77,6 +98,10 @@ class MainWindow(QMainWindow):
             target.addWidget(page)
         self.setCentralWidget(self._root)
 
+        self._chart_importer = chart_importer
+        self._choose_file = choose_file or self._ask_for_file
+        self.imported_chart: ChartImage | None = None
+        self.imported_path: Path | None = None
         self._current = Screen.PROJECTS
         self._projects_presenter: ProjectsPresenter | None = None
         if projects is not None and folders is not None:
@@ -116,8 +141,55 @@ class MainWindow(QMainWindow):
         self.show_screen(Screen.PROJECTS)
 
     def _open_import(self) -> None:
-        self.import_wizard.restart()
+        if self._chart_importer is None:
+            self.import_wizard.restart()
+            self.show_screen(Screen.IMPORT)
+            return
+        path = self._choose_file()
+        if path is None:
+            return
+        self._import_file(path)
+
+    def _import_file(self, path: Path) -> None:
+        if self._chart_importer is None:
+            return
+        try:
+            chart = self._chart_importer.run(path)
+        except UnsupportedFormatError:
+            self._show_import_error(
+                path,
+                "Este tipo de arquivo não é aceito",
+                "O TramaTrack importa gráficos em PDF, PNG ou JPG.",
+                "salve ou exporte o gráfico em um desses formatos e importe "
+                "o arquivo novo.",
+            )
+        except ChartFileError:
+            self._show_import_error(
+                path,
+                "Não consegui abrir este arquivo",
+                "O arquivo pode estar danificado, protegido por senha ou não "
+                "ser do tipo que o nome indica.",
+                "abra o arquivo em outro programa para conferir. Se abrir, "
+                "salve uma cópia nova em PDF, PNG ou JPG e importe a cópia.",
+            )
+        else:
+            self.imported_chart = chart
+            self.imported_path = path
+            self.import_wizard.restart()
+            self.show_screen(Screen.IMPORT)
+
+    def _show_import_error(self, path: Path, title: str, why: str, fix: str) -> None:
+        self.import_wizard.show_file_error(title, path.name, why, fix)
         self.show_screen(Screen.IMPORT)
+
+    def _ask_for_file(self) -> Path | None:
+        name, _ = QFileDialog.getOpenFileName(
+            self,
+            "Escolher gráfico",
+            "",
+            "Gráficos (*.pdf *.png *.jpg *.jpeg);;Todos os arquivos (*)",
+        )
+        return Path(name) if name else None
 
     def _open_threads_from_project(self) -> None:
         self.show_screen(Screen.THREADS)
@@ -128,6 +200,7 @@ class MainWindow(QMainWindow):
         self.projects_page.choose_file_button.clicked.connect(self._open_import)
         self.projects_page.import_button.clicked.connect(self._open_import)
         self.import_wizard.closed.connect(self._back_to_projects)
+        self.import_wizard.choose_another.connect(self._open_import)
         self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.history_button.clicked.connect(

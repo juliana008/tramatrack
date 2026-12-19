@@ -5,8 +5,13 @@ import pytest
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from synthetic.files import save_image
+from synthetic.generator import ChartSpec, generate
 from tramatrack.__main__ import main
+from tramatrack.application.chart_import import ImportChart
 from tramatrack.infrastructure.data_folder import DataFolder
+from tramatrack.infrastructure.image_reader import ImageChartReader
+from tramatrack.infrastructure.pdf_reader import PdfChartReader
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import ImportWizard, Screen
 
@@ -187,3 +192,64 @@ def test_main_opens_window_and_exits_with_app_code(
     for w in windows:
         w.close()
         w.deleteLater()
+
+
+def _window_with_importer(qapp: QApplication, chosen: list[Path | None]) -> MainWindow:
+    return MainWindow(
+        chart_importer=ImportChart([ImageChartReader(), PdfChartReader()]),
+        choose_file=lambda: chosen.pop(0),
+    )
+
+
+def test_choosing_a_chart_opens_the_wizard(qapp: QApplication, tmp_path: Path) -> None:
+    chart = save_image(generate(ChartSpec(seed=1)), tmp_path / "grafico.png")
+    window = _window_with_importer(qapp, [chart])
+
+    window.projects_page.choose_file_button.click()
+
+    assert window.current_screen == Screen.IMPORT
+    assert not window.import_wizard.showing_error
+    assert window.imported_chart is not None
+    assert window.imported_path == chart
+
+
+def test_cancelling_the_file_dialog_stays_on_projects(qapp: QApplication) -> None:
+    window = _window_with_importer(qapp, [None])
+
+    window.projects_page.choose_file_button.click()
+
+    assert window.current_screen == Screen.PROJECTS
+
+
+def test_unreadable_file_shows_the_error_and_a_second_try_works(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    broken = tmp_path / "enfeite.pdf"
+    broken.write_bytes(b"not a pdf")
+    good = save_image(generate(ChartSpec(seed=1)), tmp_path / "grafico.png")
+    window = _window_with_importer(qapp, [broken, good])
+
+    window.projects_page.choose_file_button.click()
+
+    wizard = window.import_wizard
+    assert wizard.showing_error
+    assert wizard.error_title.text() == "Não consegui abrir este arquivo"
+    assert wizard.error_file.text() == "enfeite.pdf"
+    assert wizard.step_labels[0].text() == "! Arquivo"
+    wizard.choose_other_button.click()
+    assert not wizard.showing_error
+    assert window.imported_chart is not None
+
+
+def test_unsupported_file_shows_its_own_error(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    other = tmp_path / "grafico.bmp"
+    other.write_bytes(b"x")
+    window = _window_with_importer(qapp, [other])
+
+    window.projects_page.choose_file_button.click()
+
+    assert window.import_wizard.error_title.text() == (
+        "Este tipo de arquivo não é aceito"
+    )
