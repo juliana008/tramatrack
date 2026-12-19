@@ -1,0 +1,30 @@
+default_install_hook_types: [pre-commit, commit-msg]
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy
+        entry: mypy
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: conventional-commit
+        name: conventional commit
+        entry: conventional-pre-commit
+        language: system
+        stages: [commit-msg]
+      - id: no-ai-credit
+        name: no AI co-author
+        entry: python scripts/check_commit_msg.py
+        language: system
+        stages: [commit-msg]
