@@ -4,9 +4,12 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from tramatrack.application.chart_import import ImportChart
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.projects import ManageProjects
 from tramatrack.infrastructure.data_folder import DataFolder
+from tramatrack.infrastructure.image_reader import ImageChartReader
+from tramatrack.infrastructure.pdf_reader import PdfChartReader
 from tramatrack.infrastructure.project_files import ProjectChartFiles
 from tramatrack.infrastructure.sqlite_database import Database
 from tramatrack.infrastructure.sqlite_folder_repository import SqliteFolderRepository
@@ -27,6 +30,7 @@ def main() -> None:
         window = MainWindow(
             ManageProjects(project_repository, ProjectChartFiles(data_folder)),
             ManageFolders(SqliteFolderRepository(database), project_repository),
+            ImportChart([ImageChartReader(), PdfChartReader()]),
         )
         window.show()
         code = app.exec()
