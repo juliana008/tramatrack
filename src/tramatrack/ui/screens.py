@@ -18,7 +18,9 @@ from PySide6.QtWidgets import (
 
 from tramatrack.application.chart_import import ChartImage
 from tramatrack.application.projects import ProjectSummary
+from tramatrack.domain.colors import ChartColors, Sensitivity
 from tramatrack.domain.grid import Grid
+from tramatrack.ui.color_step import ColorStep
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
 from tramatrack.ui.project_card import ProjectCard
@@ -255,6 +257,12 @@ class ImportWizard(QWidget):
     calibrate_requested = Signal()
     """Emitted when the person asks to place the grid by hand (RF08)."""
 
+    grid_confirmed = Signal()
+    """Emitted when the person leaves the Grid step for the Cores step."""
+
+    sensitivity_changed = Signal(int)
+    """Emitted with the sensitivity level the person chose for the colors."""
+
     def __init__(self) -> None:
         """Build the wizard on its first page."""
         super().__init__()
@@ -279,25 +287,16 @@ class ImportWizard(QWidget):
 
         self.pages = QStackedWidget()
         self.error_page = self._build_error_page()
-        for title in self.PAGE_TITLES:
-            page = QWidget()
-            page_layout = QVBoxLayout(page)
-            page_layout.setContentsMargins(0, 0, 0, 0)
-            page_layout.addWidget(make_label(title, "heading"))
-            if not self.pages.count():
-                self.grid_summary = make_label("", "muted")
-                page_layout.addWidget(self.grid_summary)
-                self.preview_holder = QVBoxLayout()
-                page_layout.addLayout(self.preview_holder, 1)
-                self.calibrate_button = make_button("Ajustar o grid à mão")
-                self.calibrate_button.clicked.connect(self.calibrate_requested)
-                row = QHBoxLayout()
-                row.addWidget(self.calibrate_button)
-                row.addStretch(1)
-                page_layout.addLayout(row)
-            if self.pages.count():
-                page_layout.addStretch(1)
-            self.pages.addWidget(page)
+        self.pages.addWidget(self._build_grid_page())
+        self.color_step = ColorStep()
+        self.color_step.sensitivity_changed.connect(self.sensitivity_changed)
+        self.pages.addWidget(self.color_step)
+        project_page = QWidget()
+        project_layout = QVBoxLayout(project_page)
+        project_layout.setContentsMargins(0, 0, 0, 0)
+        project_layout.addWidget(make_label(self.PAGE_TITLES[2], "heading"))
+        project_layout.addStretch(1)
+        self.pages.addWidget(project_page)
         self._body = QStackedWidget()
         self._body.addWidget(self.pages)
         self._body.addWidget(self.error_page)
@@ -333,6 +332,7 @@ class ImportWizard(QWidget):
         self._body.setCurrentWidget(self.pages)
         self._grid_ready = True
         self.footer.setVisible(True)
+        self.color_step.clear()
         self._show_step(0)
 
     def show_file_error(self, title: str, file_name: str, why: str, fix: str) -> None:
@@ -382,6 +382,32 @@ class ImportWizard(QWidget):
             )
         self.grid_summary.setText(text)
         self._update_next()
+
+    def show_colors(self, colors: ChartColors, sensitivity: Sensitivity) -> None:
+        """Show the colors found on the chart in the Cores step (RF10).
+
+        Args:
+            colors: The colors, in the order to show them.
+            sensitivity: The sensitivity they were found with.
+        """
+        self.color_step.show_colors(colors, sensitivity)
+
+    def _build_grid_page(self) -> QWidget:
+        page = QWidget()
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.addWidget(make_label(self.PAGE_TITLES[0], "heading"))
+        self.grid_summary = make_label("", "muted")
+        page_layout.addWidget(self.grid_summary)
+        self.preview_holder = QVBoxLayout()
+        page_layout.addLayout(self.preview_holder, 1)
+        self.calibrate_button = make_button("Ajustar o grid à mão")
+        self.calibrate_button.clicked.connect(self.calibrate_requested)
+        row = QHBoxLayout()
+        row.addWidget(self.calibrate_button)
+        row.addStretch(1)
+        page_layout.addLayout(row)
+        return page
 
     def _update_next(self) -> None:
         self.next_button.setEnabled(self.step != 0 or self._grid_ready)
@@ -454,8 +480,10 @@ class ImportWizard(QWidget):
     def _go_next(self) -> None:
         if self.step == self.pages.count() - 1:
             self.finished.emit()
-        else:
-            self._show_step(self.step + 1)
+            return
+        if self.step == 0:
+            self.grid_confirmed.emit()
+        self._show_step(self.step + 1)
 
     def _cancel(self) -> None:
         if self.confirm_cancel():

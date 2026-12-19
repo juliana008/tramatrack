@@ -151,6 +151,45 @@ QLabel[role="hint"] {{
     color: {MUTED};
     font-size: 13px;
 }}
+QLabel[role="summary"] {{
+    font-weight: 700;
+}}
+QTableWidget#colorTable {{
+    background: #FFFFFF;
+    border: 1px solid {BORDER};
+    border-radius: 12px;
+}}
+QTableWidget#colorTable::item {{
+    padding: 0 16px;
+    border-bottom: 1px solid #F0EAE0;
+}}
+QTableWidget#colorTable QHeaderView::section {{
+    min-height: 38px;
+    padding: 0 16px;
+    border: none;
+    border-bottom: 1px solid {BORDER};
+    background: {SURFACE};
+    color: {MUTED};
+    font-size: 13px;
+    font-weight: 700;
+}}
+QSlider::groove:horizontal {{
+    height: 4px;
+    border-radius: 2px;
+    background: #D8CCB8;
+}}
+QSlider::sub-page:horizontal {{
+    border-radius: 2px;
+    background: {FOCUS};
+}}
+QSlider::handle:horizontal {{
+    width: 18px;
+    height: 18px;
+    margin: -7px 0;
+    border-radius: 9px;
+    border: 1px solid {FOCUS};
+    background: #FFFFFF;
+}}
 QLabel[role="error"] {{
     color: {ACCENT};
     font-size: 13px;
