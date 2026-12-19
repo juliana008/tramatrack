@@ -69,7 +69,7 @@ def test_reads_a_vector_pdf(tmp_path: Path) -> None:
     points = save_vector_pdf(chart, tmp_path / "grafico.pdf")
     image = PdfChartReader().read(tmp_path / "grafico.pdf")
 
-    detection = DetectGrid(OpenCvGridDetector()).run(image)
+    detection = OpenCvGridDetector().detect(image)
 
     scale = RENDER_DPI / 72
     assert (detection.grid.cols, detection.grid.rows) == (30, 25)

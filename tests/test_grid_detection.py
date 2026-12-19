@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from tramatrack.application.chart_import import ChartImage, ChartKind
+from tramatrack.application.chart_import import ChartImage, ChartKind, ExactCells
 from tramatrack.application.grid_detection import (
     DetectGrid,
     GridDetection,
@@ -55,3 +55,14 @@ def test_the_least_confidence_can_be_chosen() -> None:
 def test_no_grid_is_reported() -> None:
     with pytest.raises(GridNotFoundError):
         DetectGrid(FakeDetector(None)).run(CHART)
+
+
+def test_the_grid_of_a_vector_drawing_is_taken_as_it_is() -> None:
+    exact = ExactCells(GRID, np.zeros((2, 3, 3), dtype=np.uint8))
+    chart = ChartImage(CHART.pixels, ChartKind.VECTOR_PDF, exact=exact)
+    detector = FakeDetector(None)
+
+    detection = DetectGrid(detector).run(chart)
+
+    assert detection == GridDetection(GRID, 1.0)
+    assert detector.seen == []

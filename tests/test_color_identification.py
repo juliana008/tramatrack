@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from tramatrack.application.chart_import import ChartImage, ChartKind
+from tramatrack.application.chart_import import ChartImage, ChartKind, ExactCells
 from tramatrack.application.color_identification import (
     CellSamples,
     ColorReading,
@@ -89,3 +89,53 @@ def test_samples_know_their_size() -> None:
         ColorReading(samples, Sensitivity(), ChartColors((RED,), ((0,),))),
         ColorReading,
     )
+
+
+def _vector_chart() -> ChartImage:
+    rgb = np.array([[RED, WHITE]], dtype=np.uint8)
+    return ChartImage(CHART.pixels, ChartKind.VECTOR_PDF, exact=ExactCells(GRID, rgb))
+
+
+def test_the_cells_of_a_vector_drawing_are_not_read_from_the_pixels() -> None:
+    reader = FakeReader()
+
+    reading = IdentifyColors(reader).run(_vector_chart(), GRID)
+
+    assert reader.sampled == []
+    assert reader.tolerances == []
+    assert reading.exact
+    assert np.array_equal(reading.samples.rgb, [[RED, WHITE]])
+    assert reading.colors.cells == ((0, 1),)
+
+
+def test_each_exact_color_stays_its_own_and_none_is_in_doubt() -> None:
+    near = (201, 30, 40)
+    rgb = np.array([[RED, RED, near], [WHITE, RED, WHITE]], dtype=np.uint8)
+    grid = Grid(3, 2, (0.0, 0.0), (30.0, 0.0), (30.0, 20.0), (0.0, 20.0))
+    chart = ChartImage(CHART.pixels, ChartKind.VECTOR_PDF, exact=ExactCells(grid, rgb))
+
+    reading = IdentifyColors(FakeReader()).run(chart, grid, Sensitivity(1))
+
+    assert reading.colors.palette == (RED, WHITE, near)
+    assert reading.colors.cells == ((0, 0, 2), (1, 0, 1))
+    assert reading.colors.doubts == ()
+
+
+def test_the_sensitivity_does_not_regroup_exact_colors() -> None:
+    reader = FakeReader()
+    use_case = IdentifyColors(reader)
+    first = use_case.run(_vector_chart(), GRID)
+
+    assert use_case.regroup(first, Sensitivity(1)) is first
+    assert reader.tolerances == []
+
+
+def test_a_grid_changed_by_hand_reads_the_pixels_again() -> None:
+    reader = FakeReader()
+    other = GRID.with_size(4, 2)
+
+    reading = IdentifyColors(reader).run(_vector_chart(), other)
+
+    assert len(reader.sampled) == 1
+    assert reader.sampled[0][1] == other
+    assert not reading.exact

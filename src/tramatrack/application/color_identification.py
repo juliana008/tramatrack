@@ -7,7 +7,7 @@ import numpy as np
 import numpy.typing as npt
 
 from tramatrack.application.chart_import import ChartImage
-from tramatrack.domain.colors import ChartColors, Sensitivity
+from tramatrack.domain.colors import ChartColors, Rgb, Sensitivity
 from tramatrack.domain.grid import Grid
 
 
@@ -73,11 +73,15 @@ class ColorReading:
         samples: The tone of each cell.
         sensitivity: The sensitivity used to group the tones.
         colors: The colors found, most used first.
+        exact: True when the colors came from the drawing of a vector file:
+            each color of the file is one color, no cell is in doubt and the
+            sensitivity changes nothing (RF16).
     """
 
     samples: CellSamples
     sensitivity: Sensitivity
     colors: ChartColors
+    exact: bool = False
 
 
 class IdentifyColors:
@@ -96,6 +100,11 @@ class IdentifyColors:
     ) -> ColorReading:
         """Find the colors of a chart whose grid is known.
 
+        The cells of a vector drawing are not read from the pixels: their
+        colors come from the file, as long as the grid is still the one read
+        from it. Each color of the file is then one color and no cell is in
+        doubt, whatever the sensitivity (RF16).
+
         Args:
             chart: The imported chart.
             grid: The confirmed grid of the chart.
@@ -105,14 +114,20 @@ class IdentifyColors:
         Returns:
             The colors found, most used first.
         """
-        samples = self._reader.sample(chart, grid)
-        return self._group(samples, sensitivity or Sensitivity())
+        sensitivity = sensitivity or Sensitivity()
+        exact = chart.exact
+        if exact is not None and exact.grid == grid:
+            samples = CellSamples(exact.rgb.astype(np.float64))
+            colors = exact_colors(exact.rgb).by_use()
+            return ColorReading(samples, sensitivity, colors, exact=True)
+        return self._group(self._reader.sample(chart, grid), sensitivity)
 
     def regroup(self, reading: ColorReading, sensitivity: Sensitivity) -> ColorReading:
         """Group the same cells again with another sensitivity.
 
         The cells are not read again, so this is quick enough to follow the
-        person while they adjust the sensitivity.
+        person while they adjust the sensitivity. Exact colors are not
+        grouped, so their reading stays as it is.
 
         Args:
             reading: An earlier reading of the chart.
@@ -121,10 +136,28 @@ class IdentifyColors:
         Returns:
             The colors found with the new sensitivity, most used first.
         """
-        if sensitivity == reading.sensitivity:
+        if reading.exact or sensitivity == reading.sensitivity:
             return reading
         return self._group(reading.samples, sensitivity)
 
     def _group(self, samples: CellSamples, sensitivity: Sensitivity) -> ColorReading:
         colors = self._reader.group(samples, sensitivity.tolerance)
         return ColorReading(samples, sensitivity, colors.by_use())
+
+
+def exact_colors(rgb: npt.NDArray[np.uint8]) -> ChartColors:
+    """Make each color painted in the cells a color of its own, none in doubt.
+
+    Args:
+        rgb: rows x cols x 3 colors of the cells, from 0 to 255.
+
+    Returns:
+        The colors, in no particular order, and the color of each cell.
+    """
+    rows, cols = int(rgb.shape[0]), int(rgb.shape[1])
+    palette, cells = np.unique(rgb.reshape(-1, 3), axis=0, return_inverse=True)
+    colors: tuple[Rgb, ...] = tuple(
+        (int(red), int(green), int(blue)) for red, green, blue in palette.tolist()
+    )
+    indexes = cells.reshape(rows, cols).tolist()
+    return ChartColors(colors, tuple(tuple(int(i) for i in row) for row in indexes))

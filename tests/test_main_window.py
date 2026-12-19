@@ -6,7 +6,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from synthetic.cases import CASES
-from synthetic.files import save_image
+from synthetic.files import save_image, save_vector_pdf
 from synthetic.generator import ChartSpec, generate
 from tramatrack.__main__ import main
 from tramatrack.application.chart_import import ChartImage, ImportChart
@@ -511,3 +511,36 @@ def test_cells_in_doubt_can_be_checked_and_restart_with_the_sensitivity(
 
     step.slider.setValue(4)
     assert window.color_list.choices == ()
+
+
+def test_a_vector_pdf_shows_its_exact_colors(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    chart = generate(ChartSpec(rows=12, cols=15, colors=8, close_colors=True, seed=5))
+    save_vector_pdf(chart, tmp_path / "grafico.pdf")
+    window = MainWindow(
+        chart_importer=ImportChart([PdfChartReader()]),
+        choose_file=lambda: tmp_path / "grafico.pdf",
+        calibrate=lambda c, g: g.with_size(16, 12),
+        grid_detector=DetectGrid(OpenCvGridDetector()),
+        color_identifier=IdentifyColors(OpenCvColorReader()),
+    )
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+
+    wizard.next_button.click()
+
+    step = wizard.color_step
+    used = len({int(index) for index in chart.cells.reshape(-1)})
+    assert window.color_reading is not None and window.color_reading.exact
+    assert step.table.rowCount() == used
+    assert step.sensitivity_controls.isHidden()
+    assert not step.exact_note.isHidden()
+
+    wizard.back_button.click()
+    wizard.calibrate_button.click()
+    wizard.next_button.click()
+
+    assert not window.color_reading.exact
+    assert not step.sensitivity_controls.isHidden()
+    assert step.exact_note.isHidden()

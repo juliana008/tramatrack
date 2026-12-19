@@ -412,14 +412,17 @@ class ImportWizard(QWidget):
         self.grid_summary.setText(text)
         self._update_next()
 
-    def show_colors(self, colors: ColorList, sensitivity: Sensitivity) -> None:
+    def show_colors(
+        self, colors: ColorList, sensitivity: Sensitivity, exact: bool = False
+    ) -> None:
         """Show the colors found on the chart in the Cores step (RF10).
 
         Args:
             colors: The colors, in the order to show them.
             sensitivity: The sensitivity they were found with.
+            exact: True when the colors were read from a vector file (RF16).
         """
-        self.color_step.show_colors(colors, sensitivity)
+        self.color_step.show_colors(colors, sensitivity, exact)
 
     def _build_grid_page(self) -> QWidget:
         page = QWidget()

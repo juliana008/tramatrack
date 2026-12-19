@@ -8,6 +8,8 @@ from typing import Protocol
 import numpy as np
 import numpy.typing as npt
 
+from tramatrack.domain.grid import Grid
+
 
 class ChartKind(StrEnum):
     """What kind of file a chart came from."""
@@ -15,6 +17,23 @@ class ChartKind(StrEnum):
     IMAGE = "image"
     SCANNED_PDF = "scanned_pdf"
     VECTOR_PDF = "vector_pdf"
+
+
+@dataclass(frozen=True)
+class ExactCells:
+    """The grid and cell colors read from the drawing of a vector file (RF16).
+
+    A vector PDF says where each line is and which color fills each cell, so
+    they are read as they are, without looking at the pixels.
+
+    Attributes:
+        grid: The grid, in pixels of the chart image.
+        rgb: rows x cols x 3 colors painted inside the cells, from 0 to 255.
+            A cell with nothing painted in it is white, like the paper.
+    """
+
+    grid: Grid
+    rgb: npt.NDArray[np.uint8]
 
 
 @dataclass(frozen=True)
@@ -27,12 +46,15 @@ class ChartImage:
         page_count: Pages of the file (1 for images). Only the first page is
             read.
         dpi: Resolution of the file when it says so, else None.
+        exact: The grid and cell colors read from a vector drawing, or None
+            when the file is a picture or its drawing has no clear grid.
     """
 
     pixels: npt.NDArray[np.uint8]
     kind: ChartKind
     page_count: int = 1
     dpi: float | None = None
+    exact: ExactCells | None = None
 
     @property
     def width(self) -> int:
