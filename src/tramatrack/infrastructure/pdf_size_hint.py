@@ -48,7 +48,7 @@ def _from_borders(page: pymupdf.Page) -> GridSizeHint | None:
     rows = _best_count(down.values())
     if cols is None or rows is None:
         return None
-    return GridSizeHint(cols, rows, "numbers along the borders")
+    return GridSizeHint(cols, rows, from_borders=True)
 
 
 def _best_count(lines: Iterable[list[int]]) -> int | None:

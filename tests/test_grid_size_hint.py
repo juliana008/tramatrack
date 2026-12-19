@@ -81,7 +81,7 @@ def test_the_pdf_reader_gives_the_written_size(tmp_path: Path) -> None:
 def test_the_pdf_reader_gives_the_size_from_border_numbers(tmp_path: Path) -> None:
     chart = PdfChartReader().read(_pdf(tmp_path / "b.pdf", None, cols=12, rows=9))
 
-    assert chart.size_hint == GridSizeHint(12, 9, "numbers along the borders")
+    assert chart.size_hint == GridSizeHint(12, 9, from_borders=True)
 
 
 def test_the_pdf_reader_gives_no_hint_when_the_file_says_nothing(

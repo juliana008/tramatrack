@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QScrollArea,
+    QSpinBox,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -21,12 +22,16 @@ from tramatrack.application.projects import ProjectSummary
 from tramatrack.domain.color_list import ColorList
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
+from tramatrack.domain.grid_size_hint import GridSizeHint
 from tramatrack.ui.color_step import ColorStep
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
 from tramatrack.ui.project_card import ProjectCard
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
+
+MAX_GRID_SIDE = 500
+"""Largest number of columns or rows the person may type."""
 
 
 class Screen(StrEnum):
@@ -258,6 +263,9 @@ class ImportWizard(QWidget):
     calibrate_requested = Signal()
     """Emitted when the person asks to place the grid by hand (RF08)."""
 
+    grid_size_changed = Signal(int, int)
+    """Emitted with the columns and rows the person typed (RF07, RF58)."""
+
     grid_confirmed = Signal()
     """Emitted when the person leaves the Grid step for the Cores step."""
 
@@ -289,6 +297,7 @@ class ImportWizard(QWidget):
         """Build the wizard on its first page."""
         super().__init__()
         self._grid_ready = True
+        self._size_hint: GridSizeHint | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(40, 24, 40, 24)
         layout.setSpacing(24)
@@ -381,7 +390,12 @@ class ImportWizard(QWidget):
         self.footer.setVisible(False)
         self.step_labels[0].setText(f"! {self.STEPS[0]}")
 
-    def show_grid_preview(self, chart: ChartImage, grid: Grid | None) -> None:
+    def show_grid_preview(
+        self,
+        chart: ChartImage,
+        grid: Grid | None,
+        size_hint: GridSizeHint | None = None,
+    ) -> None:
         """Show the grid over the chart so the person can check it (RF09).
 
         Without a grid the person cannot go on until one is placed by hand.
@@ -389,7 +403,10 @@ class ImportWizard(QWidget):
         Args:
             chart: The imported chart.
             grid: Grid found or placed so far, or None when there is none.
+            size_hint: The size the file states, to compare with the grid
+                (RF58).
         """
+        self._size_hint = size_hint
         while self.preview_holder.count():
             item = self.preview_holder.takeAt(0)
             widget = item.widget() if item is not None else None
@@ -410,7 +427,52 @@ class ImportWizard(QWidget):
                 "se não, ajuste à mão."
             )
         self.grid_summary.setText(text)
+        if grid is not None:
+            self.set_size_fields(grid.cols, grid.rows)
+        self._update_size_message()
         self._update_next()
+
+    def set_size_fields(self, cols: int, rows: int) -> None:
+        """Fill the Colunas and Linhas fields without telling anyone.
+
+        Args:
+            cols: Number of columns.
+            rows: Number of rows.
+        """
+        for box, value in ((self.cols_box, cols), (self.rows_box, rows)):
+            box.blockSignals(True)
+            box.setValue(value)
+            box.blockSignals(False)
+        self._update_size_message()
+
+    def _size_edited(self) -> None:
+        self._update_size_message()
+        self.grid_size_changed.emit(self.cols_box.value(), self.rows_box.value())
+
+    def _update_size_message(self) -> None:
+        """Say how the typed size compares with the one the file states."""
+        hint = self._size_hint
+        cols, rows = self.cols_box.value(), self.rows_box.value()
+        if hint is None:
+            text = ""
+        elif (cols, rows) == (hint.cols, hint.rows):
+            if hint.from_borders:
+                text = "Igual ao que a numeração das bordas indica."
+            else:
+                text = f"Igual ao que o arquivo informa: “{hint.source}”."
+        else:
+            origin = (
+                "a numeração das bordas indica"
+                if hint.from_borders
+                else ("o arquivo informa")
+            )
+            text = (
+                f"{origin.capitalize()} {hint.cols} × {hint.rows}. Com "
+                f"{cols} × {rows}, confira na prévia se o grid cai sobre os "
+                "quadrados."
+            )
+        self.size_message.setText(text)
+        self.size_message.setVisible(bool(text))
 
     def show_colors(
         self, colors: ColorList, sensitivity: Sensitivity, exact: bool = False
@@ -433,6 +495,19 @@ class ImportWizard(QWidget):
         page_layout.addWidget(self.grid_summary)
         self.preview_holder = QVBoxLayout()
         page_layout.addLayout(self.preview_holder, 1)
+        size_row = QHBoxLayout()
+        size_row.addWidget(make_label("Tamanho do grid", "heading"))
+        self.cols_box = self._size_spin()
+        self.rows_box = self._size_spin()
+        size_row.addWidget(make_label("Colunas"))
+        size_row.addWidget(self.cols_box)
+        size_row.addWidget(make_label("Linhas"))
+        size_row.addWidget(self.rows_box)
+        size_row.addStretch(1)
+        page_layout.addLayout(size_row)
+        self.size_message = make_label("", "muted")
+        self.size_message.setVisible(False)
+        page_layout.addWidget(self.size_message)
         self.calibrate_button = make_button("Ajustar o grid à mão")
         self.calibrate_button.clicked.connect(self.calibrate_requested)
         row = QHBoxLayout()
@@ -440,6 +515,13 @@ class ImportWizard(QWidget):
         row.addStretch(1)
         page_layout.addLayout(row)
         return page
+
+    def _size_spin(self) -> QSpinBox:
+        box = QSpinBox()
+        box.setRange(1, MAX_GRID_SIDE)
+        box.setValue(10)
+        box.valueChanged.connect(self._size_edited)
+        return box
 
     def _update_next(self) -> None:
         self.next_button.setEnabled(self.step != 0 or self._grid_ready)

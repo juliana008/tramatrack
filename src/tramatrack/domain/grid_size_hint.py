@@ -28,13 +28,15 @@ class GridSizeHint:
     Attributes:
         cols: Number of columns.
         rows: Number of rows.
-        source: Where it was read: the text of the file, or the numbers
-            printed along the borders.
+        source: The text of the file that states the size.
+        from_borders: True when the size comes from the numbers printed along
+            the borders instead of a written size.
     """
 
     cols: int
     rows: int
-    source: str
+    source: str = ""
+    from_borders: bool = False
 
 
 def parse_size_text(text: str) -> GridSizeHint | None:
