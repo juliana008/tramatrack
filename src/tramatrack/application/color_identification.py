@@ -96,6 +96,10 @@ class IdentifyColors:
     ) -> ColorReading:
         """Find the colors of a chart whose grid is known.
 
+        The cells of a vector drawing are not read from the pixels: their
+        colors come from the file, as long as the grid is still the one read
+        from it (RF16).
+
         Args:
             chart: The imported chart.
             grid: The confirmed grid of the chart.
@@ -105,7 +109,11 @@ class IdentifyColors:
         Returns:
             The colors found, most used first.
         """
-        samples = self._reader.sample(chart, grid)
+        exact = chart.exact
+        if exact is not None and exact.grid == grid:
+            samples = CellSamples(exact.rgb.astype(np.float64))
+        else:
+            samples = self._reader.sample(chart, grid)
         return self._group(samples, sensitivity or Sensitivity())
 
     def regroup(self, reading: ColorReading, sensitivity: Sensitivity) -> ColorReading:

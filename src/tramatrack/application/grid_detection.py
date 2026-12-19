@@ -8,6 +8,8 @@ from tramatrack.domain.grid import Grid
 
 MIN_CONFIDENCE = 0.5
 """Below this confidence the grid counts as not found, never as found."""
+EXACT_CONFIDENCE = 1.0
+"""Confidence in a grid read from the drawing of a vector file."""
 
 
 @dataclass(frozen=True)
@@ -64,7 +66,8 @@ class DetectGrid:
         """Find the grid of a chart.
 
         A doubtful grid is never handed on as found: the person is asked to
-        give the size or the corners instead (RF07, RF08).
+        give the size or the corners instead (RF07, RF08). The grid of a
+        vector drawing is read from the file, with full confidence (RF16).
 
         Args:
             chart: The imported chart.
@@ -76,6 +79,8 @@ class DetectGrid:
             GridNotFoundError: If no grid was found, or the one found is too
                 doubtful.
         """
+        if chart.exact is not None:
+            return GridDetection(chart.exact.grid, EXACT_CONFIDENCE)
         detection = self._detector.detect(chart)
         if detection.confidence < self._min_confidence:
             msg = f"Grid found with low confidence {detection.confidence:.2f}"

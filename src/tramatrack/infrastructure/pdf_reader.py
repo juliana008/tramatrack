@@ -11,6 +11,7 @@ from tramatrack.application.chart_import import (
     ChartKind,
     UnreadableFileError,
 )
+from tramatrack.infrastructure.pdf_vector_cells import read_exact_cells
 
 RENDER_DPI = 200
 MAX_SIDE_PX = 8000
@@ -21,7 +22,8 @@ class PdfChartReader:
     """Read the first page of a PDF with PyMuPDF.
 
     A scanned page (only a picture) gives the picture at its own resolution.
-    A vector page is drawn at 200 dpi, smaller if the page is huge.
+    A vector page is drawn at 200 dpi, smaller if the page is huge, and its
+    grid and cell colors are also read from the drawing itself (RF16).
     """
 
     def can_read(self, path: Path) -> bool:
@@ -49,12 +51,21 @@ class PdfChartReader:
                 scanned = _scanned_picture(document, page)
                 if scanned is not None:
                     pixmap, dpi = scanned
-                    kind = ChartKind.SCANNED_PDF
-                else:
-                    pixmap, dpi = _render(page), float(RENDER_DPI)
-                    kind = ChartKind.VECTOR_PDF
-                pixels = _to_rgb(pixmap)
-                return ChartImage(pixels, kind, document.page_count, dpi)
+                    pixels = _to_rgb(pixmap)
+                    return ChartImage(
+                        pixels, ChartKind.SCANNED_PDF, document.page_count, dpi
+                    )
+                scale = _render_scale(page)
+                pixmap = page.get_pixmap(
+                    matrix=pymupdf.Matrix(scale, scale), alpha=False
+                )
+                return ChartImage(
+                    _to_rgb(pixmap),
+                    ChartKind.VECTOR_PDF,
+                    document.page_count,
+                    float(RENDER_DPI),
+                    read_exact_cells(page, scale),
+                )
         except UnreadableFileError:
             raise
         except (RuntimeError, ValueError, OSError) as error:
@@ -78,13 +89,14 @@ def _scanned_picture(
     return pixmap, dpi
 
 
-def _render(page: pymupdf.Page) -> pymupdf.Pixmap:
+def _render_scale(page: pymupdf.Page) -> float:
+    """Return the pixels per point to draw a vector page at."""
     rect = page.rect
     scale = RENDER_DPI / POINTS_PER_INCH
     longest = max(rect.width, rect.height) * scale
     if longest > MAX_SIDE_PX:
         scale *= MAX_SIDE_PX / longest
-    return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+    return scale
 
 
 def _to_rgb(pixmap: pymupdf.Pixmap) -> npt.NDArray[np.uint8]:

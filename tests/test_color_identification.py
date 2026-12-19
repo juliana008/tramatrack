@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from tramatrack.application.chart_import import ChartImage, ChartKind
+from tramatrack.application.chart_import import ChartImage, ChartKind, ExactCells
 from tramatrack.application.color_identification import (
     CellSamples,
     ColorReading,
@@ -89,3 +89,34 @@ def test_samples_know_their_size() -> None:
         ColorReading(samples, Sensitivity(), ChartColors((RED,), ((0,),))),
         ColorReading,
     )
+
+
+def _vector_chart() -> ChartImage:
+    rgb = np.array([[RED, WHITE]], dtype=np.uint8)
+    return ChartImage(CHART.pixels, ChartKind.VECTOR_PDF, exact=ExactCells(GRID, rgb))
+
+
+class SpyReader(FakeReader):
+    def group(self, samples: CellSamples, tolerance: float) -> ChartColors:
+        self.tolerances.append(tolerance)
+        self.grouped = samples
+        return ChartColors((RED, WHITE), ((0, 1),))
+
+
+def test_the_cells_of_a_vector_drawing_are_not_read_from_the_pixels() -> None:
+    reader = SpyReader()
+
+    IdentifyColors(reader).run(_vector_chart(), GRID)
+
+    assert reader.sampled == []
+    assert np.array_equal(reader.grouped.rgb, [[RED, WHITE]])
+
+
+def test_a_grid_changed_by_hand_reads_the_pixels_again() -> None:
+    reader = SpyReader()
+    other = GRID.with_size(4, 2)
+
+    IdentifyColors(reader).run(_vector_chart(), other)
+
+    assert len(reader.sampled) == 1
+    assert reader.sampled[0][1] == other

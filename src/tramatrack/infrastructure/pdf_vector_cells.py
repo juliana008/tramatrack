@@ -1,0 +1,304 @@
+"""Exact reading of the grid and cell colors of a vector PDF page (RF16).
+
+A chart exported by design software is a drawing: lines for the grid and
+filled rectangles for the cells. Reading those drawing commands gives the
+grid and the colors as the file has them, with no image analysis.
+
+Finding the grid:
+
+1. Lines. Every straight horizontal or vertical stroke is a candidate grid
+   line. Strokes at the same position are joined, so a line drawn in short
+   pieces counts as one.
+2. Long lines. Lines much shorter than the longest ones belong to a legend,
+   a title or the numbers in the margin, and are left out.
+3. Even spacing. The grid is the longest run of evenly spaced lines, across
+   and down. Every line of the run must cross the whole grid.
+
+Reading the cells:
+
+1. The page starts white, like the paper.
+2. Filled rectangles are painted in drawing order, the later over the
+   earlier. A rectangle paints only the cells it covers completely, so a
+   small square used as a symbol does not change the color of its cell.
+3. A page with a picture over the grid is not a pure drawing, so it is not
+   read this way.
+"""
+
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+import pymupdf
+
+from tramatrack.application.chart_import import ExactCells
+from tramatrack.domain.grid import Grid, InvalidGridError
+
+FloatArray = npt.NDArray[np.float64]
+
+SAME_POSITION = 0.1
+"""Strokes this close, in points, lie on the same line."""
+STRAIGHT = 0.01
+"""A stroke whose ends differ by at most this much across is straight."""
+LONG_SHARE = 0.5
+"""Lines shorter than this share of the longest line are left out."""
+SPACING_SLACK = 0.02
+"""Share of the cell size the spacing of grid lines may vary by."""
+COVER_SLACK = 0.1
+"""Share of the cell size a line or a rectangle may fall short by."""
+MIN_CELLS = 2
+"""A grid needs at least this many columns and rows."""
+WHITE = 255.0
+
+
+@dataclass
+class _Line:
+    """Strokes at one position, across or down the page."""
+
+    position: float
+    spans: list[tuple[float, float]]
+
+    @property
+    def start(self) -> float:
+        return min(low for low, _ in self.spans)
+
+    @property
+    def end(self) -> float:
+        return max(high for _, high in self.spans)
+
+    @property
+    def length(self) -> float:
+        """Length covered by the strokes, without counting overlaps twice."""
+        total, reach = 0.0, -np.inf
+        for low, high in sorted(self.spans):
+            if high > reach:
+                total += high - max(low, reach)
+                reach = high
+        return total
+
+
+def read_exact_cells(page: pymupdf.Page, scale: float) -> ExactCells | None:
+    """Read the grid and the cell colors of a vector page.
+
+    Args:
+        page: The page, as PyMuPDF opened it.
+        scale: Pixels per point of the image the page was drawn into.
+
+    Returns:
+        The grid in pixels of the image and the color of each cell, or None
+        when the drawing has no clear grid or a picture covers it.
+    """
+    drawings = page.get_drawings()
+    found = _find_lattice(drawings)
+    if found is None:
+        return None
+    xs, ys = found
+    area = pymupdf.Rect(xs[0], ys[0], xs[-1], ys[-1])
+    if any(pymupdf.Rect(info["bbox"]).intersects(area) for info in _pictures(page)):
+        return None
+    rgb = _paint_cells(drawings, xs, ys)
+    return _on_image(page, scale, xs, ys, rgb)
+
+
+def _pictures(page: pymupdf.Page) -> list[dict[str, Any]]:
+    images: list[dict[str, Any]] = page.get_image_info()
+    return images
+
+
+def _find_lattice(
+    drawings: list[dict[str, Any]],
+) -> tuple[FloatArray, FloatArray] | None:
+    """Return the x of the columns' lines and the y of the rows' lines."""
+    across, down = _strokes(drawings)
+    columns = _even_run(_long_lines(_join(down)))
+    rows = _even_run(_long_lines(_join(across)))
+    if columns is None or rows is None:
+        return None
+    xs = np.array([line.position for line in columns])
+    ys = np.array([line.position for line in rows])
+    slack_x = COVER_SLACK * (xs[1] - xs[0])
+    slack_y = COVER_SLACK * (ys[1] - ys[0])
+    crosses_down = all(
+        line.start <= ys[0] + slack_y and line.end >= ys[-1] - slack_y
+        for line in columns
+    )
+    crosses_across = all(
+        line.start <= xs[0] + slack_x and line.end >= xs[-1] - slack_x for line in rows
+    )
+    if not (crosses_down and crosses_across):
+        return None
+    return xs, ys
+
+
+def _strokes(
+    drawings: list[dict[str, Any]],
+) -> tuple[list[tuple[float, float, float]], list[tuple[float, float, float]]]:
+    """Return the straight strokes, as position, start and end.
+
+    Returns:
+        The horizontal strokes (y, x0, x1) and the vertical ones (x, y0, y1).
+    """
+    across: list[tuple[float, float, float]] = []
+    down: list[tuple[float, float, float]] = []
+    for drawing in drawings:
+        if drawing.get("color") is None:
+            continue
+        for start, end in _segments(drawing["items"]):
+            if abs(start.y - end.y) <= STRAIGHT and abs(start.x - end.x) > STRAIGHT:
+                low, high = sorted((start.x, end.x))
+                across.append(((start.y + end.y) / 2, low, high))
+            elif abs(start.x - end.x) <= STRAIGHT and abs(start.y - end.y) > STRAIGHT:
+                low, high = sorted((start.y, end.y))
+                down.append(((start.x + end.x) / 2, low, high))
+    return across, down
+
+
+def _segments(
+    items: Iterable[tuple[Any, ...]],
+) -> Iterator[tuple[pymupdf.Point, pymupdf.Point]]:
+    """Yield the straight pieces of a path: its lines and rectangle sides."""
+    for item in items:
+        kind = item[0]
+        if kind == "l":
+            yield item[1], item[2]
+        elif kind in {"re", "qu"}:
+            quad = item[1].quad if kind == "re" else item[1]
+            corners = (quad.ul, quad.ur, quad.lr, quad.ll)
+            for index, corner in enumerate(corners):
+                yield corner, corners[(index + 1) % 4]
+
+
+def _join(strokes: list[tuple[float, float, float]]) -> list[_Line]:
+    """Join the strokes that lie on the same line."""
+    lines: list[_Line] = []
+    for position, low, high in sorted(strokes):
+        if lines and position - lines[-1].position <= SAME_POSITION:
+            lines[-1].spans.append((low, high))
+        else:
+            lines.append(_Line(position, [(low, high)]))
+    return lines
+
+
+def _long_lines(lines: list[_Line]) -> list[_Line]:
+    if not lines:
+        return []
+    longest = max(line.length for line in lines)
+    return [line for line in lines if line.length >= LONG_SHARE * longest]
+
+
+def _even_run(lines: list[_Line]) -> list[_Line] | None:
+    """Return the longest run of evenly spaced lines, or None if too short."""
+    best: list[_Line] = []
+    start = 0
+    while start < len(lines) - 1:
+        spacing = lines[start + 1].position - lines[start].position
+        end = start + 2
+        while end < len(lines):
+            gap = lines[end].position - lines[end - 1].position
+            if abs(gap - spacing) > SPACING_SLACK * spacing:
+                break
+            end += 1
+        if end - start > len(best):
+            best = lines[start:end]
+        start = end - 1
+    if len(best) < MIN_CELLS + 1:
+        return None
+    return best
+
+
+def _paint_cells(
+    drawings: list[dict[str, Any]], xs: FloatArray, ys: FloatArray
+) -> FloatArray:
+    """Paint the filled rectangles over white cells, in drawing order."""
+    rgb = np.full((len(ys) - 1, len(xs) - 1, 3), WHITE)
+    slack_x = COVER_SLACK * (xs[1] - xs[0])
+    slack_y = COVER_SLACK * (ys[1] - ys[0])
+    for drawing in drawings:
+        fill = drawing.get("fill")
+        if fill is None:
+            continue
+        color = np.array(_to_rgb(fill)) * WHITE
+        opacity = drawing.get("fill_opacity")
+        alpha = 1.0 if opacity is None else float(opacity)
+        for rect in _filled_rects(drawing["items"]):
+            first_col = int(np.searchsorted(xs, rect.x0 - slack_x))
+            last_col = int(np.searchsorted(xs, rect.x1 + slack_x, side="right")) - 1
+            first_row = int(np.searchsorted(ys, rect.y0 - slack_y))
+            last_row = int(np.searchsorted(ys, rect.y1 + slack_y, side="right")) - 1
+            if last_col <= first_col or last_row <= first_row:
+                continue
+            cells = rgb[first_row:last_row, first_col:last_col]
+            cells[...] = cells * (1.0 - alpha) + color * alpha
+    return rgb
+
+
+def _filled_rects(items: list[tuple[Any, ...]]) -> list[pymupdf.Rect]:
+    """Return the rectangles of a filled path, or none if it has other shapes."""
+    if items and all(item[0] == "re" for item in items):
+        return [pymupdf.Rect(item[1]) for item in items]
+    if items and all(item[0] == "qu" and item[1].is_rectangular for item in items):
+        quads = [item[1] for item in items]
+        if all(_axis_aligned(quad) for quad in quads):
+            return [quad.rect for quad in quads]
+        return []
+    if items and all(item[0] == "l" for item in items):
+        points = [point for item in items for point in item[1:]]
+        box = pymupdf.Rect(points[0], points[0])
+        for point in points[1:]:
+            box |= point
+        on_corners = all(
+            min(abs(point.x - box.x0), abs(point.x - box.x1)) <= STRAIGHT
+            and min(abs(point.y - box.y0), abs(point.y - box.y1)) <= STRAIGHT
+            for point in points
+        )
+        return [box] if on_corners and not box.is_empty else []
+    return []
+
+
+def _axis_aligned(quad: pymupdf.Quad) -> bool:
+    return abs(quad.ul.y - quad.ur.y) <= STRAIGHT and abs(quad.ul.x - quad.ll.x) <= (
+        STRAIGHT
+    )
+
+
+def _to_rgb(color: tuple[float, ...]) -> tuple[float, float, float]:
+    """Convert a gray, RGB or CMYK drawing color, from 0 to 1, to RGB."""
+    if len(color) == 1:
+        return color[0], color[0], color[0]
+    if len(color) == 4:
+        cyan, magenta, yellow, black = color
+        return (
+            (1 - cyan) * (1 - black),
+            (1 - magenta) * (1 - black),
+            (1 - yellow) * (1 - black),
+        )
+    red, green, blue = color[:3]
+    return red, green, blue
+
+
+def _on_image(
+    page: pymupdf.Page, scale: float, xs: FloatArray, ys: FloatArray, rgb: FloatArray
+) -> ExactCells | None:
+    """Place the grid on the drawn image, turned like the page is shown."""
+    matrix = page.rotation_matrix * pymupdf.Matrix(scale, scale)
+    points = [
+        pymupdf.Point(x, y) * matrix
+        for x, y in ((xs[0], ys[0]), (xs[-1], ys[0]), (xs[-1], ys[-1]), (xs[0], ys[-1]))
+    ]
+    corners = [(float(point.x), float(point.y)) for point in points]
+    turned = np.rot90(rgb, k=-(page.rotation // 90) % 4)
+    rows, cols = int(turned.shape[0]), int(turned.shape[1])
+    try:
+        grid = Grid(
+            cols,
+            rows,
+            min(corners, key=lambda p: p[0] + p[1]),
+            max(corners, key=lambda p: p[0] - p[1]),
+            max(corners, key=lambda p: p[0] + p[1]),
+            max(corners, key=lambda p: p[1] - p[0]),
+        )
+    except InvalidGridError:
+        return None
+    pixels = np.clip(np.rint(turned), 0, 255).astype(np.uint8)
+    return ExactCells(grid, np.ascontiguousarray(pixels))

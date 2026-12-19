@@ -82,6 +82,7 @@ def test_scanned_pdf_gives_the_picture_at_its_resolution(
     assert result.kind == ChartKind.SCANNED_PDF
     assert result.pixels.shape == chart.image.shape
     assert result.dpi == pytest.approx(150, abs=1)
+    assert result.exact is None
 
 
 def test_vector_pdf_is_drawn_at_200_dpi(
@@ -98,6 +99,8 @@ def test_vector_pdf_is_drawn_at_200_dpi(
         points = document[0].rect.width
     assert result.width == pytest.approx(points * 200 / 72, abs=2)
     assert result.pixels.std() > 0
+    assert result.exact is not None
+    assert (result.exact.grid.cols, result.exact.grid.rows) == (chart.cols, chart.rows)
 
 
 def test_only_the_first_page_is_read(tmp_path: Path, importer: ImportChart) -> None:
