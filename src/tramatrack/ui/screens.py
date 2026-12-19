@@ -249,6 +249,9 @@ class ImportWizard(QWidget):
     choose_another = Signal()
     """Emitted when the person asks to pick a different file after an error."""
 
+    calibrate_requested = Signal()
+    """Emitted when the person asks to place the grid by hand (RF08)."""
+
     def __init__(self) -> None:
         """Build the wizard on its first page."""
         super().__init__()
@@ -277,6 +280,13 @@ class ImportWizard(QWidget):
             page_layout = QVBoxLayout(page)
             page_layout.setContentsMargins(0, 0, 0, 0)
             page_layout.addWidget(make_label(title, "heading"))
+            if not self.pages.count():
+                self.calibrate_button = make_button("Ajustar o grid à mão")
+                self.calibrate_button.clicked.connect(self.calibrate_requested)
+                row = QHBoxLayout()
+                row.addWidget(self.calibrate_button)
+                row.addStretch(1)
+                page_layout.addLayout(row)
             page_layout.addStretch(1)
             self.pages.addWidget(page)
         self._body = QStackedWidget()

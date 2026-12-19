@@ -19,6 +19,8 @@ from tramatrack.application.chart_import import (
 )
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.projects import ManageProjects
+from tramatrack.domain.grid import Grid
+from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
 from tramatrack.ui.projects_presenter import ProjectsPresenter
 from tramatrack.ui.screens import (
     HistoryPage,
@@ -50,6 +52,7 @@ class MainWindow(QMainWindow):
         folders: ManageFolders | None = None,
         chart_importer: ImportChart | None = None,
         choose_file: Callable[[], Path | None] | None = None,
+        calibrate: Callable[[ChartImage, Grid], Grid | None] | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -61,6 +64,9 @@ class MainWindow(QMainWindow):
                 the import wizard opens without asking for a file.
             choose_file: Asks the person for a file, or returns None when
                 they cancel. Defaults to the system file dialog.
+            calibrate: Lets the person place the grid by hand, starting from
+                a grid, and returns the result or None on cancel. Defaults
+                to the calibration dialog.
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
@@ -102,6 +108,8 @@ class MainWindow(QMainWindow):
         self._choose_file = choose_file or self._ask_for_file
         self.imported_chart: ChartImage | None = None
         self.imported_path: Path | None = None
+        self.grid: Grid | None = None
+        self._calibrate = calibrate or self._ask_calibration
         self._current = Screen.PROJECTS
         self._projects_presenter: ProjectsPresenter | None = None
         if projects is not None and folders is not None:
@@ -182,6 +190,28 @@ class MainWindow(QMainWindow):
         self.import_wizard.show_file_error(title, path.name, why, fix)
         self.show_screen(Screen.IMPORT)
 
+    def _first_grid(self, chart: ChartImage) -> Grid:
+        if self.grid is not None:
+            return self.grid
+        mx, my = chart.width * 0.05, chart.height * 0.05
+        right, bottom = chart.width - mx, chart.height - my
+        return Grid(10, 10, (mx, my), (right, my), (right, bottom), (mx, bottom))
+
+    def _ask_calibration(self, chart: ChartImage, grid: Grid) -> Grid | None:
+        dialog = GridCalibrationDialog(chart, grid, self)
+        if dialog.exec() == GridCalibrationDialog.DialogCode.Accepted:
+            return dialog.result_grid
+        return None
+
+    def _calibrate_grid(self) -> None:
+        if self.imported_chart is None:
+            return
+        result = self._calibrate(
+            self.imported_chart, self._first_grid(self.imported_chart)
+        )
+        if result is not None:
+            self.grid = result
+
     def _ask_for_file(self) -> Path | None:
         name, _ = QFileDialog.getOpenFileName(
             self,
@@ -201,6 +231,7 @@ class MainWindow(QMainWindow):
         self.projects_page.import_button.clicked.connect(self._open_import)
         self.import_wizard.closed.connect(self._back_to_projects)
         self.import_wizard.choose_another.connect(self._open_import)
+        self.import_wizard.calibrate_requested.connect(self._calibrate_grid)
         self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.history_button.clicked.connect(
