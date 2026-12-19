@@ -127,6 +127,23 @@ class FolderRepository(Protocol):
         """Return every folder, in the order of the list."""
         ...
 
+    def rename(self, folder_id: int, name: str) -> None:
+        """Change the name of a folder.
+
+        Args:
+            folder_id: Identifier of the folder.
+            name: Clean new name.
+        """
+        ...
+
+    def remove(self, folder_id: int) -> None:
+        """Delete a folder. Its projects stay, in no folder.
+
+        Args:
+            folder_id: Identifier of the folder.
+        """
+        ...
+
 
 class ProjectFiles(Protocol):
     """Local copies of the chart files of each project (ADR 002)."""

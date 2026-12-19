@@ -11,7 +11,7 @@ from tramatrack.application.folders import (
     ManageFolders,
 )
 from tramatrack.application.projects import ProjectInTrashError, ProjectNotFoundError
-from tramatrack.domain.folder import InvalidFolderNameError
+from tramatrack.domain.folder import DuplicateFolderNameError, InvalidFolderNameError
 from tramatrack.infrastructure.sqlite_database import Database
 from tramatrack.infrastructure.sqlite_folder_repository import SqliteFolderRepository
 from tramatrack.infrastructure.sqlite_project_repository import (
@@ -135,3 +135,80 @@ def test_move_to_a_missing_folder_changes_nothing(
     saved = projects.get(project.id)
     assert saved is not None
     assert saved.folder_id is None
+
+
+def test_create_refuses_a_taken_name(manage: ManageFolders) -> None:
+    natal = manage.create("Natal")
+
+    with pytest.raises(DuplicateFolderNameError):
+        manage.create("  NATAL ")
+
+    assert manage.overview().folders == (FolderCount(natal, 0),)
+
+
+def test_rename_cleans_the_name(manage: ManageFolders) -> None:
+    natal = manage.create("Natal")
+
+    renamed = manage.rename(natal.id, "  Natal 2026 ")
+
+    assert renamed.name == "Natal 2026"
+    assert renamed.position == natal.position
+    assert manage.overview().folders == (FolderCount(renamed, 0),)
+
+
+def test_rename_may_change_only_the_case(manage: ManageFolders) -> None:
+    natal = manage.create("natal")
+
+    assert manage.rename(natal.id, "Natal").name == "Natal"
+
+
+def test_rename_refuses_the_name_of_another_folder(manage: ManageFolders) -> None:
+    manage.create("Natal")
+    presentes = manage.create("Presentes")
+
+    with pytest.raises(DuplicateFolderNameError):
+        manage.rename(presentes.id, "natal")
+
+
+def test_rename_refuses_an_empty_name(manage: ManageFolders) -> None:
+    natal = manage.create("Natal")
+
+    with pytest.raises(InvalidFolderNameError):
+        manage.rename(natal.id, " ")
+
+
+def test_rename_a_missing_folder(manage: ManageFolders) -> None:
+    with pytest.raises(FolderNotFoundError):
+        manage.rename(5, "Natal")
+
+
+def test_delete_moves_its_projects_to_no_folder(
+    manage: ManageFolders, projects: SqliteProjectRepository
+) -> None:
+    natal = manage.create("Natal")
+    presentes = manage.create("Presentes")
+    ursinho = projects.add("Ursinho", CREATED)
+    enfeite = projects.add("Enfeite", CREATED)
+    manage.move_project(ursinho.id, natal.id)
+    manage.move_project(enfeite.id, presentes.id)
+
+    manage.delete(natal.id)
+
+    assert manage.overview() == FolderOverview(
+        all_projects=2, folders=(FolderCount(presentes, 1),)
+    )
+    saved = projects.get(ursinho.id)
+    assert saved is not None
+    assert saved.folder_id is None
+
+
+def test_deleted_name_can_be_used_again(manage: ManageFolders) -> None:
+    natal = manage.create("Natal")
+    manage.delete(natal.id)
+
+    assert manage.create("Natal").name == "Natal"
+
+
+def test_delete_a_missing_folder(manage: ManageFolders) -> None:
+    with pytest.raises(FolderNotFoundError):
+        manage.delete(3)

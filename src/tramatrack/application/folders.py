@@ -4,7 +4,11 @@ from dataclasses import dataclass, replace
 
 from tramatrack.application.ports import FolderRepository, ProjectRepository
 from tramatrack.application.projects import ProjectInTrashError, ProjectNotFoundError
-from tramatrack.domain.folder import Folder, clean_folder_name
+from tramatrack.domain.folder import (
+    Folder,
+    check_folder_name_free,
+    clean_folder_name,
+)
 from tramatrack.domain.project import Project
 
 
@@ -40,7 +44,7 @@ class FolderOverview:
 
 
 class ManageFolders:
-    """Create folders, list them and move projects between them."""
+    """Create, rename and delete folders and move projects between them."""
 
     def __init__(self, folders: FolderRepository, projects: ProjectRepository) -> None:
         """Build the use cases.
@@ -63,8 +67,47 @@ class ManageFolders:
 
         Raises:
             InvalidFolderNameError: If the name is empty.
+            DuplicateFolderNameError: If another folder has the same name.
         """
-        return self._folders.add(clean_folder_name(name))
+        cleaned = clean_folder_name(name)
+        check_folder_name_free(cleaned, (f.name for f in self._folders.all()))
+        return self._folders.add(cleaned)
+
+    def rename(self, folder_id: int, name: str) -> Folder:
+        """Rename a folder.
+
+        Args:
+            folder_id: Identifier of the folder.
+            name: New name typed by the person.
+
+        Returns:
+            The folder with its new name.
+
+        Raises:
+            InvalidFolderNameError: If the name is empty.
+            DuplicateFolderNameError: If another folder has the same name.
+            FolderNotFoundError: If the folder does not exist.
+        """
+        folder = self._existing(folder_id)
+        cleaned = clean_folder_name(name)
+        others = (f.name for f in self._folders.all() if f.id != folder_id)
+        check_folder_name_free(cleaned, others)
+        self._folders.rename(folder_id, cleaned)
+        return replace(folder, name=cleaned)
+
+    def delete(self, folder_id: int) -> None:
+        """Delete a folder. Its projects go to no folder ("Sem pasta").
+
+        Projects in the trash that were in the folder also lose it.
+
+        Args:
+            folder_id: Identifier of the folder.
+
+        Raises:
+            FolderNotFoundError: If the folder does not exist.
+        """
+        self._existing(folder_id)
+        self._folders.remove(folder_id)
 
     def overview(self) -> FolderOverview:
         """Return the folders in order, each with its number of projects.
@@ -105,8 +148,14 @@ class ManageFolders:
         if project.in_trash:
             msg = f"project {project_id} is in the trash"
             raise ProjectInTrashError(msg)
-        if folder_id is not None and self._folders.get(folder_id) is None:
-            msg = f"no folder with id {folder_id}"
-            raise FolderNotFoundError(msg)
+        if folder_id is not None:
+            self._existing(folder_id)
         self._projects.move_to_folder(project_id, folder_id)
         return replace(project, folder_id=folder_id)
+
+    def _existing(self, folder_id: int) -> Folder:
+        folder = self._folders.get(folder_id)
+        if folder is None:
+            msg = f"no folder with id {folder_id}"
+            raise FolderNotFoundError(msg)
+        return folder

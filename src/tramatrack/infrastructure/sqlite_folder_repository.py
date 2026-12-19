@@ -65,3 +65,25 @@ class SqliteFolderRepository:
                 f"SELECT {COLUMNS} FROM folder ORDER BY position, id"
             ).fetchall()
         return [_to_folder(row) for row in rows]
+
+    def rename(self, folder_id: int, name: str) -> None:
+        """Change the name of a folder.
+
+        Args:
+            folder_id: Identifier of the folder.
+            name: Clean new name.
+        """
+        with self._database.transaction() as conn:
+            conn.execute("UPDATE folder SET name = ? WHERE id = ?", (name, folder_id))
+
+    def remove(self, folder_id: int) -> None:
+        """Delete a folder. Its projects stay, in no folder.
+
+        The foreign key of project.folder_id (ON DELETE SET NULL) takes the
+        projects out of the folder in the same transaction.
+
+        Args:
+            folder_id: Identifier of the folder.
+        """
+        with self._database.transaction() as conn:
+            conn.execute("DELETE FROM folder WHERE id = ?", (folder_id,))
