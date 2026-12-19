@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from tramatrack.application.folders import FolderOverview
-from tramatrack.ui.screens import make_button, make_label
+from tramatrack.ui.widgets import make_button, make_label
 
 ALL_PROJECTS = "Todos os projetos"
 NEW_FOLDER_HINT = "Enter cria · Esc cancela"

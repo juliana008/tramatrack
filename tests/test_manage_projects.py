@@ -204,3 +204,82 @@ def run(projects: ManageProjects, action: str, project_id: int) -> None:
         projects.duplicate(project_id)
     else:
         projects.delete(project_id)
+
+
+def test_list_orders_by_last_access_and_creation(projects: ManageProjects) -> None:
+    first = projects.create("Primeiro")
+    second = projects.create("Segundo")
+    third = projects.create("Terceiro")
+
+    assert [s.project.id for s in projects.list_projects()] == [
+        third.id,
+        second.id,
+        first.id,
+    ]
+
+    opened = projects.open(first.id)
+
+    assert opened.last_accessed_at is not None
+    assert [s.project.id for s in projects.list_projects()] == [
+        first.id,
+        third.id,
+        second.id,
+    ]
+    assert all(s.percent_done == 0 for s in projects.list_projects())
+
+
+def test_duplicate_appears_at_the_top(projects: ManageProjects) -> None:
+    first = projects.create("Primeiro")
+    projects.create("Segundo")
+
+    copy = projects.duplicate(first.id)
+
+    assert projects.list_projects()[0].project.id == copy.id
+    assert copy.last_accessed_at is None
+    assert copy.last_access == copy.created_at
+
+
+def test_list_leaves_out_the_trash_and_can_filter_by_folder(
+    projects: ManageProjects, repository: SqliteProjectRepository
+) -> None:
+    kept = projects.create("Fica")
+    gone = projects.create("Some")
+    projects.delete(gone.id)
+
+    assert [s.project.id for s in projects.list_projects()] == [kept.id]
+    assert projects.list_projects(folder_id=999) == []
+
+
+def test_restore_brings_a_project_back_from_the_trash(projects: ManageProjects) -> None:
+    project = projects.create("Volta")
+    projects.delete(project.id)
+    assert projects.list_projects() == []
+
+    projects.restore(project.id)
+
+    assert [s.project.id for s in projects.list_projects()] == [project.id]
+    with pytest.raises(ProjectNotFoundError):
+        projects.restore(999)
+
+
+def test_discard_duplicate_deletes_it_for_good(
+    projects: ManageProjects, repository: SqliteProjectRepository
+) -> None:
+    original = projects.create("Original")
+    copy = projects.duplicate(original.id)
+
+    projects.discard_duplicate(copy.id)
+
+    assert repository.get(copy.id) is None
+    with pytest.raises(ProjectNotFoundError):
+        projects.discard_duplicate(copy.id)
+
+
+def test_open_refuses_missing_and_trashed_projects(projects: ManageProjects) -> None:
+    project = projects.create("Lixo")
+    projects.delete(project.id)
+
+    with pytest.raises(ProjectInTrashError):
+        projects.open(project.id)
+    with pytest.raises(ProjectNotFoundError):
+        projects.open(999)

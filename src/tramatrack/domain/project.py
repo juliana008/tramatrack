@@ -23,6 +23,8 @@ class Project:
         trashed_at: When the project went to the trash, or None.
         folder_id: Identifier of the folder the project is in, or None when
             it is in no folder ("Sem pasta").
+        last_accessed_at: When the project was last opened, or None if it
+            never was.
     """
 
     id: int
@@ -30,6 +32,14 @@ class Project:
     created_at: datetime
     trashed_at: datetime | None = None
     folder_id: int | None = None
+    last_accessed_at: datetime | None = None
+
+    @property
+    def last_access(self) -> datetime:
+        """When the project was last opened; creation counts until then."""
+        return (
+            self.created_at if self.last_accessed_at is None else self.last_accessed_at
+        )
 
     @property
     def in_trash(self) -> bool:

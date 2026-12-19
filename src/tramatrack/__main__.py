@@ -4,6 +4,15 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from tramatrack.application.folders import ManageFolders
+from tramatrack.application.projects import ManageProjects
+from tramatrack.infrastructure.data_folder import DataFolder
+from tramatrack.infrastructure.project_files import ProjectChartFiles
+from tramatrack.infrastructure.sqlite_database import Database
+from tramatrack.infrastructure.sqlite_folder_repository import SqliteFolderRepository
+from tramatrack.infrastructure.sqlite_project_repository import (
+    SqliteProjectRepository,
+)
 from tramatrack.ui.main_window import MainWindow
 
 
@@ -12,9 +21,16 @@ def main() -> None:
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(sys.argv)
     app.setApplicationName("TramaTrack")
-    window = MainWindow()
-    window.show()
-    raise SystemExit(app.exec())
+    data_folder = DataFolder.default()
+    with Database.open(data_folder.database_path) as database:
+        project_repository = SqliteProjectRepository(database)
+        window = MainWindow(
+            ManageProjects(project_repository, ProjectChartFiles(data_folder)),
+            ManageFolders(SqliteFolderRepository(database), project_repository),
+        )
+        window.show()
+        code = app.exec()
+    raise SystemExit(code)
 
 
 if __name__ == "__main__":

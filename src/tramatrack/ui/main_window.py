@@ -2,6 +2,9 @@
 
 from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QStackedWidget, QWidget
 
+from tramatrack.application.folders import ManageFolders
+from tramatrack.application.projects import ManageProjects
+from tramatrack.ui.projects_presenter import ProjectsPresenter
 from tramatrack.ui.screens import (
     HistoryPage,
     ImportWizard,
@@ -26,8 +29,18 @@ class MainWindow(QMainWindow):
     the project screen and its history take the whole window.
     """
 
-    def __init__(self) -> None:
-        """Build the window and show the Projetos area."""
+    def __init__(
+        self,
+        projects: ManageProjects | None = None,
+        folders: ManageFolders | None = None,
+    ) -> None:
+        """Build the window and show the Projetos area.
+
+        Args:
+            projects: Use cases for projects. Without them the Projetos
+                screen only shows its empty state.
+            folders: Use cases for folders, needed together with projects.
+        """
         super().__init__()
         self.setWindowTitle("TramaTrack")
         self.setStyleSheet(STYLE_SHEET)
@@ -65,6 +78,11 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self._root)
 
         self._current = Screen.PROJECTS
+        self._projects_presenter: ProjectsPresenter | None = None
+        if projects is not None and folders is not None:
+            self._projects_presenter = ProjectsPresenter(
+                self.projects_page, projects, folders, self._open_project
+            )
         self._connect()
         self.show_screen(Screen.PROJECTS)
 
@@ -88,6 +106,15 @@ class MainWindow(QMainWindow):
             self._root.setCurrentWidget(self._pages[screen])
         self._current = screen
 
+    def _open_project(self, project_id: int) -> None:
+        del project_id  # The project screen does not show data yet.
+        self.show_screen(Screen.PROJECT)
+
+    def _back_to_projects(self) -> None:
+        if self._projects_presenter is not None:
+            self._projects_presenter.refresh()
+        self.show_screen(Screen.PROJECTS)
+
     def _open_import(self) -> None:
         self.import_wizard.restart()
         self.show_screen(Screen.IMPORT)
@@ -99,11 +126,10 @@ class MainWindow(QMainWindow):
     def _connect(self) -> None:
         self.sidebar.area_selected.connect(self.show_screen)
         self.projects_page.choose_file_button.clicked.connect(self._open_import)
-        self.import_wizard.closed.connect(lambda: self.show_screen(Screen.PROJECTS))
+        self.projects_page.import_button.clicked.connect(self._open_import)
+        self.import_wizard.closed.connect(self._back_to_projects)
         self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))
-        self.project_page.projects_button.clicked.connect(
-            lambda: self.show_screen(Screen.PROJECTS)
-        )
+        self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.history_button.clicked.connect(
             lambda: self.show_screen(Screen.HISTORY)
         )
