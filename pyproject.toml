@@ -59,4 +59,4 @@ files = ["src", "scripts"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["scripts"]
-addopts = "--cov=tramatrack --cov-report=term-missing"
+addopts = "-q"
