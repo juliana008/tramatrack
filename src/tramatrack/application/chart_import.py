@@ -1,6 +1,6 @@
 """Import of a chart file: PNG, JPG or PDF (RF05)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
@@ -8,6 +8,7 @@ from typing import Protocol
 import numpy as np
 import numpy.typing as npt
 
+from tramatrack.application.page_stitching import StitchingError, stitch_pages
 from tramatrack.domain.grid import Grid
 
 
@@ -43,11 +44,12 @@ class ChartImage:
     Attributes:
         pixels: RGB image, height x width x 3, 8 bits per channel.
         kind: Kind of file the chart came from.
-        page_count: Pages of the file (1 for images). Only the first page is
-            read.
+        page_count: Pages of the file (1 for images).
         dpi: Resolution of the file when it says so, else None.
         exact: The grid and cell colors read from a vector drawing, or None
             when the file is a picture or its drawing has no clear grid.
+        pages: The pixels of every page, only when the file has more than one.
+            ImportChart joins them into one chart (RF15).
     """
 
     pixels: npt.NDArray[np.uint8]
@@ -55,6 +57,7 @@ class ChartImage:
     page_count: int = 1
     dpi: float | None = None
     exact: ExactCells | None = None
+    pages: tuple[npt.NDArray[np.uint8], ...] = ()
 
     @property
     def width(self) -> int:
@@ -77,6 +80,24 @@ class UnsupportedFormatError(ChartFileError):
 
 class UnreadableFileError(ChartFileError):
     """The file is damaged, protected, empty or not what its name says."""
+
+
+class PagesNotJoinedError(ChartFileError):
+    """The pages of a file could not be joined into one chart (RF15).
+
+    Attributes:
+        first_page: The chart made of the first page only, which the person
+            may import instead.
+    """
+
+    def __init__(self, first_page: "ChartImage") -> None:
+        """Keep the first page as the fallback.
+
+        Args:
+            first_page: The chart made of the first page only.
+        """
+        super().__init__("The pages do not overlap in a way that can be joined")
+        self.first_page = first_page
 
 
 class ChartReader(Protocol):
@@ -115,11 +136,12 @@ class ImportChart:
         """
         self._readers = readers
 
-    def run(self, path: Path) -> ChartImage:
-        """Read a chart file.
+    def run(self, path: Path, *, first_page_only: bool = False) -> ChartImage:
+        """Read a chart file, joining its pages when it has several.
 
         Args:
             path: The file chosen by the person.
+            first_page_only: Use only the first page of a file with several.
 
         Returns:
             The chart.
@@ -127,9 +149,24 @@ class ImportChart:
         Raises:
             UnsupportedFormatError: If no reader handles the file type.
             UnreadableFileError: If the file cannot be read.
+            PagesNotJoinedError: If the pages cannot be joined.
         """
         for reader in self._readers:
             if reader.can_read(path):
-                return reader.read(path)
+                return _join(reader.read(path), first_page_only=first_page_only)
         msg = f"Unsupported file type: {path.suffix or path.name}"
         raise UnsupportedFormatError(msg)
+
+
+def _join(chart: ChartImage, *, first_page_only: bool) -> ChartImage:
+    """Join the pages of a chart into one, or keep the first page."""
+    if len(chart.pages) < 2:
+        return chart
+    first = replace(chart, pages=())
+    if first_page_only:
+        return first
+    try:
+        pixels = stitch_pages(chart.pages)
+    except StitchingError as error:
+        raise PagesNotJoinedError(first) from error
+    return replace(first, pixels=pixels, exact=None)

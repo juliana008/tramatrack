@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QMainWindow,
+    QMessageBox,
     QStackedWidget,
     QWidget,
 )
@@ -17,6 +18,7 @@ from tramatrack.application.chart_import import (
     ChartFileError,
     ChartImage,
     ImportChart,
+    PagesNotJoinedError,
     UnsupportedFormatError,
 )
 from tramatrack.application.color_identification import (
@@ -65,6 +67,7 @@ class MainWindow(QMainWindow):
         calibrate: Callable[[ChartImage, Grid], Grid | None] | None = None,
         grid_detector: DetectGrid | None = None,
         color_identifier: IdentifyColors | None = None,
+        ask_first_page: Callable[[Path], bool] | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -83,6 +86,9 @@ class MainWindow(QMainWindow):
                 it the person always places the grid by hand.
             color_identifier: Use case that finds the colors of the chart once
                 its grid is confirmed. Without it the Cores step stays empty.
+            ask_first_page: Asks whether to import only the first page when
+                the pages of a PDF cannot be joined. Defaults to a question
+                box.
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
@@ -122,6 +128,7 @@ class MainWindow(QMainWindow):
 
         self._chart_importer = chart_importer
         self._choose_file = choose_file or self._ask_for_file
+        self._ask_first_page = ask_first_page or self._ask_first_page_box
         self.imported_chart: ChartImage | None = None
         self.imported_path: Path | None = None
         self.grid: Grid | None = None
@@ -185,7 +192,7 @@ class MainWindow(QMainWindow):
         if self._chart_importer is None:
             return
         try:
-            chart = self._chart_importer.run(path)
+            chart = self._run_import(self._chart_importer, path)
         except UnsupportedFormatError:
             self._show_import_error(
                 path,
@@ -214,6 +221,24 @@ class MainWindow(QMainWindow):
             self.import_wizard.restart()
             self.import_wizard.show_grid_preview(chart, self.grid)
             self.show_screen(Screen.IMPORT)
+
+    def _run_import(self, importer: ImportChart, path: Path) -> ChartImage:
+        try:
+            return importer.run(path)
+        except PagesNotJoinedError as error:
+            if self._ask_first_page(path):
+                return error.first_page
+            raise
+
+    def _ask_first_page_box(self, path: Path) -> bool:
+        answer = QMessageBox.question(
+            self,
+            "Não consegui juntar as páginas",
+            f"As páginas de {path.name} não se encaixam pela sobreposição, "
+            "então não consegui montar um gráfico só.\n\n"
+            "Importar só a primeira página?",
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def _detect_grid(self, chart: ChartImage) -> Grid | None:
         if self._grid_detector is None:

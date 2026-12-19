@@ -10,6 +10,7 @@ from synthetic.generator import ChartSpec, SyntheticChart, generate
 from tramatrack.application.chart_import import (
     ChartKind,
     ImportChart,
+    PagesNotJoinedError,
     UnreadableFileError,
     UnsupportedFormatError,
 )
@@ -103,7 +104,9 @@ def test_vector_pdf_is_drawn_at_200_dpi(
     assert (result.exact.grid.cols, result.exact.grid.rows) == (chart.cols, chart.rows)
 
 
-def test_only_the_first_page_is_read(tmp_path: Path, importer: ImportChart) -> None:
+def test_blank_pages_cannot_be_joined_but_the_first_can_be_kept(
+    tmp_path: Path, importer: ImportChart
+) -> None:
     path = tmp_path / "duas.pdf"
     document = pymupdf.open()
     document.new_page()
@@ -111,7 +114,9 @@ def test_only_the_first_page_is_read(tmp_path: Path, importer: ImportChart) -> N
     document.save(path)
     document.close()
 
-    assert importer.run(path).page_count == 2
+    with pytest.raises(PagesNotJoinedError):
+        importer.run(path)
+    assert importer.run(path, first_page_only=True).page_count == 2
 
 
 def test_unknown_extension_is_unsupported(
