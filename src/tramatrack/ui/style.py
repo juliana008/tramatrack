@@ -296,7 +296,7 @@ QPushButton[role="toast"] {{
 QPushButton[role="toast"]:hover, QPushButton[role="toast-close"]:hover {{
     background: rgba(255, 255, 255, 0.12);
 }}
-QFrame#doubtNotice {{
+QFrame#doubtNotice, QFrame#legendNotice {{
     background: #FBEFD9;
     border: 1px solid #E8CF9B;
     border-radius: 10px;

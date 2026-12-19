@@ -261,3 +261,41 @@ def test_a_merged_color_keeps_the_line_of_its_first_part() -> None:
     colors = _legend_list(LegendEntry((255, 0, 0), "DMC", "666")).merge([0, 1])
 
     assert colors.groups[0].code == "666"
+
+
+def _counted_list(*stitches: int | None) -> ColorList:
+    # 100 red cells and 100 blue cells
+    found = ChartColors(((255, 0, 0), (0, 0, 255)), (tuple([0] * 100 + [1] * 100),))
+    legend = (
+        LegendEntry((255, 0, 0), "DMC", "666", stitches[0]),
+        LegendEntry((0, 0, 255), "DMC", "796", stitches[1]),
+    )
+    return ColorList.of(found, legend, 5.0)
+
+
+def test_a_count_far_from_the_legend_is_a_difference() -> None:
+    gaps = _counted_list(140, 100).count_differences
+
+    assert len(gaps) == 1
+    assert (gaps[0].code, gaps[0].legend, gaps[0].found) == ("666", 140, 100)
+
+
+def test_the_tolerance_is_the_larger_of_two_percent_and_three_stitches() -> None:
+    assert _counted_list(103, 98).count_differences == ()
+    assert len(_counted_list(104, 100).count_differences) == 1
+    big = ChartColors(((255, 0, 0),), (tuple([0] * 1000),))
+    entry = (LegendEntry((255, 0, 0), "DMC", "666", 1020),)
+    assert ColorList.of(big, entry, 5.0).count_differences == ()
+    entry = (LegendEntry((255, 0, 0), "DMC", "666", 1021),)
+    assert len(ColorList.of(big, entry, 5.0).count_differences) == 1
+
+
+def test_colors_without_a_legend_count_are_not_checked() -> None:
+    assert _counted_list(None, None).count_differences == ()
+
+
+def test_a_merged_color_is_checked_against_the_sum_of_its_parts() -> None:
+    merged = _counted_list(100, 100).merge([0, 1])
+
+    assert merged.count_differences == ()
+    assert len(_counted_list(100, 50).merge([0, 1]).count_differences) == 1

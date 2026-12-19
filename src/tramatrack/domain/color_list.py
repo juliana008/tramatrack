@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 
 from tramatrack.domain.colors import CellDoubt, ChartColors, Rgb
-from tramatrack.domain.legend import LegendEntry, color_distance
+from tramatrack.domain.legend import LegendEntry, color_distance, count_tolerance
 from tramatrack.domain.symbols import symbol_for
 
 
@@ -67,6 +67,8 @@ class ColorGroup:
         brand: The thread brand read from the legend, empty when unknown (RF13).
         code: The thread code read from the legend, empty when unknown.
             A merged color keeps those of its first part.
+        legend_stitches: The stitches the legend gives for it (RF14), None
+            when it gives none. A merged color adds up those of its parts.
     """
 
     name: str
@@ -78,11 +80,31 @@ class ColorGroup:
     symbol: str = ""
     brand: str = ""
     code: str = ""
+    legend_stitches: int | None = None
 
     @property
     def merged(self) -> bool:
         """Whether this color was made by joining others."""
         return bool(self.parts)
+
+
+@dataclass(frozen=True)
+class CountDifference:
+    """A color whose cells found do not match the count of the legend.
+
+    Attributes:
+        name: Name of the color.
+        brand: The thread brand, empty when unknown.
+        code: The thread code, empty when unknown.
+        legend: The stitches the legend gives.
+        found: The cells found.
+    """
+
+    name: str
+    brand: str
+    code: str
+    legend: int
+    found: int
 
 
 @dataclass(frozen=True)
@@ -136,6 +158,7 @@ class ColorList:
                 symbol=symbol_for(index),
                 brand=lines[index].brand if index in lines else "",
                 code=lines[index].code if index in lines else "",
+                legend_stitches=lines[index].stitches if index in lines else None,
             )
             for index, rgb in enumerate(found.palette)
         )
@@ -240,6 +263,21 @@ class ColorList:
             )
 
         return tuple(counted(group) for group in self.groups)
+
+    @property
+    def count_differences(self) -> tuple[CountDifference, ...]:
+        """The colors whose count differs from the one in the legend (RF14).
+
+        A color is listed when the legend gives it a count and the cells found
+        differ from it by more than the tolerance. Colors with no count in
+        the legend are not checked.
+        """
+        return tuple(
+            CountDifference(group.name, group.brand, group.code, legend, group.count)
+            for group in self._recounted()
+            if (legend := group.legend_stitches) is not None
+            and abs(group.count - legend) > count_tolerance(legend)
+        )
 
     @property
     def stitch_groups(self) -> tuple[ColorGroup, ...]:
@@ -363,6 +401,7 @@ class ColorList:
             symbol=first.symbol,
             brand=first.brand,
             code=first.code,
+            legend_stitches=_legend_total(picked),
         )
         groups = [
             joined if index == chosen[0] else group
@@ -417,3 +456,9 @@ def _match_legend(
         if distance <= tolerance and index not in lines:
             lines[index] = entry
     return lines
+
+
+def _legend_total(groups: list[ColorGroup]) -> int | None:
+    """Add up the legend counts of the colors that have one."""
+    counts = [g.legend_stitches for g in groups if g.legend_stitches is not None]
+    return sum(counts) if counts else None
