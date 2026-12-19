@@ -1,0 +1,106 @@
+"""Colors and Qt style sheet taken from the approved prototype."""
+
+BACKGROUND = "#F6F1E9"
+SIDEBAR = "#EFE8DC"
+SURFACE = "#FBF8F3"
+BORDER = "#E1D7C6"
+TEXT = "#2E2A26"
+MUTED = "#6B635A"
+ACCENT = "#A04A28"
+ACCENT_HOVER = "#8C3F21"
+
+STYLE_SHEET = f"""
+QMainWindow, QStackedWidget {{
+    background: {BACKGROUND};
+}}
+QWidget {{
+    color: {TEXT};
+    font-size: 15px;
+}}
+QFrame#sidebar {{
+    background: {SIDEBAR};
+    border-right: 1px solid {BORDER};
+}}
+QLabel[role="brand"] {{
+    font-family: Georgia;
+    font-size: 22px;
+    font-weight: 600;
+    padding: 0 12px 20px 12px;
+}}
+QLabel[role="heading"] {{
+    font-family: Georgia;
+    font-size: 30px;
+    font-weight: 600;
+}}
+QLabel[role="muted"] {{
+    color: {MUTED};
+}}
+QLabel[role="step"] {{
+    color: {MUTED};
+}}
+QLabel[role="step"][current="true"] {{
+    color: {TEXT};
+    font-weight: 700;
+}}
+QFrame#dropArea {{
+    background: {SURFACE};
+    border: 2px dashed {BORDER};
+    border-radius: 10px;
+}}
+QPushButton {{
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: 8px;
+    border: 1px solid {BORDER};
+    background: {SURFACE};
+}}
+QPushButton:hover {{
+    background: {BACKGROUND};
+}}
+QPushButton[role="primary"] {{
+    border: none;
+    background: {ACCENT};
+    color: #FFFFFF;
+    font-weight: 700;
+}}
+QPushButton[role="primary"]:hover {{
+    background: {ACCENT_HOVER};
+}}
+QPushButton[role="nav"] {{
+    text-align: left;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    background: transparent;
+}}
+QPushButton[role="nav"]:hover {{
+    background: {BACKGROUND};
+}}
+QPushButton[role="nav"]:checked {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    font-weight: 700;
+}}
+QPushButton[role="nav-secondary"] {{
+    text-align: left;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: {MUTED};
+}}
+QPushButton[role="nav-secondary"]:checked {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    color: {TEXT};
+    font-weight: 700;
+}}
+QPushButton[role="link"] {{
+    border: none;
+    background: transparent;
+    color: {ACCENT};
+    padding: 0;
+    text-align: left;
+}}
+QPushButton[role="link"]:hover {{
+    color: {ACCENT_HOVER};
+}}
+"""

@@ -1,0 +1,186 @@
+from collections.abc import Iterator
+
+import pytest
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from tramatrack.__main__ import main
+from tramatrack.ui.main_window import MainWindow
+from tramatrack.ui.screens import ImportWizard, Screen
+
+
+@pytest.fixture
+def window(qapp: QApplication) -> Iterator[MainWindow]:
+    main_window = MainWindow()
+    yield main_window
+    main_window.deleteLater()
+
+
+def test_starts_on_projects(window: MainWindow) -> None:
+    assert window.windowTitle() == "TramaTrack"
+    assert window.current_screen is Screen.PROJECTS
+    assert window.sidebar.buttons[Screen.PROJECTS].isChecked()
+
+
+@pytest.mark.parametrize(
+    "screen",
+    [Screen.THREADS, Screen.TRASH, Screen.SETTINGS, Screen.HELP, Screen.PROJECTS],
+)
+def test_sidebar_opens_each_area(window: MainWindow, screen: Screen) -> None:
+    window.show_screen(Screen.HISTORY)
+    window.sidebar.buttons[screen].click()
+
+    assert window.current_screen is screen
+    assert window.sidebar.buttons[screen].isChecked()
+
+
+def test_choose_file_opens_import_at_grid_step(window: MainWindow) -> None:
+    window.projects_page.choose_file_button.click()
+
+    assert window.current_screen is Screen.IMPORT
+    assert window.import_wizard.step == 0
+
+
+def test_import_steps_lead_to_project(window: MainWindow) -> None:
+    wizard = window.import_wizard
+    window.projects_page.choose_file_button.click()
+
+    wizard.next_button.click()
+    assert wizard.step == 1
+    wizard.next_button.click()
+    assert wizard.step == 2
+    assert wizard.next_button.text() == "Criar projeto"
+    wizard.next_button.click()
+
+    assert window.current_screen is Screen.PROJECT
+
+
+def test_import_back_returns_to_previous_step_then_projects(
+    window: MainWindow,
+) -> None:
+    wizard = window.import_wizard
+    window.projects_page.choose_file_button.click()
+    wizard.next_button.click()
+
+    wizard.back_button.click()
+    assert wizard.step == 0
+    assert wizard.next_button.text() == "Continuar"
+    wizard.back_button.click()
+
+    assert window.current_screen is Screen.PROJECTS
+
+
+def test_import_restarts_at_first_step(window: MainWindow) -> None:
+    window.projects_page.choose_file_button.click()
+    window.import_wizard.next_button.click()
+    window.import_wizard.back_button.click()
+    window.import_wizard.back_button.click()
+
+    window.projects_page.choose_file_button.click()
+
+    assert window.import_wizard.step == 0
+
+
+def test_step_labels_mark_done_and_current(window: MainWindow) -> None:
+    wizard = window.import_wizard
+    window.projects_page.choose_file_button.click()
+    wizard.next_button.click()
+
+    texts = [label.text() for label in wizard.step_labels]
+    current = [label.property("current") for label in wizard.step_labels]
+
+    assert texts == ["✓ Arquivo", "✓ Grid", "3 Cores", "4 Projeto"]
+    assert current == [False, False, True, False]
+
+
+@pytest.mark.parametrize(
+    ("leave", "expected"), [(True, Screen.PROJECTS), (False, Screen.IMPORT)]
+)
+def test_cancel_import_asks_first(
+    window: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    leave: bool,
+    expected: Screen,
+) -> None:
+    monkeypatch.setattr(ImportWizard, "confirm_cancel", lambda self: leave)
+    window.projects_page.choose_file_button.click()
+
+    window.import_wizard.cancel_button.click()
+
+    assert window.current_screen is expected
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"), [("Sair", True), ("Continuar importando", False)]
+)
+def test_confirm_cancel_dialog(
+    window: MainWindow, qapp: QApplication, answer: str, expected: bool
+) -> None:
+    seen: list[str] = []
+
+    def click_answer() -> None:
+        box = qapp.activeModalWidget()
+        assert isinstance(box, QMessageBox)
+        seen.append(box.text())
+        next(b for b in box.buttons() if b.text() == answer).click()
+
+    QTimer.singleShot(0, click_answer)
+
+    assert window.import_wizard.confirm_cancel() is expected
+    assert seen == ["Sair da importação?"]
+
+
+def test_project_history_and_back(window: MainWindow) -> None:
+    window.show_screen(Screen.PROJECT)
+
+    window.project_page.history_button.click()
+    assert window.current_screen is Screen.HISTORY
+    window.history_page.back_button.click()
+
+    assert window.current_screen is Screen.PROJECT
+
+
+def test_threads_from_project_offer_way_back(window: MainWindow) -> None:
+    window.show_screen(Screen.PROJECT)
+
+    window.project_page.threads_button.click()
+    assert window.current_screen is Screen.THREADS
+    assert window.sidebar.buttons[Screen.THREADS].isChecked()
+    assert not window.threads_page.back_button.isHidden()
+    window.threads_page.back_button.click()
+
+    assert window.current_screen is Screen.PROJECT
+
+
+def test_threads_from_sidebar_hide_way_back(window: MainWindow) -> None:
+    window.show_screen(Screen.PROJECT)
+    window.project_page.threads_button.click()
+
+    window.sidebar.buttons[Screen.PROJECTS].click()
+    window.sidebar.buttons[Screen.THREADS].click()
+
+    assert window.threads_page.back_button.isHidden()
+
+
+def test_project_returns_to_projects(window: MainWindow) -> None:
+    window.show_screen(Screen.PROJECT)
+
+    window.project_page.projects_button.click()
+
+    assert window.current_screen is Screen.PROJECTS
+
+
+def test_main_opens_window_and_exits_with_app_code(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(QApplication, "exec", lambda *args: 0)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+
+    assert exit_info.value.code == 0
+    windows = [w for w in qapp.topLevelWidgets() if isinstance(w, MainWindow)]
+    assert any(w.isVisible() for w in windows)
+    for w in windows:
+        w.close()
+        w.deleteLater()
