@@ -1,0 +1,129 @@
+"""Identification of the colors of a chart by grouping alike tones (RF10)."""
+
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+import numpy.typing as npt
+
+from tramatrack.application.chart_import import ChartImage
+from tramatrack.domain.colors import ChartColors, Sensitivity
+from tramatrack.domain.grid import Grid
+
+
+@dataclass(frozen=True)
+class CellSamples:
+    """The tone read inside each cell, before any grouping.
+
+    Reading the cells is the slow part, so it is done once per grid and the
+    tones are grouped again each time the sensitivity changes.
+
+    Attributes:
+        rgb: rows x cols x 3 tones, from 0 to 255.
+    """
+
+    rgb: npt.NDArray[np.float64]
+
+    @property
+    def rows(self) -> int:
+        """Number of rows of cells."""
+        return int(self.rgb.shape[0])
+
+    @property
+    def cols(self) -> int:
+        """Number of columns of cells."""
+        return int(self.rgb.shape[1])
+
+
+class ColorReader(Protocol):
+    """Reads the tones of the cells and groups them into colors (ADR 001)."""
+
+    def sample(self, chart: ChartImage, grid: Grid) -> CellSamples:
+        """Read the tone inside each cell of the grid.
+
+        Args:
+            chart: The chart as pixels.
+            grid: Where the cells lie on the chart.
+
+        Returns:
+            One tone per cell.
+        """
+        ...
+
+    def group(self, samples: CellSamples, tolerance: float) -> ChartColors:
+        """Group alike tones into colors.
+
+        Args:
+            samples: The tone of each cell.
+            tolerance: Largest color difference (CIELAB Delta E) of tones
+                that may end up as one color.
+
+        Returns:
+            The colors and the color of each cell.
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class ColorReading:
+    """The colors found on a chart, with what is needed to group them again.
+
+    Attributes:
+        samples: The tone of each cell.
+        sensitivity: The sensitivity used to group the tones.
+        colors: The colors found, most used first.
+    """
+
+    samples: CellSamples
+    sensitivity: Sensitivity
+    colors: ChartColors
+
+
+class IdentifyColors:
+    """Use case: find the colors of a chart, with adjustable sensitivity."""
+
+    def __init__(self, reader: ColorReader) -> None:
+        """Use a reader for the cells and the grouping.
+
+        Args:
+            reader: What reads and groups the tones of the cells.
+        """
+        self._reader = reader
+
+    def run(
+        self, chart: ChartImage, grid: Grid, sensitivity: Sensitivity | None = None
+    ) -> ColorReading:
+        """Find the colors of a chart whose grid is known.
+
+        Args:
+            chart: The imported chart.
+            grid: The confirmed grid of the chart.
+            sensitivity: How finely to tell tones apart, or None for the
+                default level.
+
+        Returns:
+            The colors found, most used first.
+        """
+        samples = self._reader.sample(chart, grid)
+        return self._group(samples, sensitivity or Sensitivity())
+
+    def regroup(self, reading: ColorReading, sensitivity: Sensitivity) -> ColorReading:
+        """Group the same cells again with another sensitivity.
+
+        The cells are not read again, so this is quick enough to follow the
+        person while they adjust the sensitivity.
+
+        Args:
+            reading: An earlier reading of the chart.
+            sensitivity: The new sensitivity.
+
+        Returns:
+            The colors found with the new sensitivity, most used first.
+        """
+        if sensitivity == reading.sensitivity:
+            return reading
+        return self._group(reading.samples, sensitivity)
+
+    def _group(self, samples: CellSamples, sensitivity: Sensitivity) -> ColorReading:
+        colors = self._reader.group(samples, sensitivity.tolerance)
+        return ColorReading(samples, sensitivity, colors.by_use())
