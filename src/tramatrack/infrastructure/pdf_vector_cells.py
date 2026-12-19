@@ -50,12 +50,20 @@ STRAIGHT = 0.01
 """A stroke whose ends differ by at most this much across is straight."""
 LONG_SHARE = 0.5
 """Lines shorter than this share of the longest line are left out."""
-SPACING_SLACK = 0.02
-"""Share of the cell size the spacing of grid lines may vary by."""
+SPACING_SLACK = 0.05
+"""Share of the cell size the spacing of grid lines may vary by. The outer
+frame is often drawn a little inside the last cell, and a bold line drawn
+as two thin ones sits between them."""
+CLOSE_SHARE = 0.2
+"""Lines closer than this share of the usual spacing are one line."""
 COVER_SLACK = 0.1
 """Share of the cell size a line or a rectangle may fall short by."""
 MIN_CELLS = 2
 """A grid needs at least this many columns and rows."""
+THIN_FILL = 2.0
+"""A filled rectangle at most this thick, in points, may be a grid line."""
+THIN_RATIO = 10.0
+"""A thin filled rectangle this many times longer than thick is a line."""
 WHITE = 255.0
 MIN_CORNERS = 4
 """Distinct corners of a rectangle."""
@@ -114,6 +122,30 @@ def read_exact_cells(page: pymupdf.Page, scale: float) -> ExactCells | None:
     return _on_image(page, scale, xs, ys, rgb, halves, codes)
 
 
+def read_vector_grid(page: pymupdf.Page, scale: float) -> Grid | None:
+    """Read only the grid of a vector page, even when pictures fill its cells.
+
+    Some programs draw the grid as lines but each stitch as a small picture.
+    The lines still give the exact grid; the colors are then read from the
+    pixels.
+
+    Args:
+        page: The page, as PyMuPDF opened it.
+        scale: Pixels per point of the image the page was drawn into.
+
+    Returns:
+        The grid in pixels of the image, or None when the drawing has no
+        clear grid.
+    """
+    found = _find_lattice(page.get_drawings())
+    if found is None:
+        return None
+    xs, ys = found
+    empty = np.full((len(ys) - 1, len(xs) - 1, 3), WHITE)
+    cells = _on_image(page, scale, xs, ys, empty, [], [])
+    return None if cells is None else cells.grid
+
+
 def _pictures(page: pymupdf.Page) -> list[dict[str, Any]]:
     images: list[dict[str, Any]] = page.get_image_info()
     return images
@@ -124,8 +156,8 @@ def _find_lattice(
 ) -> tuple[FloatArray, FloatArray] | None:
     """Return the x of the columns' lines and the y of the rows' lines."""
     across, down = _strokes(drawings)
-    columns = _even_run(_long_lines(_join(down)))
-    rows = _even_run(_long_lines(_join(across)))
+    columns = _even_run(_merge_close(_long_lines(_join(down))))
+    rows = _even_run(_merge_close(_long_lines(_join(across))))
     if columns is None or rows is None:
         return None
     xs = np.array([line.position for line in columns])
@@ -156,6 +188,7 @@ def _strokes(
     down: list[tuple[float, float, float]] = []
     for drawing in drawings:
         if drawing.get("color") is None:
+            _add_thin_fills(drawing, across, down)
             continue
         for start, end in _segments(drawing["items"]):
             if abs(start.y - end.y) <= STRAIGHT and abs(start.x - end.x) > STRAIGHT:
@@ -165,6 +198,28 @@ def _strokes(
                 low, high = sorted((start.y, end.y))
                 down.append(((start.x + end.x) / 2, low, high))
     return across, down
+
+
+def _add_thin_fills(
+    drawing: dict[str, Any],
+    across: list[tuple[float, float, float]],
+    down: list[tuple[float, float, float]],
+) -> None:
+    """Add the thin filled rectangles of a drawing as lines.
+
+    Some design programs draw each grid line as a long, thin filled
+    rectangle instead of a stroke. Its middle is where the line is.
+    """
+    if drawing.get("fill") is None:
+        return
+    for item in drawing["items"]:
+        if item[0] != "re":
+            continue
+        rect = pymupdf.Rect(item[1])
+        if 0 < rect.height <= THIN_FILL and rect.width >= THIN_RATIO * rect.height:
+            across.append(((rect.y0 + rect.y1) / 2, rect.x0, rect.x1))
+        elif 0 < rect.width <= THIN_FILL and rect.height >= THIN_RATIO * rect.width:
+            down.append(((rect.x0 + rect.x1) / 2, rect.y0, rect.y1))
 
 
 def _segments(
@@ -200,24 +255,54 @@ def _long_lines(lines: list[_Line]) -> list[_Line]:
     return [line for line in lines if line.length >= LONG_SHARE * longest]
 
 
+def _merge_close(lines: list[_Line]) -> list[_Line]:
+    """Merge lines much closer together than a cell into one line.
+
+    A bold line is sometimes drawn as two thin lines a fraction of a point
+    apart. Each group counts as one line, in the middle of the group.
+    """
+    if len(lines) < MIN_CELLS + 1:
+        return lines
+    gaps = np.diff([line.position for line in lines])
+    reach = CLOSE_SHARE * float(np.median(gaps))
+    merged: list[list[_Line]] = [[lines[0]]]
+    for line in lines[1:]:
+        if line.position - merged[-1][-1].position <= reach:
+            merged[-1].append(line)
+        else:
+            merged.append([line])
+    return [
+        _Line(
+            float(np.mean([line.position for line in group])),
+            [span for line in group for span in line.spans],
+        )
+        for group in merged
+    ]
+
+
 def _even_run(lines: list[_Line]) -> list[_Line] | None:
-    """Return the longest run of evenly spaced lines, or None if too short."""
-    best: list[_Line] = []
-    start = 0
-    while start < len(lines) - 1:
-        spacing = lines[start + 1].position - lines[start].position
-        end = start + 2
-        while end < len(lines):
-            gap = lines[end].position - lines[end - 1].position
-            if abs(gap - spacing) > SPACING_SLACK * spacing:
-                break
-            end += 1
-        if end - start > len(best):
-            best = lines[start:end]
-        start = end - 1
-    if len(best) < MIN_CELLS + 1:
+    """Return the longest run of evenly spaced lines, or None if too short.
+
+    Each gap is compared with the usual gap between the lines, so one gap a
+    little off (a frame drawn inside the last cell, a bold line) does not
+    break the run.
+    """
+    if len(lines) < MIN_CELLS + 1:
         return None
-    return best
+    gaps = np.diff([line.position for line in lines])
+    spacing = float(np.median(gaps))
+    even = np.abs(gaps - spacing) <= SPACING_SLACK * spacing
+    best: tuple[int, int] = (0, 0)
+    start = 0
+    for index in range(len(gaps) + 1):
+        if index == len(gaps) or not even[index]:
+            if index - start > best[1] - best[0]:
+                best = (start, index)
+            start = index + 1
+    first, last = best
+    if last - first < MIN_CELLS:
+        return None
+    return lines[first : last + 1]
 
 
 def _paint_cells(
