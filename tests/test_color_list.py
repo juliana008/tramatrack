@@ -95,8 +95,8 @@ def test_doubtful_cells_name_the_colors_by_their_place_in_the_list() -> None:
     colors = ColorList.of(DOUBTED)
 
     assert colors.doubtful_cells == (
-        DoubtfulCell(0, 1, group=1, other=2),
-        DoubtfulCell(1, 2, group=0, other=1),
+        DoubtfulCell(0, 1, group=1, other=2, chosen=1),
+        DoubtfulCell(1, 2, group=0, other=1, chosen=0),
     )
     assert colors.chart_colors == DOUBTED
 
@@ -104,7 +104,7 @@ def test_doubtful_cells_name_the_colors_by_their_place_in_the_list() -> None:
 def test_merging_the_two_colors_of_a_doubt_settles_it() -> None:
     merged = ColorList.of(DOUBTED).merge([1, 2])
 
-    assert merged.doubtful_cells == (DoubtfulCell(1, 2, group=0, other=1),)
+    assert merged.doubtful_cells == (DoubtfulCell(1, 2, group=0, other=1, chosen=0),)
     assert merged.chart_colors.doubts == (CellDoubt(1, 2, 1),)
 
 
@@ -112,3 +112,57 @@ def test_splitting_brings_the_doubt_back() -> None:
     split = ColorList.of(DOUBTED).merge([1, 2]).split(1)
 
     assert len(split.doubtful_cells) == 2
+
+
+def test_choosing_another_color_changes_only_that_cell_and_the_counts() -> None:
+    colors = ColorList.of(DOUBTED).choose(0, 1, 2)
+
+    assert colors.chart_colors.cells == ((0, 2, 2), (2, 2, 0))
+    assert [group.count for group in colors.groups] == [2, 0, 4]
+    assert colors.doubtful_cells[0] == DoubtfulCell(
+        0, 1, group=1, other=2, chosen=2, checked=True
+    )
+    assert colors.chart_colors.doubts == (CellDoubt(1, 2, 1),)
+
+
+def test_confirming_the_suggestion_checks_the_cell_without_changes() -> None:
+    colors = ColorList.of(DOUBTED).choose(1, 2, 0)
+
+    assert colors.chart_colors.cells == FOUND.cells
+    assert [group.count for group in colors.groups] == [2, 1, 3]
+    assert colors.doubtful_cells[1].checked
+
+
+def test_choosing_again_replaces_the_first_choice() -> None:
+    colors = ColorList.of(DOUBTED).choose(0, 1, 2).choose(0, 1, 0)
+
+    assert len(colors.choices) == 1
+    assert colors.chart_colors.cells[0] == (0, 0, 2)
+    assert [group.count for group in colors.groups] == [3, 0, 3]
+
+
+def test_a_choice_stays_through_merge_and_split() -> None:
+    chosen = ColorList.of(DOUBTED).choose(0, 0, 1)
+
+    merged = chosen.merge([1, 2])
+    assert merged.groups[1].count == 5
+    split = merged.split(1)
+    assert [group.count for group in split.groups] == [1, 2, 3]
+    assert split.chart_colors.cells[0][0] == 1
+
+
+def test_a_choice_of_a_merged_color_goes_to_its_first_part() -> None:
+    merged = ColorList.of(DOUBTED).merge([2, 1])
+
+    split = merged.choose(0, 0, 1).split(1)
+
+    assert split.groups[1].count == 2
+    assert split.chart_colors.color_of(0, 0) == B
+
+
+@pytest.mark.parametrize(("row", "col", "index"), [(2, 0, 0), (0, 3, 0), (0, 0, 3)])
+def test_choosing_outside_the_chart_or_the_list_is_refused(
+    row: int, col: int, index: int
+) -> None:
+    with pytest.raises(IndexError):
+        ColorList.of(DOUBTED).choose(row, col, index)
