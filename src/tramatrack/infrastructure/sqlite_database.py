@@ -7,7 +7,17 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-MIGRATIONS: tuple[str, ...] = ()
+MIGRATIONS: tuple[str, ...] = (
+    # 1: projects (RF01). Dates are ISO 8601 text; trashed_at NULL = not in trash.
+    """
+    CREATE TABLE project (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        created_at TEXT NOT NULL,
+        trashed_at TEXT
+    );
+    """,
+)
 """Schema migrations, in order. Migration n brings the schema to version n.
 
 Append new scripts at the end and never edit one that was already released.
