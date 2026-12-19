@@ -315,3 +315,21 @@ def test_half_stitches_are_counted_apart_and_add_up_on_merge() -> None:
     assert colors.stitch_count == 4
     assert colors.merge([1, 2]).groups[1].half_count == 3
     assert len(colors.chart_colors.halves) == 3
+
+
+def test_similar_pairs_lists_close_colors_most_alike_first() -> None:
+    close, closer = (200, 200, 200), (198, 198, 198)
+    found = ChartColors((A, close, (30, 120, 60), closer), ((0, 1, 2, 3),))
+
+    pairs = ColorList.of(found).similar_pairs()
+
+    assert [(pair.first, pair.second) for pair in pairs] == [(1, 3)]
+
+
+def test_similar_pairs_ignores_fabric_and_distant_colors() -> None:
+    found = ChartColors((A, (248, 248, 248), B), ((0, 1, 2),))
+    colors = ColorList.of(found)
+
+    assert len(colors.similar_pairs()) == 1
+    assert colors.set_fabric(1, True).similar_pairs() == ()
+    assert colors.similar_pairs(threshold=0.1) == ()

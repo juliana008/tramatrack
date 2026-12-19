@@ -10,6 +10,9 @@ from tramatrack.domain.colors import CellDoubt, ChartColors, HalfStitch, Rgb
 from tramatrack.domain.legend import LegendEntry, color_distance, count_tolerance
 from tramatrack.domain.symbols import symbol_for
 
+SIMILAR_DISTANCE = 10.0
+"""Color difference (CIELAB Delta E) up to which two colors are suggested as one."""
+
 
 class InvalidMergeError(ValueError):
     """The colors chosen cannot be merged or split."""
@@ -89,6 +92,21 @@ class ColorGroup:
     def merged(self) -> bool:
         """Whether this color was made by joining others."""
         return bool(self.parts)
+
+
+@dataclass(frozen=True)
+class SimilarPair:
+    """Two colors of the list that look almost the same (RF52).
+
+    Attributes:
+        first: Position in the list of the first color.
+        second: Position in the list of the other color, after the first.
+        distance: How different they look (CIELAB Delta E).
+    """
+
+    first: int
+    second: int
+    distance: float
 
 
 @dataclass(frozen=True)
@@ -287,6 +305,30 @@ class ColorList:
             if (legend := group.legend_stitches) is not None
             and abs(group.count - legend) > count_tolerance(legend)
         )
+
+    def similar_pairs(
+        self, threshold: float = SIMILAR_DISTANCE
+    ) -> tuple[SimilarPair, ...]:
+        """Find the pairs of colors that look so alike they may be one thread.
+
+        Fabric colors are left out, as they cannot be merged with thread.
+
+        Args:
+            threshold: Largest color difference (CIELAB Delta E) of a pair.
+
+        Returns:
+            The pairs, the most alike first.
+        """
+        pairs = [
+            SimilarPair(i, j, distance)
+            for i, first in enumerate(self.groups)
+            for j, second in enumerate(self.groups)
+            if i < j
+            and not first.fabric
+            and not second.fabric
+            and (distance := color_distance(first.rgb, second.rgb)) <= threshold
+        ]
+        return tuple(sorted(pairs, key=lambda pair: pair.distance))
 
     @property
     def stitch_groups(self) -> tuple[ColorGroup, ...]:
