@@ -1,13 +1,22 @@
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
 
+from tramatrack.domain.color_list import ColorList
 from tramatrack.domain.colors import DEFAULT_SENSITIVITY, ChartColors, Sensitivity
-from tramatrack.ui.color_step import ColorStep, plural
+from tramatrack.ui.color_step import (
+    COL_COLOR,
+    COL_NAME,
+    COL_POINTS,
+    COL_SPLIT,
+    ColorStep,
+    plural,
+)
 
 WHITE = (255, 255, 255)
 RED = (200, 30, 40)
-COLORS = ChartColors((WHITE, RED), ((0, 0, 1), (0, 0, 0)))
+CHART = ChartColors((WHITE, RED), ((0, 0, 1), (0, 0, 0)))
+COLORS = ColorList.of(CHART)
 
 
 def test_lists_each_color_with_its_points(qapp: QApplication) -> None:
@@ -16,8 +25,8 @@ def test_lists_each_color_with_its_points(qapp: QApplication) -> None:
     step.show_colors(COLORS, Sensitivity(7))
 
     assert step.table.rowCount() == 2
-    first_count = step.table.item(0, 1)
-    second_color = step.table.item(1, 0)
+    first_count = step.table.item(0, COL_POINTS)
+    second_color = step.table.item(1, COL_COLOR)
     assert first_count is not None and second_color is not None
     assert first_count.text() == "5 pontos"
     assert second_color.toolTip() == "#C81E28"
@@ -82,3 +91,96 @@ def test_clear_goes_back_to_the_start(qapp: QApplication) -> None:
     assert step.table.rowCount() == 0
     assert step.summary.text() == ""
     assert step.sensitivity == DEFAULT_SENSITIVITY
+
+
+def _tick(step: ColorStep, *rows: int) -> None:
+    for row in rows:
+        step._select_box(row).setChecked(True)
+
+
+def _name_edit(step: ColorStep, row: int) -> QLineEdit:
+    edit = step.table.cellWidget(row, COL_NAME)
+    assert isinstance(edit, QLineEdit)
+    return edit
+
+
+def test_merge_waits_for_two_colors(qapp: QApplication) -> None:
+    step = ColorStep()
+    step.show_colors(COLORS, Sensitivity())
+
+    assert not step.merge_button.isEnabled()
+    assert step.merge_button.text() == "Juntar cores"
+    _tick(step, 0)
+    assert not step.merge_button.isEnabled()
+    _tick(step, 1)
+
+    assert step.merge_button.isEnabled()
+    assert step.merge_button.text() == "Juntar 2 cores"
+    assert "“Cor 1”" in step.merge_hint.text()
+
+
+def test_merge_button_asks_with_the_ticked_rows(qapp: QApplication) -> None:
+    step = ColorStep()
+    step.show_colors(COLORS, Sensitivity())
+    asked: list[list[int]] = []
+    step.merge_requested.connect(asked.append)
+    _tick(step, 0, 1)
+
+    step.merge_button.click()
+
+    assert asked == [[0, 1]]
+
+
+def test_only_merged_colors_have_a_split_button(qapp: QApplication) -> None:
+    step = ColorStep()
+    step.show_colors(COLORS.merge([0, 1]), Sensitivity())
+    asked: list[int] = []
+    step.split_requested.connect(asked.append)
+
+    holder = step.table.cellWidget(0, COL_SPLIT)
+    assert holder is not None
+    button = holder.findChild(QPushButton)
+    assert button is not None
+    button.click()
+
+    assert asked == [0]
+    step.show_colors(COLORS, Sensitivity())
+    assert step.table.cellWidget(0, COL_SPLIT) is None
+
+
+def test_typing_a_name_asks_to_rename(qapp: QApplication) -> None:
+    step = ColorStep()
+    step.show_colors(COLORS, Sensitivity())
+    asked: list[tuple[int, str]] = []
+    step.rename_requested.connect(lambda row, name: asked.append((row, name)))
+
+    edit = _name_edit(step, 1)
+    edit.setText("  Vermelho ")
+    edit.editingFinished.emit()
+
+    assert asked == [(1, "Vermelho")]
+
+
+def test_a_blank_name_goes_back_to_the_old_one(qapp: QApplication) -> None:
+    step = ColorStep()
+    step.show_colors(COLORS, Sensitivity())
+    asked: list[tuple[int, str]] = []
+    step.rename_requested.connect(lambda row, name: asked.append((row, name)))
+
+    edit = _name_edit(step, 0)
+    edit.setText("   ")
+    edit.editingFinished.emit()
+
+    assert asked == []
+    assert edit.text() == "Cor 1"
+
+
+def test_undo_on_the_notice_is_forwarded(qapp: QApplication) -> None:
+    step = ColorStep()
+    asked: list[bool] = []
+    step.undo_requested.connect(lambda: asked.append(True))
+
+    step.show_notice("Pronto.")
+    step.toast.undo_button.click()
+
+    assert asked == [True]

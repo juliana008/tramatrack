@@ -18,7 +18,8 @@ from PySide6.QtWidgets import (
 
 from tramatrack.application.chart_import import ChartImage
 from tramatrack.application.projects import ProjectSummary
-from tramatrack.domain.colors import ChartColors, Sensitivity
+from tramatrack.domain.color_list import ColorList
+from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
 from tramatrack.ui.color_step import ColorStep
 from tramatrack.ui.folder_column import FolderColumn
@@ -263,6 +264,18 @@ class ImportWizard(QWidget):
     sensitivity_changed = Signal(int)
     """Emitted with the sensitivity level the person chose for the colors."""
 
+    merge_requested = Signal(list)
+    """Emitted with the positions of the colors to join into one (RF11)."""
+
+    split_requested = Signal(int)
+    """Emitted with the position of a merged color to separate (RF11)."""
+
+    rename_requested = Signal(int, str)
+    """Emitted with the position of a color and its new name (RF11)."""
+
+    colors_undo_requested = Signal()
+    """Emitted when the person undoes a merge or a split (RF11)."""
+
     def __init__(self) -> None:
         """Build the wizard on its first page."""
         super().__init__()
@@ -290,6 +303,10 @@ class ImportWizard(QWidget):
         self.pages.addWidget(self._build_grid_page())
         self.color_step = ColorStep()
         self.color_step.sensitivity_changed.connect(self.sensitivity_changed)
+        self.color_step.merge_requested.connect(self.merge_requested)
+        self.color_step.split_requested.connect(self.split_requested)
+        self.color_step.rename_requested.connect(self.rename_requested)
+        self.color_step.undo_requested.connect(self.colors_undo_requested)
         self.pages.addWidget(self.color_step)
         project_page = QWidget()
         project_layout = QVBoxLayout(project_page)
@@ -383,7 +400,7 @@ class ImportWizard(QWidget):
         self.grid_summary.setText(text)
         self._update_next()
 
-    def show_colors(self, colors: ChartColors, sensitivity: Sensitivity) -> None:
+    def show_colors(self, colors: ColorList, sensitivity: Sensitivity) -> None:
         """Show the colors found on the chart in the Cores step (RF10).
 
         Args:
