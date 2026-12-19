@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from datetime import datetime
+from pathlib import Path
 from typing import Protocol
 
 from tramatrack.domain.folder import Folder
@@ -185,6 +186,21 @@ class ProjectFiles(Protocol):
         Args:
             source_id: Project whose files are copied.
             target_id: Project that receives the copies.
+        """
+        ...
+
+    def store(self, project_id: int, source: Path) -> Path:
+        """Keep a copy of a chart file in the folder of a project.
+
+        The original file is left where it is. A file with the same name is
+        not overwritten: the copy gets a numbered name.
+
+        Args:
+            project_id: Project that owns the copy.
+            source: The file chosen by the person.
+
+        Returns:
+            Where the copy is.
         """
         ...
 

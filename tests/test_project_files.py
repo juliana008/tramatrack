@@ -39,3 +39,27 @@ def test_remove_without_files_does_nothing(tmp_path: Path) -> None:
     ProjectChartFiles(DataFolder(tmp_path)).remove(5)
 
     assert not (tmp_path / "graficos").exists()
+
+
+def test_store_copies_the_file_and_keeps_the_original(tmp_path: Path) -> None:
+    original = tmp_path / "grafico.png"
+    original.write_bytes(b"synthetic chart")
+    folder = DataFolder(tmp_path / "data")
+
+    stored = ProjectChartFiles(folder).store(5, original)
+
+    assert stored == folder.project_chart_path(5) / "grafico.png"
+    assert stored.read_bytes() == b"synthetic chart"
+    assert original.exists()
+
+
+def test_store_does_not_overwrite_a_file_with_the_same_name(tmp_path: Path) -> None:
+    original = tmp_path / "grafico.png"
+    original.write_bytes(b"second")
+    folder = DataFolder(tmp_path / "data")
+    (folder.project_chart_dir(5) / "grafico.png").write_bytes(b"first")
+
+    stored = ProjectChartFiles(folder).store(5, original)
+
+    assert stored.name == "grafico (2).png"
+    assert (folder.project_chart_path(5) / "grafico.png").read_bytes() == b"first"

@@ -60,3 +60,7 @@ files = ["src", "scripts"]
 testpaths = ["tests"]
 pythonpath = ["scripts"]
 addopts = "-q"
+
+[[tool.mypy.overrides]]
+module = ["tramatrack.infrastructure.pdf_reader"]
+disallow_untyped_calls = false
