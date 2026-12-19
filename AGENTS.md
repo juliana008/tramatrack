@@ -63,4 +63,4 @@ Stop and ask Juliana before:
 
 ### Queue (MVP 1, in order)
 
-#59, #60, #2, #3 (also closes #1; wait until Juliana approves the card actions menu in the prototype), #61, #5, #6, #7, #8, #9, #10, #11, #12, #53, #18, #19, #16, #15, #13, #14, #17, #52, #57, #58, #4, #63
+#59, #60, #2, #3 (also closes #1), #61, #5, #6, #7, #8, #9, #10, #11, #12, #53, #18, #19, #16, #15, #13, #14, #17, #52, #57, #58, #4, #63
