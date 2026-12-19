@@ -15,26 +15,15 @@ SYMBOLS: tuple[str, ...] = (
     "♠",
     "♦",
     "♪",
-    "✿",
-    "❀",
-    "✦",
     "▼",
     "◀",
     "▶",
-    "◉",
-    "◐",
     "✔",
-    "✱",
-    "❖",
-    "☘",
-    "⚑",
-    "⬟",
-    "⬢",
-    "☁",
-    "☂",
-    "⚓",
 )
-"""Symbols that are easy to tell apart, in the order they are given out."""
+"""Symbols that are easy to tell apart, in the order they are given out.
+
+Only shapes found in the common system fonts (Segoe UI Symbol, DejaVu Sans).
+"""
 
 
 def symbol_for(position: int) -> str:
