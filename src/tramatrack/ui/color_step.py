@@ -46,6 +46,7 @@ SYMBOL_FONT = QFont()
 SYMBOL_FONT.setFamilies(["Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2"])
 SYMBOL_FONT.setPixelSize(18)
 MERGE_HINT = "Marque as cores que são a mesma linha."
+EXACT_NOTE = "Cores lidas direto do arquivo"
 SWATCH_BORDER = QColor(46, 42, 38, 51)
 
 
@@ -166,9 +167,16 @@ class ColorStep(QWidget):
         self.merge_hint = make_label(MERGE_HINT, "hint")
         controls.addWidget(self.merge_hint)
         controls.addStretch(1)
-        controls.addWidget(make_label("Sensibilidade", "summary"))
-        controls.addSpacing(8)
-        controls.addWidget(make_label("Menos cores", "hint"))
+        self.exact_note = make_label(EXACT_NOTE, "hint")
+        self.exact_note.hide()
+        controls.addWidget(self.exact_note)
+        self.sensitivity_controls = QWidget()
+        sensitivity_row = QHBoxLayout(self.sensitivity_controls)
+        sensitivity_row.setContentsMargins(0, 0, 0, 0)
+        sensitivity_row.setSpacing(12)
+        sensitivity_row.addWidget(make_label("Sensibilidade", "summary"))
+        sensitivity_row.addSpacing(8)
+        sensitivity_row.addWidget(make_label("Menos cores", "hint"))
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(MIN_SENSITIVITY, MAX_SENSITIVITY)
         self.slider.setValue(DEFAULT_SENSITIVITY)
@@ -181,8 +189,9 @@ class ColorStep(QWidget):
         self.slider.setToolTip(
             "Mais cores separa tons parecidos; menos cores junta tons parecidos."
         )
-        controls.addWidget(self.slider)
-        controls.addWidget(make_label("Mais cores", "hint"))
+        sensitivity_row.addWidget(self.slider)
+        sensitivity_row.addWidget(make_label("Mais cores", "hint"))
+        controls.addWidget(self.sensitivity_controls)
         layout.addLayout(controls)
 
         self.table = QTableWidget(0, 7)
@@ -237,14 +246,20 @@ class ColorStep(QWidget):
         """Level shown on the slider."""
         return self.slider.value()
 
-    def show_colors(self, colors: ColorList, sensitivity: Sensitivity) -> None:
+    def show_colors(
+        self, colors: ColorList, sensitivity: Sensitivity, exact: bool = False
+    ) -> None:
         """Show the colors and the sensitivity used to find them.
 
         Args:
             colors: The colors, in the order to show them.
             sensitivity: The sensitivity they were found with.
+            exact: True when the colors were read from a vector file. The
+                sensitivity changes nothing then, so a note takes the place
+                of the slider (RF16).
         """
         self._list = colors
+        self._show_exact(exact)
         self.slider.blockSignals(True)
         self.slider.setValue(sensitivity.level)
         self.slider.blockSignals(False)
@@ -327,12 +342,17 @@ class ColorStep(QWidget):
         self.slider.blockSignals(True)
         self.slider.setValue(DEFAULT_SENSITIVITY)
         self.slider.blockSignals(False)
+        self._show_exact(False)
         self.table.setRowCount(0)
         self.summary.setText("")
         self.doubt_notice.hide()
         self._list = None
         self.toast.hide()
         self._selection_changed()
+
+    def _show_exact(self, exact: bool) -> None:
+        self.sensitivity_controls.setVisible(not exact)
+        self.exact_note.setVisible(exact)
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         """Keep the notice centered at the bottom."""

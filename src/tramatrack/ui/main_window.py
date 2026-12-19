@@ -285,7 +285,9 @@ class MainWindow(QMainWindow):
     def _show_colors(self) -> None:
         if self.color_reading is not None and self.color_list is not None:
             self.import_wizard.show_colors(
-                self.color_list, self.color_reading.sensitivity
+                self.color_list,
+                self.color_reading.sensitivity,
+                self.color_reading.exact,
             )
 
     def _merge_colors(self, rows: list[int]) -> None:

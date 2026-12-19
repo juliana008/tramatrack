@@ -292,3 +292,35 @@ def test_keep_colors_shows_the_new_symbol() -> None:
     step.keep_colors(colors.set_symbol(0, "☂"))
 
     assert step.table.item(0, COL_SYMBOL).text() == "☂"  # type: ignore[union-attr]
+
+
+def test_exact_colors_show_a_note_instead_of_the_slider(qapp: QApplication) -> None:
+    step = ColorStep()
+
+    step.show_colors(COLORS, Sensitivity(), exact=True)
+
+    assert step.sensitivity_controls.isHidden()
+    assert not step.exact_note.isHidden()
+    assert step.exact_note.text() == "Cores lidas direto do arquivo"
+    assert step.merge_button.isEnabled() is False
+    assert not step.merge_button.isHidden()
+
+
+def test_colors_read_from_pixels_bring_the_slider_back(qapp: QApplication) -> None:
+    step = ColorStep()
+    step.show_colors(COLORS, Sensitivity(), exact=True)
+
+    step.show_colors(COLORS, Sensitivity())
+
+    assert not step.sensitivity_controls.isHidden()
+    assert step.exact_note.isHidden()
+
+
+def test_clearing_brings_the_slider_back(qapp: QApplication) -> None:
+    step = ColorStep()
+    step.show_colors(COLORS, Sensitivity(), exact=True)
+
+    step.clear()
+
+    assert not step.sensitivity_controls.isHidden()
+    assert step.exact_note.isHidden()
