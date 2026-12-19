@@ -98,6 +98,35 @@ class Grid:
         """
         return replace(self, cols=cols, rows=rows)
 
+    def with_corners(
+        self,
+        top_left: Point,
+        top_right: Point,
+        bottom_right: Point,
+        bottom_left: Point,
+    ) -> "Grid":
+        """Return the same cell count placed on other corners.
+
+        Args:
+            top_left: New top left corner, in image pixels.
+            top_right: New top right corner, in image pixels.
+            bottom_right: New bottom right corner, in image pixels.
+            bottom_left: New bottom left corner, in image pixels.
+
+        Returns:
+            A new grid with the same columns and rows.
+
+        Raises:
+            InvalidGridError: If the corners leave no room for the cells.
+        """
+        return replace(
+            self,
+            top_left=top_left,
+            top_right=top_right,
+            bottom_right=bottom_right,
+            bottom_left=bottom_left,
+        )
+
     def cell_center(self, row: int, col: int) -> Point:
         """Return the center of a cell on the image.
 
