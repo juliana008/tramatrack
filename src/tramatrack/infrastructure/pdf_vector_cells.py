@@ -22,6 +22,10 @@ Reading the cells:
    small square used as a symbol does not change the color of its cell.
 3. A page with a picture over the grid is not a pure drawing, so it is not
    read this way.
+
+Half stitches (RF17): a filled triangle whose corners are three corners of one
+cell is half a stitch. It does not paint the cell. Its color and cell are
+kept apart, so a cell may hold two triangles of different colors.
 """
 
 from collections.abc import Iterable, Iterator
@@ -32,7 +36,7 @@ import numpy as np
 import numpy.typing as npt
 import pymupdf
 
-from tramatrack.application.chart_import import ExactCells
+from tramatrack.application.chart_import import ExactCells, ExactHalf
 from tramatrack.domain.grid import Grid, InvalidGridError
 
 FloatArray = npt.NDArray[np.float64]
@@ -50,6 +54,10 @@ COVER_SLACK = 0.1
 MIN_CELLS = 2
 """A grid needs at least this many columns and rows."""
 WHITE = 255.0
+MIN_CORNERS = 4
+"""Distinct corners of a rectangle."""
+TRIANGLE = 3
+"""Distinct corners of a triangle."""
 
 
 @dataclass
@@ -98,7 +106,8 @@ def read_exact_cells(page: pymupdf.Page, scale: float) -> ExactCells | None:
     if any(pymupdf.Rect(info["bbox"]).intersects(area) for info in _pictures(page)):
         return None
     rgb = _paint_cells(drawings, xs, ys)
-    return _on_image(page, scale, xs, ys, rgb)
+    halves = _find_halves(drawings, xs, ys)
+    return _on_image(page, scale, xs, ys, rgb, halves)
 
 
 def _pictures(page: pymupdf.Page) -> list[dict[str, Any]]:
@@ -244,6 +253,8 @@ def _filled_rects(items: list[tuple[Any, ...]]) -> list[pymupdf.Rect]:
         return []
     if items and all(item[0] == "l" for item in items):
         points = [point for item in items for point in item[1:]]
+        if len(_distinct(points)) < MIN_CORNERS:
+            return []  # a triangle is half a cell, not a rectangle
         box = pymupdf.Rect(points[0], points[0])
         for point in points[1:]:
             box |= point
@@ -254,6 +265,54 @@ def _filled_rects(items: list[tuple[Any, ...]]) -> list[pymupdf.Rect]:
         )
         return [box] if on_corners and not box.is_empty else []
     return []
+
+
+def _distinct(points: list[pymupdf.Point]) -> set[tuple[float, float]]:
+    return {(round(point.x, 2), round(point.y, 2)) for point in points}
+
+
+def _find_halves(
+    drawings: list[dict[str, Any]], xs: FloatArray, ys: FloatArray
+) -> list[tuple[int, int, tuple[int, int, int]]]:
+    """Find the filled triangles that make up half of a cell.
+
+    Returns:
+        The row, the column and the color, from 0 to 255, of each one, in
+        the order the page draws them.
+    """
+    slack_x = COVER_SLACK * (xs[1] - xs[0])
+    slack_y = COVER_SLACK * (ys[1] - ys[0])
+    halves = []
+    for drawing in drawings:
+        fill = drawing.get("fill")
+        items = drawing["items"]
+        if fill is None or not items or any(item[0] != "l" for item in items):
+            continue
+        points = [point for item in items for point in item[1:]]
+        if len(_distinct(points)) != TRIANGLE:
+            continue
+        box = pymupdf.Rect(points[0], points[0])
+        for point in points[1:]:
+            box |= point
+        col = int(np.searchsorted(xs, (box.x0 + box.x1) / 2)) - 1
+        row = int(np.searchsorted(ys, (box.y0 + box.y1) / 2)) - 1
+        if not (0 <= col < len(xs) - 1 and 0 <= row < len(ys) - 1):
+            continue
+        fits = (
+            abs(box.x0 - xs[col]) <= slack_x
+            and abs(box.x1 - xs[col + 1]) <= slack_x
+            and abs(box.y0 - ys[row]) <= slack_y
+            and abs(box.y1 - ys[row + 1]) <= slack_y
+        )
+        on_corners = all(
+            min(abs(point.x - box.x0), abs(point.x - box.x1)) <= STRAIGHT
+            and min(abs(point.y - box.y0), abs(point.y - box.y1)) <= STRAIGHT
+            for point in points
+        )
+        if fits and on_corners:
+            red, green, blue = (round(v * WHITE) for v in _to_rgb(fill))
+            halves.append((row, col, (red, green, blue)))
+    return halves
 
 
 def _axis_aligned(quad: pymupdf.Quad) -> bool:
@@ -278,7 +337,12 @@ def _to_rgb(color: tuple[float, ...]) -> tuple[float, float, float]:
 
 
 def _on_image(
-    page: pymupdf.Page, scale: float, xs: FloatArray, ys: FloatArray, rgb: FloatArray
+    page: pymupdf.Page,
+    scale: float,
+    xs: FloatArray,
+    ys: FloatArray,
+    rgb: FloatArray,
+    halves: list[tuple[int, int, tuple[int, int, int]]],
 ) -> ExactCells | None:
     """Place the grid on the drawn image, turned like the page is shown."""
     matrix = page.rotation_matrix * pymupdf.Matrix(scale, scale)
@@ -287,7 +351,12 @@ def _on_image(
         for x, y in ((xs[0], ys[0]), (xs[-1], ys[0]), (xs[-1], ys[-1]), (xs[0], ys[-1]))
     ]
     corners = [(float(point.x), float(point.y)) for point in points]
-    turned = np.rot90(rgb, k=-(page.rotation // 90) % 4)
+    turns = -(page.rotation // 90) % 4
+    turned = np.rot90(rgb, k=turns)
+    # Where each cell of the page lands once the page is turned.
+    places = np.rot90(
+        np.arange(rgb.shape[0] * rgb.shape[1]).reshape(rgb.shape[:2]), k=turns
+    )
     rows, cols = int(turned.shape[0]), int(turned.shape[1])
     try:
         grid = Grid(
@@ -301,4 +370,8 @@ def _on_image(
     except InvalidGridError:
         return None
     pixels = np.clip(np.rint(turned), 0, 255).astype(np.uint8)
-    return ExactCells(grid, np.ascontiguousarray(pixels))
+    turned_halves = []
+    for row, col, color in halves:
+        new_row, new_col = np.argwhere(places == row * rgb.shape[1] + col)[0]
+        turned_halves.append(ExactHalf(int(new_row), int(new_col), color))
+    return ExactCells(grid, np.ascontiguousarray(pixels), tuple(turned_halves))

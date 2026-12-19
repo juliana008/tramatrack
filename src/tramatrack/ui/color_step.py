@@ -73,6 +73,22 @@ def swatch_icon(rgb: Rgb) -> QIcon:
     return QIcon(pixmap)
 
 
+def points_text(count: int, halves: int) -> str:
+    """Write the stitches of a color, with its half stitches when it has any.
+
+    Args:
+        count: Number of whole stitches.
+        halves: Number of half stitches (RF17).
+
+    Returns:
+        For example "112 pontos" or "112 pontos · 6 meios pontos".
+    """
+    text = plural(count, "ponto", "pontos")
+    if halves:
+        return f"{text} · {plural(halves, 'meio ponto', 'meios pontos')}"
+    return text
+
+
 def plural(count: int, one: str, many: str) -> str:
     """Write a count with the word that agrees with it.
 
@@ -330,7 +346,7 @@ class ColorStep(QWidget):
                 split.setAccessibleName(f"Separar {group.name} nas cores originais")
                 split.clicked.connect(self._split)
                 self.table.setCellWidget(row, COL_SPLIT, _centered(split))
-            count_item = QTableWidgetItem(plural(group.count, "ponto", "pontos"))
+            count_item = QTableWidgetItem(points_text(group.count, group.half_count))
             count_item.setTextAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
@@ -416,13 +432,15 @@ class ColorStep(QWidget):
             stitch = colors.stitch_groups
             self.summary.setText(
                 f"{plural(len(stitch), 'cor', 'cores')} · "
-                f"{plural(colors.stitch_count, 'ponto', 'pontos')} a bordar"
+                f"{points_text(colors.stitch_count, colors.half_stitch_count)} "
+                "a bordar"
             )
         else:
             total = sum(group.count for group in colors.groups)
+            halves = sum(group.half_count for group in colors.groups)
             self.summary.setText(
                 f"{plural(len(colors.groups), 'cor', 'cores')} · "
-                f"{plural(total, 'ponto', 'pontos')}"
+                f"{points_text(total, halves)}"
             )
         self._show_doubts(colors)
         self._selection_changed()

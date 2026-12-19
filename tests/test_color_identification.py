@@ -1,11 +1,17 @@
 import numpy as np
 import pytest
 
-from tramatrack.application.chart_import import ChartImage, ChartKind, ExactCells
+from tramatrack.application.chart_import import (
+    ChartImage,
+    ChartKind,
+    ExactCells,
+    ExactHalf,
+)
 from tramatrack.application.color_identification import (
     CellSamples,
     ColorReading,
     IdentifyColors,
+    exact_colors,
 )
 from tramatrack.domain.colors import ChartColors, Sensitivity
 from tramatrack.domain.grid import Grid
@@ -139,3 +145,15 @@ def test_a_grid_changed_by_hand_reads_the_pixels_again() -> None:
     assert len(reader.sampled) == 1
     assert reader.sampled[0][1] == other
     assert not reading.exact
+
+
+def test_half_stitches_join_the_palette_and_are_counted_apart() -> None:
+    rgb = np.full((2, 2, 3), 255, dtype=np.uint8)
+    halves = (ExactHalf(0, 0, (255, 0, 0)), ExactHalf(0, 0, (0, 0, 255)))
+
+    colors = exact_colors(rgb, halves).by_use()
+
+    assert colors.palette[0] == (255, 255, 255)
+    assert sorted(colors.palette[1:]) == [(0, 0, 255), (255, 0, 0)]
+    assert colors.counts[0] == 4
+    assert colors.half_counts == (0, 1, 1)
