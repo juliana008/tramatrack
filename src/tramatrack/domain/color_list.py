@@ -19,6 +19,7 @@ class ColorGroup:
         sources: Indexes, in the palette found, of the colors it stands for.
         count: Number of cells of this color.
         parts: The colors it was made of, empty when it was never merged.
+        fabric: Whether it is the fabric, so it is not stitched (RF12).
     """
 
     name: str
@@ -26,6 +27,7 @@ class ColorGroup:
     sources: tuple[int, ...]
     count: int
     parts: tuple["ColorGroup", ...] = ()
+    fabric: bool = False
 
     @property
     def merged(self) -> bool:
@@ -77,6 +79,31 @@ class ColorList:
             cells=tuple(tuple(target[i] for i in row) for row in self.found.cells),
         )
 
+    @property
+    def stitch_groups(self) -> tuple[ColorGroup, ...]:
+        """The colors to stitch, which are those not marked as fabric."""
+        return tuple(group for group in self.groups if not group.fabric)
+
+    @property
+    def stitch_count(self) -> int:
+        """Number of cells to stitch, leaving out the fabric."""
+        return sum(group.count for group in self.stitch_groups)
+
+    def set_fabric(self, index: int, fabric: bool) -> "ColorList":
+        """Mark a color as fabric, or take the mark off.
+
+        Args:
+            index: Position of the color in the list.
+            fabric: Whether the color is the fabric.
+
+        Returns:
+            The list with the color marked or unmarked.
+        """
+        group = self.groups[index]
+        if group.fabric == fabric:
+            return self
+        return self._with(index, replace(group, fabric=fabric))
+
     def rename(self, index: int, name: str) -> "ColorList":
         """Give a color another name.
 
@@ -105,14 +132,17 @@ class ColorList:
             The list with those colors joined.
 
         Raises:
-            InvalidMergeError: If fewer than two colors are given, or one
-                is out of the list.
+            InvalidMergeError: If fewer than two colors are given, one is
+                out of the list, or one is marked as fabric.
         """
         chosen = sorted(set(indexes))
         if len(chosen) < 2 or chosen[0] < 0 or chosen[-1] >= len(self.groups):
             msg = "Pick two or more colors of the list to merge"
             raise InvalidMergeError(msg)
         picked = [self.groups[index] for index in chosen]
+        if any(group.fabric for group in picked):
+            msg = "A fabric color cannot be merged with thread colors"
+            raise InvalidMergeError(msg)
         first = picked[0]
         parts = tuple(part for group in picked for part in (group.parts or (group,)))
         joined = ColorGroup(

@@ -68,3 +68,19 @@ def test_merge_needs_two_colors_of_the_list(indexes: list[int]) -> None:
 def test_only_a_merged_color_can_be_split() -> None:
     with pytest.raises(InvalidMergeError):
         ColorList.of(FOUND).split(0)
+
+
+def test_fabric_color_is_left_out_of_the_stitch_count() -> None:
+    colors = ColorList.of(FOUND).set_fabric(0, True)
+
+    assert colors.groups[0].fabric
+    assert colors.stitch_count == 4
+    assert len(colors.stitch_groups) == 2
+    assert not colors.set_fabric(0, False).groups[0].fabric
+
+
+def test_a_fabric_color_cannot_be_merged() -> None:
+    colors = ColorList.of(FOUND).set_fabric(0, True)
+
+    with pytest.raises(InvalidMergeError):
+        colors.merge([0, 1])
