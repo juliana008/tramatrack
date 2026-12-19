@@ -338,3 +338,45 @@ def test_shows_the_line_read_from_the_legend_or_a_dash(qapp: QApplication) -> No
     assert first is not None and second is not None
     assert first.text() == "—"
     assert second.text() == "Anchor 00046"
+
+
+def _gap_colors() -> ColorList:
+    chart = ChartColors((WHITE, RED), (tuple([0] * 100 + [1] * 100),))
+    return ColorList.of(chart, (LegendEntry(RED, "Anchor", "00046", 140),), 5.0)
+
+
+def test_warns_when_the_count_differs_from_the_legend(qapp: QApplication) -> None:
+    step = ColorStep()
+
+    step.show_colors(_gap_colors(), Sensitivity(5))
+
+    assert not step.legend_notice.isHidden()
+    assert "Anchor 00046: a legenda diz 140 pontos e o app achou 100." in (
+        step.legend_text.text()
+    )
+
+
+def test_no_legend_warning_when_counts_agree_or_are_missing(
+    qapp: QApplication,
+) -> None:
+    step = ColorStep()
+
+    step.show_colors(COLORS, Sensitivity(5))
+
+    assert step.legend_notice.isHidden()
+
+
+def test_entendi_hides_the_legend_warning_until_it_changes(
+    qapp: QApplication,
+) -> None:
+    step = ColorStep()
+    colors = _gap_colors()
+    step.show_colors(colors, Sensitivity(5))
+
+    step.legend_ok_button.click()
+    step.show_colors(colors, Sensitivity(5))
+
+    assert step.legend_notice.isHidden()
+    step.clear()
+    step.show_colors(colors, Sensitivity(5))
+    assert not step.legend_notice.isHidden()

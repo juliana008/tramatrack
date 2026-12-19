@@ -2,8 +2,9 @@
 
 A legend line is a line of text that names a brand and a code (for example
 "DMC 310") with a small filled square just before it. The square gives the
-color the line belongs to. Lines without a swatch, or whose text names no
-brand and code, are left out.
+color the line belongs to. A count of stitches at the end of the line (RF14)
+is read too. Lines without a swatch, or whose text names no brand and code,
+are left out.
 """
 
 import re
@@ -23,6 +24,10 @@ WHITE_LEVEL = 0.98
 _LINE = re.compile(
     r"\b(DMC|Anchor|Madeira|Coats|Cosmo|Olympus)\b\.?\s*[:#-]?\s*"
     r"(B5200|ECRU|BLANC|[A-Z]?\d{1,5})\b",
+    re.IGNORECASE,
+)
+_STITCHES = re.compile(
+    r"(\d{1,3}(?:[.,\s]\d{3})+|\d+)\s*(?:pontos?|points?|stitch(?:es)?|pts?|x)?\s*$",
     re.IGNORECASE,
 )
 
@@ -49,8 +54,17 @@ def read_legend(page: pymupdf.Page) -> tuple[LegendEntry, ...]:
         if rgb is None:
             continue
         brand, code = found.group(1), found.group(2).upper()
-        entries.append(LegendEntry(rgb, _brand_name(brand), code))
+        stitches = _stitches(text[found.end() :])
+        entries.append(LegendEntry(rgb, _brand_name(brand), code, stitches))
     return tuple(entries)
+
+
+def _stitches(rest: str) -> int | None:
+    """Read the stitch count at the end of what follows the code, if any."""
+    found = _STITCHES.search(rest.strip())
+    if found is None:
+        return None
+    return int(re.sub(r"\D", "", found.group(1)))
 
 
 def _brand_name(brand: str) -> str:

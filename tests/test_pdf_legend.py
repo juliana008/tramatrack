@@ -81,3 +81,16 @@ def test_the_pdf_reader_gives_the_legend_of_every_page(tmp_path: Path) -> None:
     chart = PdfChartReader().read(path)
 
     assert [entry.code for entry in chart.legend] == ["321", "798"]
+
+
+def test_reads_the_stitch_count_at_the_end_of_a_line(tmp_path: Path) -> None:
+    path = _legend_pdf(
+        tmp_path / "legenda.pdf",
+        [
+            ((200, 30, 40), "DMC 321 Red 1.234 pontos"),
+            ((20, 90, 180), "Anchor 0132 Blue 85"),
+            ((10, 120, 60), "DMC 699 Green"),
+        ],
+    )
+
+    assert [entry.stitches for entry in _read(path)] == [1234, 85, None]

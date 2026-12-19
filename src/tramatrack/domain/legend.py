@@ -13,11 +13,26 @@ class LegendEntry:
         rgb: The color of the swatch printed beside the line.
         brand: The thread brand, for example "DMC" or "Anchor".
         code: The code of the thread in that brand, for example "310".
+        stitches: The number of stitches the legend gives for this line
+            (RF14), or None when the line has no count.
     """
 
     rgb: Rgb
     brand: str
     code: str
+    stitches: int | None = None
+
+
+def count_tolerance(legend_count: int) -> float:
+    """Tell how far a found count may lie from the legend's before it is a gap.
+
+    Args:
+        legend_count: The number of stitches the legend gives.
+
+    Returns:
+        The larger of 2% of the legend count and 3 stitches (RF14).
+    """
+    return max(0.02 * legend_count, 3.0)
 
 
 def color_distance(first: Rgb, second: Rgb) -> float:

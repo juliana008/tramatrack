@@ -162,6 +162,23 @@ class ColorStep(QWidget):
         self.doubt_notice.hide()
         layout.addWidget(self.doubt_notice)
 
+        self.legend_notice = QFrame()
+        self.legend_notice.setObjectName("legendNotice")
+        self.legend_notice.setAccessibleName("Aviso da legenda")
+        legend_row = QHBoxLayout(self.legend_notice)
+        legend_row.setContentsMargins(16, 10, 16, 10)
+        legend_row.setSpacing(12)
+        legend_row.addWidget(make_label("ⓘ", "note-icon"))
+        self.legend_text = make_label("")
+        self.legend_text.setWordWrap(True)
+        legend_row.addWidget(self.legend_text, 1)
+        self.legend_ok_button = make_button("Entendi", "note")
+        self.legend_ok_button.clicked.connect(self._legend_understood)
+        legend_row.addWidget(self.legend_ok_button)
+        self.legend_notice.hide()
+        self._legend_dismissed = ""
+        layout.addWidget(self.legend_notice)
+
         controls = QHBoxLayout()
         controls.setSpacing(12)
         self.merge_button = make_button("Juntar cores")
@@ -319,6 +336,7 @@ class ColorStep(QWidget):
             )
             self.table.setItem(row, COL_POINTS, count_item)
         self._refresh()
+        self._show_legend_gaps(colors)
 
     def keep_colors(self, colors: ColorList) -> None:
         """Take a list that differs only by names, without redrawing the rows.
@@ -358,6 +376,8 @@ class ColorStep(QWidget):
         self.table.setRowCount(0)
         self.summary.setText("")
         self.doubt_notice.hide()
+        self.legend_notice.hide()
+        self._legend_dismissed = ""
         self._list = None
         self.toast.hide()
         self._selection_changed()
@@ -406,6 +426,25 @@ class ColorStep(QWidget):
             )
         self._show_doubts(colors)
         self._selection_changed()
+
+    def _show_legend_gaps(self, colors: ColorList) -> None:
+        """Warn about the colors whose count differs from the legend (RF14)."""
+        lines = []
+        for gap in colors.count_differences:
+            line = f"{gap.brand} {gap.code}" if gap.code else gap.name
+            lines.append(
+                f"{line}: a legenda diz {plural(gap.legend, 'ponto', 'pontos')} "
+                f"e o app achou {gap.found}."
+            )
+        text = "\n".join(lines)
+        if lines:
+            text = "A contagem da legenda não bate com a do app.\n" + text
+        self.legend_text.setText(text)
+        self.legend_notice.setVisible(bool(text) and text != self._legend_dismissed)
+
+    def _legend_understood(self) -> None:
+        self._legend_dismissed = self.legend_text.text()
+        self.legend_notice.hide()
 
     def _show_doubts(self, colors: ColorList) -> None:
         cells = colors.doubtful_cells
