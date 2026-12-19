@@ -38,10 +38,13 @@ ROW_PX = 54
     COL_COLOR,
     COL_SYMBOL,
     COL_NAME,
+    COL_LINE,
     COL_FABRIC,
     COL_SPLIT,
     COL_POINTS,
-) = range(7)
+) = range(8)
+NO_LINE = "—"
+
 SYMBOL_FONT = QFont()
 SYMBOL_FONT.setFamilies(["Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2"])
 SYMBOL_FONT.setPixelSize(18)
@@ -194,10 +197,10 @@ class ColorStep(QWidget):
         controls.addWidget(self.sensitivity_controls)
         layout.addLayout(controls)
 
-        self.table = QTableWidget(0, 7)
+        self.table = QTableWidget(0, 8)
         self.table.setObjectName("colorTable")
         self.table.setHorizontalHeaderLabels(
-            ["", "COR", "SÍMBOLO", "NOME", "TECIDO", "", "PONTOS"]
+            ["", "COR", "SÍMBOLO", "NOME", "LINHA", "TECIDO", "", "PONTOS"]
         )
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(ROW_PX)
@@ -207,12 +210,14 @@ class ColorStep(QWidget):
         header_view.setSectionResizeMode(COL_COLOR, fixed)
         header_view.setSectionResizeMode(COL_SYMBOL, fixed)
         header_view.setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
+        header_view.setSectionResizeMode(COL_LINE, fixed)
         header_view.setSectionResizeMode(COL_FABRIC, fixed)
         header_view.setSectionResizeMode(COL_SPLIT, fixed)
         header_view.setSectionResizeMode(COL_POINTS, fixed)
         header_view.resizeSection(COL_SELECT, 56)
         header_view.resizeSection(COL_COLOR, 80)
         header_view.resizeSection(COL_SYMBOL, 80)
+        header_view.resizeSection(COL_LINE, 160)
         header_view.resizeSection(COL_FABRIC, 120)
         header_view.resizeSection(COL_SPLIT, 110)
         header_view.resizeSection(COL_POINTS, 140)
@@ -290,6 +295,13 @@ class ColorStep(QWidget):
             name.setAccessibleName(f"Nome da cor {group.name}")
             name.editingFinished.connect(self._renamed)
             self.table.setCellWidget(row, COL_NAME, name)
+            line = f"{group.brand} {group.code}" if group.code else NO_LINE
+            line_item = QTableWidgetItem(line)
+            line_item.setData(
+                Qt.ItemDataRole.AccessibleTextRole,
+                f"Linha {line}" if group.code else "Linha não informada",
+            )
+            self.table.setItem(row, COL_LINE, line_item)
             fabric = QCheckBox("Tecido")
             fabric.setChecked(group.fabric)
             fabric.setAccessibleName(f"Marcar {group.name} como tecido")

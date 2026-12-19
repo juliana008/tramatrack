@@ -12,6 +12,7 @@ from tramatrack.application.chart_import import (
     ChartKind,
     UnreadableFileError,
 )
+from tramatrack.infrastructure.pdf_legend import read_legend
 from tramatrack.infrastructure.pdf_vector_cells import read_exact_cells
 
 RENDER_DPI = 200
@@ -51,6 +52,10 @@ class PdfChartReader:
                     msg = f"Cannot open {path.name}"
                     raise UnreadableFileError(msg)
                 first = _read_page(document, 0, exact=True)
+                legend = tuple(
+                    entry for page in document for entry in read_legend(page)
+                )
+                first = replace(first, legend=legend)
                 if document.page_count == 1:
                     return first
                 pages = (

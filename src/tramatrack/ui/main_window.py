@@ -289,9 +289,19 @@ class MainWindow(QMainWindow):
             finally:
                 QApplication.restoreOverrideCursor()
             self._read_grid = grid
-            self.color_list = ColorList.of(self.color_reading.colors)
+            self.color_list = self._new_color_list()
             self._colors_before = None
         self._show_colors()
+
+    def _new_color_list(self) -> ColorList:
+        """Start the color list, with the legend of the file filling the lines."""
+        assert self.color_reading is not None
+        legend = self.imported_chart.legend if self.imported_chart else ()
+        return ColorList.of(
+            self.color_reading.colors,
+            legend,
+            self.color_reading.sensitivity.tolerance,
+        )
 
     def _regroup_colors(self, level: int) -> None:
         if self._color_identifier is None or self.color_reading is None:
@@ -303,7 +313,7 @@ class MainWindow(QMainWindow):
             return
         self.color_reading = regrouped
         # Another sensitivity finds other colors, so the edits start over.
-        self.color_list = ColorList.of(self.color_reading.colors)
+        self.color_list = self._new_color_list()
         self._colors_before = None
         self._show_colors()
 
