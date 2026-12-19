@@ -325,6 +325,38 @@ def test_grid_step_blocks_continuing_without_a_grid(
 
 
 _PLACED = Grid(5, 4, (1.0, 1.0), (40.0, 1.0), (40.0, 30.0), (1.0, 30.0))
+_GUESS = Grid(9, 7, (3.0, 4.0), (50.0, 4.0), (50.0, 40.0), (3.0, 40.0))
+
+
+class _DoubtfulGrid:
+    def detect(self, chart: ChartImage) -> GridDetection:
+        return GridDetection(_GUESS, 0.2)
+
+
+def test_a_doubtful_grid_is_where_the_hand_adjustment_starts(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    chart = save_image(generate(ChartSpec(seed=1)), tmp_path / "grafico.png")
+    seen: list[Grid] = []
+
+    def calibrate(image: ChartImage, first: Grid) -> Grid | None:
+        seen.append(first)
+        return None
+
+    window = MainWindow(
+        chart_importer=ImportChart([ImageChartReader()]),
+        choose_file=lambda: chart,
+        calibrate=calibrate,
+        grid_detector=DetectGrid(_DoubtfulGrid()),
+    )
+    window.projects_page.choose_file_button.click()
+    wizard = window.import_wizard
+
+    assert window.grid is None
+    assert not wizard.next_button.isEnabled()
+    assert "não tenho certeza" in wizard.grid_summary.text()
+    wizard.calibrate_button.click()
+    assert seen == [_GUESS]
 
 
 class _NoGrid:

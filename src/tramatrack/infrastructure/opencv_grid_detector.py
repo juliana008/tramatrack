@@ -86,6 +86,19 @@ SPACING_TOLERANCE = 0.15
 EVEN_SHARE = 0.5
 SQUARE_TOLERANCE = 0.15
 
+EDGE_SLACK = 0.5
+"""Pixels a grown cell may stick out of the image."""
+INK_MARGIN = 0.25
+"""Share of a cell left out on each side when reading its color."""
+INK_LEVEL = 40.0
+"""Difference from the paper, in levels of 0 to 255, of a colored cell."""
+INK_CELLS = 2
+"""Colored cells a band needs for the grid to grow over it."""
+MAX_EXTEND = 3
+"""Most cells the grid grows by on each side past the last line seen."""
+PLAIN_SPREAD = 20.0
+"""Spread of levels, 0 to 255, inside a cell filled with one color."""
+
 
 @dataclass(frozen=True)
 class _Chain:
@@ -147,7 +160,10 @@ class OpenCvGridDetector:
         angle = _skew(across, down)
         rotation, size = _straighten(angle, across.shape[1], across.shape[0])
         rows, cols, confidence = _find_lines(
-            _warp(across, rotation, size), _warp(down, rotation, size)
+            _warp(across, rotation, size),
+            _warp(down, rotation, size),
+            _warp_pixels(pixels, rotation, size),
+            _warp_inside(pixels.shape[:2], rotation, size),
         )
         back = cv2.invertAffineTransform(rotation)
 
@@ -317,7 +333,40 @@ def _warp(evidence: Evidence, matrix: FloatArray, size: tuple[int, int]) -> Evid
     return np.asarray(warped, dtype=np.float32)
 
 
-def _find_lines(across: Evidence, down: Evidence) -> tuple[_Axis, _Axis, float]:
+def _warp_pixels(
+    pixels: npt.NDArray[np.uint8], matrix: FloatArray, size: tuple[int, int]
+) -> npt.NDArray[np.uint8]:
+    """Straighten the chart itself, filling the corners with its paper color."""
+    paper = tuple(float(value) for value in _paper_color(pixels))
+    warped = cv2.warpAffine(
+        pixels, matrix, size, flags=cv2.INTER_LINEAR, borderValue=paper
+    )
+    return np.asarray(warped, dtype=np.uint8)
+
+
+def _warp_inside(
+    shape: tuple[int, ...], matrix: FloatArray, size: tuple[int, int]
+) -> npt.NDArray[np.bool_]:
+    """Tell which pixels of the straightened image come from the chart."""
+    ones = np.ones(shape[:2], dtype=np.uint8)
+    warped = cv2.warpAffine(ones, matrix, size, flags=cv2.INTER_NEAREST, borderValue=0)
+    return np.asarray(warped, dtype=np.uint8) > 0
+
+
+def _paper_color(pixels: npt.NDArray[np.uint8]) -> npt.NDArray[np.float64]:
+    """Return the color of the background: the median of the image border."""
+    border = np.concatenate(
+        [pixels[0], pixels[-1], pixels[:, 0], pixels[:, -1]], axis=0
+    ).astype(np.float64)
+    return np.asarray(np.median(border, axis=0), dtype=np.float64)
+
+
+def _find_lines(
+    across: Evidence,
+    down: Evidence,
+    pixels: npt.NDArray[np.uint8],
+    inside: npt.NDArray[np.bool_],
+) -> tuple[_Axis, _Axis, float]:
     """Find the horizontal and vertical lines of the straightened evidence.
 
     Cells are square, so both directions share the candidate cell sizes.
@@ -326,6 +375,9 @@ def _find_lines(across: Evidence, down: Evidence) -> tuple[_Axis, _Axis, float]:
     Args:
         across: Horizontal line scores of the straightened image.
         down: Vertical line scores of the straightened image.
+        pixels: The straightened chart, to find cells drawn past the last
+            line that was seen.
+        inside: Which pixels of the straightened image lie on the chart.
 
     Returns:
         The horizontal lines (rows), the vertical lines (columns) and the
@@ -349,6 +401,7 @@ def _find_lines(across: Evidence, down: Evidence) -> tuple[_Axis, _Axis, float]:
         rows, cols = _summarize(row_chain), _summarize(col_chain)
         if rows is None or cols is None:
             continue
+        rows, cols = _extend_to_ink(rows, cols, pixels, inside)
         if _multiple(rows.step, periods) or _multiple(cols.step, periods):
             # Bold lines every few cells: the cells are smaller than this, but
             # could not be told apart. Better no grid than a wrong one.
@@ -366,6 +419,145 @@ def _find_lines(across: Evidence, down: Evidence) -> tuple[_Axis, _Axis, float]:
         msg = "No evenly spaced grid lines found"
         raise GridNotFoundError(msg)
     return best[1], best[2], best[0]
+
+
+def _extend_to_ink(
+    rows: _Axis,
+    cols: _Axis,
+    pixels: npt.NDArray[np.uint8],
+    inside: npt.NDArray[np.bool_],
+) -> tuple[_Axis, _Axis]:
+    """Grow the grid by whole cells on each side that ends in colored cells.
+
+    Charts drawn as separate colored squares on plain paper have lines only
+    between two cells. The outer edge of the drawing is the border of a cell
+    against the paper, not a line, and a row with only a few cells may show
+    no line either, so the lines found can stop short of the drawing. A side
+    grows while the band of cells past it lies on the chart and has plain
+    colored cells clearly unlike the paper just beyond them. Comparing with
+    the paper nearby keeps uneven lighting from looking like cells, and
+    asking for plain cells keeps margin numbers and watermarks out.
+    """
+    paper = _paper_color(pixels)
+    for _ in range(MAX_EXTEND):
+        step_r, step_c = rows.step, cols.step
+        top = _on_chart(
+            inside, (rows.first - step_r, rows.first), (cols.first, cols.last)
+        ) and _ink_band(pixels, paper, rows.first - step_r, -step_r, cols, across=True)
+        bottom = _on_chart(
+            inside, (rows.last, rows.last + step_r), (cols.first, cols.last)
+        ) and _ink_band(pixels, paper, rows.last, step_r, cols, across=True)
+        left = _on_chart(
+            inside, (rows.first, rows.last), (cols.first - step_c, cols.first)
+        ) and _ink_band(pixels, paper, cols.first - step_c, -step_c, rows, across=False)
+        right = _on_chart(
+            inside, (rows.first, rows.last), (cols.last, cols.last + step_c)
+        ) and _ink_band(pixels, paper, cols.last, step_c, rows, across=False)
+        if not (top or bottom or left or right):
+            break
+        rows = _Axis(
+            rows.first - step_r * top, step_r, rows.count + top + bottom, rows.quality
+        )
+        cols = _Axis(
+            cols.first - step_c * left, step_c, cols.count + left + right, cols.quality
+        )
+    return rows, cols
+
+
+def _on_chart(
+    inside: npt.NDArray[np.bool_],
+    ys: tuple[float, float],
+    xs: tuple[float, float],
+) -> bool:
+    """Tell whether the four corners of a box lie on the chart image."""
+    height, width = inside.shape
+    for y in ys:
+        for x in xs:
+            if not (
+                -EDGE_SLACK <= y <= height - 1 + EDGE_SLACK
+                and -EDGE_SLACK <= x <= width - 1 + EDGE_SLACK
+            ):
+                return False
+            row = min(max(round(y), 0), height - 1)
+            col = min(max(round(x), 0), width - 1)
+            if not inside[row, col]:
+                return False
+    return True
+
+
+def _ink_band(
+    pixels: npt.NDArray[np.uint8],
+    paper: npt.NDArray[np.float64],
+    start: float,
+    outward: float,
+    other: _Axis,
+    *,
+    across: bool,
+) -> bool:
+    """Tell whether a band of cells has enough cells unlike the paper past it.
+
+    Args:
+        pixels: The straightened chart.
+        paper: Background color, used where the image ends past the band.
+        start: Where the band starts, in pixels, along its own axis.
+        outward: One cell size, negative when the band grows toward 0.
+        other: The lines of the other direction, which split the band into
+            cells.
+        across: True for a band of one row, False for one column.
+    """
+    size = abs(outward)
+    beyond = start + outward if outward < 0 else start + size
+    count = 0
+    for index in range(other.count - 1):
+        cell_start = other.first + other.step * index
+        color = _cell_color(pixels, start, cell_start, size, other.step, across)
+        if color is None:
+            continue
+        near = _cell_color(pixels, beyond, cell_start, size, other.step, across)
+        background = paper if near is None else near
+        if float(np.max(np.abs(color - background))) >= INK_LEVEL and _plain(
+            pixels, start, cell_start, size, other.step, across
+        ):
+            count += 1
+            if count >= INK_CELLS:
+                return True
+    return False
+
+
+def _cell_color(
+    pixels: npt.NDArray[np.uint8],
+    start: float,
+    cell_start: float,
+    size: float,
+    cell_size: float,
+    across: bool,
+) -> npt.NDArray[np.float64] | None:
+    """Median color of the middle of a cell, or None when it is off the image."""
+    height, width = pixels.shape[:2]
+    a, b = round(start + size * INK_MARGIN), round(start + size * (1 - INK_MARGIN))
+    c = round(cell_start + cell_size * INK_MARGIN)
+    d = round(cell_start + cell_size * (1 - INK_MARGIN))
+    limit_a, limit_c = (height, width) if across else (width, height)
+    if a < 0 or c < 0 or b > limit_a or d > limit_c or a >= b or c >= d:
+        return None
+    patch = (pixels[a:b, c:d] if across else pixels[c:d, a:b]).reshape(-1, 3)
+    return np.asarray(np.median(patch, axis=0), dtype=np.float64)
+
+
+def _plain(
+    pixels: npt.NDArray[np.uint8],
+    start: float,
+    cell_start: float,
+    size: float,
+    cell_size: float,
+    across: bool,
+) -> bool:
+    """Tell whether the middle of a cell is one flat color, not text."""
+    a, b = round(start + size * INK_MARGIN), round(start + size * (1 - INK_MARGIN))
+    c = round(cell_start + cell_size * INK_MARGIN)
+    d = round(cell_start + cell_size * (1 - INK_MARGIN))
+    patch = (pixels[a:b, c:d] if across else pixels[c:d, a:b]).reshape(-1, 3)
+    return float(np.max(patch.astype(np.float64).std(axis=0))) <= PLAIN_SPREAD
 
 
 def _periods(*profiles: FloatArray) -> list[float]:
@@ -738,11 +930,24 @@ def _completeness(
         return 0.0
     reach = OVERRUN_CELLS * axis.step
     gap = OVERRUN_START * axis.step
-    before = _mean_span(
-        evidence, crossing, axis.first - reach, axis.first - gap, along, length
+    # A chart cropped at the grid has lines running off the image edge. A
+    # line one cell further out must be far enough inside the image to be
+    # seen; if it is not, no line can be missing there and that side tells
+    # nothing.
+    room = axis.step + max(RIDGE_STEPS)
+    before = (
+        _mean_span(
+            evidence, crossing, axis.first - reach, axis.first - gap, along, length
+        )
+        if axis.first >= room
+        else 0.0
     )
-    after = _mean_span(
-        evidence, crossing, axis.last + gap, axis.last + reach, along, length
+    after = (
+        _mean_span(
+            evidence, crossing, axis.last + gap, axis.last + reach, along, length
+        )
+        if length - 1 - axis.last >= room
+        else 0.0
     )
     return max(0.0, 1.0 - max(before, after) / inside / OVERRUN_SHARE)
 

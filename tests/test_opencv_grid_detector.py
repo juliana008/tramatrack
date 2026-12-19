@@ -211,3 +211,60 @@ def test_never_hands_on_a_wrong_grid() -> None:
         right += 1
 
     assert right >= 21
+
+
+def _tiles(
+    rows: int, cols: int, cell: int, margin: int, seed: int
+) -> npt.NDArray[np.uint8]:
+    """Colored squares with a light gap between them, and no lines on paper."""
+    rng = np.random.default_rng(seed)
+    palette = np.array(
+        [[240, 200, 120], [200, 150, 90], [130, 130, 130], [220, 160, 170]]
+    )
+    image = np.full(
+        (rows * cell + 2 * margin, cols * cell + 2 * margin, 3), 255, np.uint8
+    )
+    yy, xx = np.mgrid[:rows, :cols]
+    inside = ((yy - rows / 2) / (rows / 2)) ** 2 + (
+        (xx - cols / 2) / (cols / 2)
+    ) ** 2 < 1.1
+    for row, col in zip(*np.nonzero(inside), strict=True):
+        top, left = margin + row * cell, margin + col * cell
+        color = palette[rng.integers(len(palette))]
+        image[top + 1 : top + cell - 1, left + 1 : left + cell - 1] = color
+    return image
+
+
+def test_finds_squares_drawn_without_lines_up_to_the_outer_cells() -> None:
+    image = _tiles(rows=24, cols=30, cell=15, margin=60, seed=1)
+
+    detection = _detect(image)
+
+    assert (detection.grid.cols, detection.grid.rows) == (30, 24)
+    assert np.allclose(detection.grid.top_left, (60, 60), atol=1.5)
+
+
+def test_finds_a_grid_cropped_at_the_image_edge() -> None:
+    chart = generate(ChartSpec(rows=30, cols=30, cell_px=12, margin_px=40, seed=9))
+    # Cut through the outer cells, so the lines run off the image and almost a
+    # whole cell lies past the first and last lines, as in a cropped picture.
+    start, end = 40 + 12 - 11, 40 + 29 * 12 + 11
+    crop = np.ascontiguousarray(chart.image[start:end, start:end])
+
+    detection = _detect(crop)
+
+    assert (detection.grid.cols, detection.grid.rows) == (28, 28)
+
+
+def test_a_doubtful_grid_is_kept_as_a_guess() -> None:
+    image = _tiles(rows=12, cols=12, cell=15, margin=30, seed=2)
+    image[:, ::7] = 0  # stray lines that do not fit the cells
+
+    try:
+        DetectGrid(OpenCvGridDetector(), min_confidence=1.01).run(
+            ChartImage(image, ChartKind.IMAGE)
+        )
+    except GridNotFoundError as error:
+        assert error.guess is not None
+    else:
+        raise AssertionError("A grid below the confidence must not be found")

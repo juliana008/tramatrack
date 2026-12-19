@@ -136,6 +136,7 @@ class MainWindow(QMainWindow):
         self.imported_path: Path | None = None
         self.grid: Grid | None = None
         self._typed_size: tuple[int, int] | None = None
+        self._guess: Grid | None = None
         self._grid_detector = grid_detector
         self._color_identifier = color_identifier
         self.color_reading: ColorReading | None = None
@@ -242,7 +243,9 @@ class MainWindow(QMainWindow):
             self._colors_before = None
             self._read_grid = None
             self.import_wizard.restart()
-            self.import_wizard.show_grid_preview(chart, self.grid, chart.size_hint)
+            self.import_wizard.show_grid_preview(
+                chart, self.grid, chart.size_hint, has_guess=self._guess is not None
+            )
             self.show_screen(Screen.IMPORT)
 
     @staticmethod
@@ -278,16 +281,20 @@ class MainWindow(QMainWindow):
             "Não consegui juntar as páginas",
             f"As páginas de {path.name} não se encaixam pela sobreposição, "
             "então não consegui montar um gráfico só.\n\n"
-            "Importar só a primeira página?",
+            "Importar só a primeira página do gráfico?",
         )
         return answer == QMessageBox.StandardButton.Yes
 
     def _detect_grid(self, chart: ChartImage) -> Grid | None:
+        self._guess = None
         if self._grid_detector is None:
             return None
         try:
             return self._grid_detector.run(chart).grid
-        except GridNotFoundError:
+        except GridNotFoundError as error:
+            # A doubtful grid is never taken as found, but it is a better
+            # place to start adjusting by hand than an empty frame.
+            self._guess = self._with_hint_size(error.guess, chart)
             return None
 
     def _show_import_error(self, path: Path, title: str, why: str, fix: str) -> None:
@@ -297,6 +304,10 @@ class MainWindow(QMainWindow):
     def _first_grid(self, chart: ChartImage) -> Grid:
         if self.grid is not None:
             return self.grid
+        if self._guess is not None:
+            if self._typed_size is not None:
+                return self._guess.with_size(*self._typed_size)
+            return self._guess
         mx, my = chart.width * 0.05, chart.height * 0.05
         right, bottom = chart.width - mx, chart.height - my
         cols, rows = self._typed_size or (10, 10)

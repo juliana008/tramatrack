@@ -479,6 +479,8 @@ class ImportWizard(QWidget):
         chart: ChartImage,
         grid: Grid | None,
         size_hint: GridSizeHint | None = None,
+        *,
+        has_guess: bool = False,
     ) -> None:
         """Show the grid over the chart so the person can check it (RF09).
 
@@ -489,6 +491,8 @@ class ImportWizard(QWidget):
             grid: Grid found or placed so far, or None when there is none.
             size_hint: The size the file states, to compare with the grid
                 (RF58).
+            has_guess: Whether a doubtful grid will be the starting point
+                of "Ajustar o grid à mão".
         """
         self._size_hint = size_hint
         while self.preview_holder.count():
@@ -499,7 +503,12 @@ class ImportWizard(QWidget):
         self.grid_preview = GridPreview(chart, grid)
         self.preview_holder.addWidget(self.grid_preview, 1)
         self._grid_ready = grid is not None
-        if grid is None:
+        if grid is None and has_guess:
+            text = (
+                'Achei um grid, mas não tenho certeza dele. Use "Ajustar o grid '
+                'à mão": ele já abre com o que eu achei, para você só corrigir.'
+            )
+        elif grid is None:
             text = (
                 'Não encontrei o grid sozinho. Use "Ajustar o grid à mão" '
                 "para marcar os cantos e a contagem."
