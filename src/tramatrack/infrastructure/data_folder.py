@@ -37,21 +37,25 @@ class DataFolder:
         """Path of the SQLite database file."""
         return self.root / DATABASE_FILE
 
-    def chart_dir(self, chart_id: int) -> Path:
-        """Return the folder for a chart's local copy, creating it if needed.
+    def project_chart_dir(self, project_id: int) -> Path:
+        """Return a project's chart folder, creating it if needed.
+
+        The folder holds the local copies of all of the project's chart
+        files, so the project keeps working if an original file is moved or
+        deleted (ADR 002).
 
         Args:
-            chart_id: Identifier of the chart in the database.
+            project_id: Identifier of the project in the database.
 
         Returns:
-            The folder graficos/<chart_id> inside the data folder.
+            The folder graficos/<project_id> inside the data folder.
 
         Raises:
-            ValueError: If chart_id is not a positive integer.
+            ValueError: If project_id is not a positive integer.
         """
-        if isinstance(chart_id, bool) or chart_id < 1:
-            msg = f"chart_id must be a positive integer, got {chart_id!r}"
+        if isinstance(project_id, bool) or project_id < 1:
+            msg = f"project_id must be a positive integer, got {project_id!r}"
             raise ValueError(msg)
-        folder = self.root / CHARTS_FOLDER / str(chart_id)
+        folder = self.root / CHARTS_FOLDER / str(project_id)
         folder.mkdir(parents=True, exist_ok=True)
         return folder
