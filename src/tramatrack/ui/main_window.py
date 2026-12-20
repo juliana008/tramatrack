@@ -22,6 +22,7 @@ from tramatrack.application.chart_import import (
     PagesNotJoinedError,
     UnsupportedFormatError,
 )
+from tramatrack.application.charts import CreateProjectFromChart, OpenChart
 from tramatrack.application.color_identification import (
     ColorReading,
     IdentifyColors,
@@ -32,7 +33,8 @@ from tramatrack.application.projects import ManageProjects
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
-from tramatrack.domain.project import Project
+from tramatrack.domain.project import InvalidProjectNameError, Project
+from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.ui.credit_dialog import CreditDialog
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
@@ -71,6 +73,8 @@ class MainWindow(QMainWindow):
         grid_detector: DetectGrid | None = None,
         color_identifier: IdentifyColors | None = None,
         ask_first_page: Callable[[Path], bool] | None = None,
+        project_creator: CreateProjectFromChart | None = None,
+        chart_opener: OpenChart | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -92,6 +96,10 @@ class MainWindow(QMainWindow):
             ask_first_page: Asks whether to import only the first page when
                 the pages of a PDF cannot be joined. Defaults to a question
                 box.
+            project_creator: Use case that creates the project and saves its
+                chart when the import ends. Without it the last step only
+                opens the project screen.
+            chart_opener: Use case that loads the chart saved in a project.
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
@@ -147,6 +155,10 @@ class MainWindow(QMainWindow):
         self._calibrate = calibrate or self._ask_calibration
         self._current = Screen.PROJECTS
         self._projects = projects
+        self._folders = folders
+        self._project_creator = project_creator
+        self._chart_opener = chart_opener
+        self.chart: StitchChart | None = None
         self._project: Project | None = None
         self._projects_presenter: ProjectsPresenter | None = None
         if projects is not None and folders is not None:
@@ -180,7 +192,47 @@ class MainWindow(QMainWindow):
         if self._projects is not None:
             project = self._projects.open(project_id)
             self._project = project
+            self.chart = (
+                self._chart_opener.run(project_id)
+                if self._chart_opener is not None
+                else None
+            )
             self.project_page.show_project(project.name, project.designer)
+        self.show_screen(Screen.PROJECT)
+
+    def _show_details(self) -> None:
+        """Fill the last import step with a name and the folders to choose."""
+        folders: list[tuple[int | None, str]] = [(None, "Sem pasta")]
+        if self._folders is not None:
+            folders = [
+                (count.folder.id, count.folder.name)
+                for count in self._folders.overview().folders
+            ] + folders
+        name = self.imported_path.stem if self.imported_path is not None else ""
+        self.import_wizard.show_project_details(name, folders, None)
+
+    def _create_project(self) -> None:
+        """Create the project with the chart the person confirmed."""
+        grid, colors = self._read_grid, self.color_list
+        if self._project_creator is None or grid is None or colors is None:
+            self.show_screen(Screen.PROJECT)
+            return
+        wizard = self.import_wizard
+        chart = StitchChart.from_color_list(grid, colors)
+        try:
+            project = self._project_creator.run(
+                wizard.project_name,
+                wizard.project_folder_id,
+                self.imported_path,
+                chart,
+            )
+        except InvalidProjectNameError:
+            return
+        self._project = project
+        self.chart = chart
+        self.project_page.show_project(project.name, project.designer)
+        if self._projects_presenter is not None:
+            self._projects_presenter.refresh()
         self.show_screen(Screen.PROJECT)
 
     def _edit_credit(self) -> None:
@@ -495,7 +547,8 @@ class MainWindow(QMainWindow):
         self.import_wizard.symbol_requested.connect(self._change_symbol)
         self.import_wizard.colors_undo_requested.connect(self._undo_colors)
         self.import_wizard.review_requested.connect(self._review_doubts)
-        self.import_wizard.finished.connect(lambda: self.show_screen(Screen.PROJECT))
+        self.import_wizard.details_requested.connect(self._show_details)
+        self.import_wizard.finished.connect(self._create_project)
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.credit_button.clicked.connect(self._edit_credit)
         self.project_page.history_button.clicked.connect(

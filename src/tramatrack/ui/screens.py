@@ -377,6 +377,9 @@ class ImportWizard(QWidget):
     review_requested = Signal()
     """Emitted when the person asks to check the cells in doubt (RF53)."""
 
+    details_requested = Signal()
+    """Emitted when the person leaves the Cores step for the last step."""
+
     def __init__(self) -> None:
         """Build the wizard on its first page."""
         super().__init__()
@@ -413,12 +416,7 @@ class ImportWizard(QWidget):
         self.color_step.undo_requested.connect(self.colors_undo_requested)
         self.color_step.review_requested.connect(self.review_requested)
         self.pages.addWidget(self.color_step)
-        project_page = QWidget()
-        project_layout = QVBoxLayout(project_page)
-        project_layout.setContentsMargins(0, 0, 0, 0)
-        project_layout.addWidget(make_label(self.PAGE_TITLES[2], "heading"))
-        project_layout.addStretch(1)
-        self.pages.addWidget(project_page)
+        self.pages.addWidget(self._build_details_page())
         self._body = QStackedWidget()
         self._body.addWidget(self.pages)
         self._body.addWidget(self.error_page)
@@ -617,7 +615,64 @@ class ImportWizard(QWidget):
         return box
 
     def _update_next(self) -> None:
-        self.next_button.setEnabled(self.step != 0 or self._grid_ready)
+        if self.step == 0:
+            ready = self._grid_ready
+        elif self.step == self.pages.count() - 1:
+            ready = bool(self.name_edit.text().strip())
+        else:
+            ready = True
+        self.next_button.setEnabled(ready)
+
+    def _build_details_page(self) -> QWidget:
+        """Build the last step: the name and the folder of the project."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        layout.addWidget(make_label(self.PAGE_TITLES[2], "heading"))
+        layout.addWidget(make_label("Nome do projeto"))
+        self.name_edit = QLineEdit()
+        self.name_edit.setAccessibleName("Nome do projeto")
+        self.name_edit.setMaximumWidth(560)
+        self.name_edit.textChanged.connect(self._update_next)
+        layout.addWidget(self.name_edit)
+        layout.addWidget(make_label("Pasta"))
+        self.folder_box = QComboBox()
+        self.folder_box.setAccessibleName("Pasta")
+        self.folder_box.setMaximumWidth(560)
+        layout.addWidget(self.folder_box)
+        layout.addStretch(1)
+        return page
+
+    def show_project_details(
+        self, name: str, folders: list[tuple[int | None, str]], folder_id: int | None
+    ) -> None:
+        """Fill the last step with a suggested name and the folders to choose.
+
+        Args:
+            name: Name suggested for the project, such as the file name.
+            folders: Folders to choose from, as identifier and name. None is
+                the identifier of "Sem pasta".
+            folder_id: Folder selected at first, or None for none.
+        """
+        self.name_edit.setText(name)
+        self.folder_box.clear()
+        for identifier, label in folders:
+            self.folder_box.addItem(label, identifier)
+        index = self.folder_box.findData(folder_id)
+        self.folder_box.setCurrentIndex(max(index, 0))
+        self._update_next()
+
+    @property
+    def project_name(self) -> str:
+        """Name typed for the new project."""
+        return self.name_edit.text()
+
+    @property
+    def project_folder_id(self) -> int | None:
+        """Folder chosen for the new project, or None for no folder."""
+        data = self.folder_box.currentData()
+        return None if data is None else int(data)
 
     def _build_error_page(self) -> QWidget:
         page = QWidget()
@@ -690,6 +745,8 @@ class ImportWizard(QWidget):
             return
         if self.step == 0:
             self.grid_confirmed.emit()
+        elif self.step == 1:
+            self.details_requested.emit()
         self._show_step(self.step + 1)
 
     def _cancel(self) -> None:

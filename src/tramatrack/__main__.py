@@ -5,6 +5,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from tramatrack.application.chart_import import ImportChart
+from tramatrack.application.charts import CreateProjectFromChart, OpenChart
 from tramatrack.application.color_identification import IdentifyColors
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid
@@ -15,6 +16,7 @@ from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
 from tramatrack.infrastructure.pdf_reader import PdfChartReader
 from tramatrack.infrastructure.project_files import ProjectChartFiles
+from tramatrack.infrastructure.sqlite_chart_repository import SqliteChartRepository
 from tramatrack.infrastructure.sqlite_database import Database
 from tramatrack.infrastructure.sqlite_folder_repository import SqliteFolderRepository
 from tramatrack.infrastructure.sqlite_project_repository import (
@@ -31,12 +33,20 @@ def main() -> None:
     data_folder = DataFolder.default()
     with Database.open(data_folder.database_path) as database:
         project_repository = SqliteProjectRepository(database)
+        files = ProjectChartFiles(data_folder)
+        chart_repository = SqliteChartRepository(database)
+        projects = ManageProjects(project_repository, files)
+        folders = ManageFolders(SqliteFolderRepository(database), project_repository)
         window = MainWindow(
-            ManageProjects(project_repository, ProjectChartFiles(data_folder)),
-            ManageFolders(SqliteFolderRepository(database), project_repository),
+            projects,
+            folders,
             ImportChart([ImageChartReader(), PdfChartReader()]),
             grid_detector=DetectGrid(OpenCvGridDetector()),
             color_identifier=IdentifyColors(OpenCvColorReader()),
+            project_creator=CreateProjectFromChart(
+                projects, folders, files, chart_repository
+            ),
+            chart_opener=OpenChart(chart_repository),
         )
         window.show()
         code = app.exec()

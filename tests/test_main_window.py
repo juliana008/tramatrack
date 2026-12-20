@@ -16,12 +16,15 @@ from tramatrack.application.chart_import import (
     ImportChart,
     PagesNotJoinedError,
 )
+from tramatrack.application.charts import CreateProjectFromChart, OpenChart
 from tramatrack.application.color_identification import IdentifyColors
+from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import (
     DetectGrid,
     GridDetection,
     GridNotFoundError,
 )
+from tramatrack.application.projects import ManageProjects
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.grid_size_hint import GridSizeHint
@@ -30,6 +33,13 @@ from tramatrack.infrastructure.image_reader import ImageChartReader
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
 from tramatrack.infrastructure.pdf_reader import PdfChartReader
+from tramatrack.infrastructure.project_files import ProjectChartFiles
+from tramatrack.infrastructure.sqlite_chart_repository import SqliteChartRepository
+from tramatrack.infrastructure.sqlite_database import Database
+from tramatrack.infrastructure.sqlite_folder_repository import SqliteFolderRepository
+from tramatrack.infrastructure.sqlite_project_repository import (
+    SqliteProjectRepository,
+)
 from tramatrack.ui.color_step import COL_SPLIT, COL_SYMBOL
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import ImportWizard, Screen
@@ -76,6 +86,8 @@ def test_import_steps_lead_to_project(window: MainWindow) -> None:
     wizard.next_button.click()
     assert wizard.step == 2
     assert wizard.next_button.text() == "Criar projeto"
+    assert not wizard.next_button.isEnabled()
+    wizard.name_edit.setText("Enfeite")
     wizard.next_button.click()
 
     assert window.current_screen is Screen.PROJECT
@@ -696,3 +708,79 @@ def test_the_hint_size_starts_the_manual_grid_when_none_is_found(
     window.import_wizard.calibrate_button.click()
 
     assert (seen[0].cols, seen[0].rows) == (48, 57)
+
+
+def _saving_window(
+    qapp: QApplication, chart: Path, data: DataFolder
+) -> tuple[MainWindow, Database]:
+    database = Database.open(data.database_path)
+    files = ProjectChartFiles(data)
+    project_repository = SqliteProjectRepository(database)
+    charts = SqliteChartRepository(database)
+    projects = ManageProjects(project_repository, files)
+    folders = ManageFolders(SqliteFolderRepository(database), project_repository)
+    window = MainWindow(
+        projects,
+        folders,
+        chart_importer=ImportChart([ImageChartReader()]),
+        choose_file=lambda: chart,
+        grid_detector=DetectGrid(OpenCvGridDetector()),
+        color_identifier=IdentifyColors(OpenCvColorReader()),
+        project_creator=CreateProjectFromChart(projects, folders, files, charts),
+        chart_opener=OpenChart(charts),
+    )
+    return window, database
+
+
+def test_creating_the_project_saves_the_chart_and_reopens_it(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    spec = ChartSpec(rows=12, cols=15, colors=4, seed=3)
+    chart = save_image(generate(spec), tmp_path / "meu grafico.png")
+    data = DataFolder(tmp_path / "data")
+    window, database = _saving_window(qapp, chart, data)
+    with database:
+        natal = ManageFolders(
+            SqliteFolderRepository(database), SqliteProjectRepository(database)
+        ).create("Natal")
+        window.projects_page.choose_file_button.click()
+        wizard = window.import_wizard
+        wizard.next_button.click()
+        wizard.next_button.click()
+
+        assert wizard.step == 2
+        assert wizard.name_edit.text() == "meu grafico"
+        assert wizard.folder_box.itemText(wizard.folder_box.count() - 1) == "Sem pasta"
+        wizard.name_edit.setText("Enfeite gótico")
+        wizard.folder_box.setCurrentIndex(wizard.folder_box.findData(natal.id))
+        wizard.next_button.click()
+
+        assert window.current_screen is Screen.PROJECT
+        assert window.project_page.title_label.text() == "Enfeite gótico"
+        assert window.chart is not None
+        assert (window.chart.grid.cols, window.chart.grid.rows) == (15, 12)
+
+        saved = window.chart
+        window.chart = None
+        window._open_project(window._project.id)  # type: ignore[union-attr]
+        assert window.chart == saved
+        stored = data.project_chart_path(window._project.id)  # type: ignore[union-attr]
+        assert (stored / "meu grafico.png").is_file()
+    window.deleteLater()
+
+
+def test_the_project_needs_a_name(qapp: QApplication, tmp_path: Path) -> None:
+    chart = save_image(generate(ChartSpec(seed=1)), tmp_path / "grafico.png")
+    window, database = _saving_window(qapp, chart, DataFolder(tmp_path / "data"))
+    with database:
+        window.projects_page.choose_file_button.click()
+        wizard = window.import_wizard
+        wizard.next_button.click()
+        wizard.next_button.click()
+
+        wizard.name_edit.setText("   ")
+
+        assert not wizard.next_button.isEnabled()
+        wizard.name_edit.setText("Rato")
+        assert wizard.next_button.isEnabled()
+    window.deleteLater()

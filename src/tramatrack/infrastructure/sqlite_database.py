@@ -43,6 +43,38 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE project ADD COLUMN designer_name TEXT NOT NULL DEFAULT '';
     ALTER TABLE project ADD COLUMN designer_source TEXT NOT NULL DEFAULT '';
     """,
+    # 6: the chart of a project (ADR 003). cells holds one little-endian
+    # unsigned 16-bit color index per cell, row by row from the top left.
+    """
+    CREATE TABLE chart (
+        project_id INTEGER PRIMARY KEY REFERENCES project (id) ON DELETE CASCADE,
+        cols INTEGER NOT NULL CHECK (cols > 0),
+        rows INTEGER NOT NULL CHECK (rows > 0),
+        top_left_x REAL NOT NULL, top_left_y REAL NOT NULL,
+        top_right_x REAL NOT NULL, top_right_y REAL NOT NULL,
+        bottom_right_x REAL NOT NULL, bottom_right_y REAL NOT NULL,
+        bottom_left_x REAL NOT NULL, bottom_left_y REAL NOT NULL,
+        cells BLOB NOT NULL
+    );
+    CREATE TABLE chart_color (
+        project_id INTEGER NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        red INTEGER NOT NULL, green INTEGER NOT NULL, blue INTEGER NOT NULL,
+        symbol TEXT NOT NULL,
+        brand TEXT NOT NULL,
+        code TEXT NOT NULL,
+        fabric INTEGER NOT NULL CHECK (fabric IN (0, 1)),
+        PRIMARY KEY (project_id, position)
+    );
+    CREATE TABLE chart_half (
+        project_id INTEGER NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+        row INTEGER NOT NULL,
+        col INTEGER NOT NULL,
+        color INTEGER NOT NULL,
+        PRIMARY KEY (project_id, row, col, color)
+    );
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 
