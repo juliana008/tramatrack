@@ -9,6 +9,7 @@ MUTED = "#6B635A"
 ACCENT = "#A04A28"
 ACCENT_HOVER = "#8C3F21"
 FOCUS = "#4F6B58"
+CONTROL_BORDER = "#D8CCB8"
 
 STYLE_SHEET = f"""
 QMainWindow, QStackedWidget {{
@@ -374,6 +375,62 @@ QListWidget#doubtPoints::item:selected {{
     background: {TEXT};
     color: #FFFFFF;
     border: 1px solid {TEXT};
+}}
+QFrame#projectHeader {{
+    background: {SURFACE};
+    border-bottom: 1px solid {BORDER};
+}}
+QFrame#projectFooter {{
+    background: {SURFACE};
+    border-top: 1px solid {BORDER};
+}}
+QFrame#sidePanel {{
+    background: {SURFACE};
+    border-left: 1px solid {BORDER};
+}}
+QLabel[role="project-name"] {{
+    font-family: Lora, Georgia;
+    font-size: 21px;
+    font-weight: 600;
+}}
+QLabel[role="credit"] {{
+    color: {MUTED};
+    font-size: 13px;
+}}
+QPushButton[role="back"] {{
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0 10px;
+    border: none;
+    background: transparent;
+}}
+QPushButton[role="back"]:hover, QPushButton[role="header"]:hover {{
+    background: {BACKGROUND};
+}}
+QPushButton[role="header"] {{
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0 14px;
+    border: 1px solid {CONTROL_BORDER};
+}}
+QPushButton[role="panel"] {{
+    min-height: 42px;
+    max-height: 42px;
+    padding: 0;
+    border-radius: 10px;
+    background: #FFFFFF;
+}}
+QPushButton[role="panel"]:hover {{
+    border-color: #C9BBA4;
+}}
+QLabel[role="key"] {{
+    color: {MUTED};
+    font-size: 13px;
+    font-weight: 700;
+}}
+QLabel[role="footer"] {{
+    color: {MUTED};
+    font-size: 14px;
 }}
 QPushButton[role="toast-close"] {{
     min-height: 30px;

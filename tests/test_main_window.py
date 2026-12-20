@@ -764,6 +764,7 @@ def test_creating_the_project_saves_the_chart_and_reopens_it(
         window.chart = None
         window._open_project(window._project.id)  # type: ignore[union-attr]
         assert window.chart == saved
+        assert window.project_page.chart_view.chart == saved
         stored = data.project_chart_path(window._project.id)  # type: ignore[union-attr]
         assert (stored / "meu grafico.png").is_file()
     window.deleteLater()

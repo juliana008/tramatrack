@@ -3,7 +3,7 @@
 from enum import StrEnum
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QResizeEvent
+from PySide6.QtGui import QKeyEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPushButton,
     QScrollArea,
     QSpinBox,
     QStackedWidget,
@@ -26,6 +27,8 @@ from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.grid_size_hint import GridSizeHint
 from tramatrack.domain.project import DesignerCredit, ProjectStatus
+from tramatrack.domain.stitch_chart import StitchChart
+from tramatrack.ui.chart_view import ChartView, hover_text
 from tramatrack.ui.color_step import ColorStep
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
@@ -755,36 +758,115 @@ class ImportWizard(QWidget):
 
 
 class ProjectPage(QWidget):
-    """Stitching screen of one project."""
+    """Embroider screen of one project (docs/ui/embroider-screen.md).
+
+    A header on top, the chart in the middle with the side panel on its
+    right, and a footer that tells what is under the pointer.
+    """
+
+    HINTS = (
+        "Clique ou arraste: marcar ponto a ponto · Shift + arrastar: marcar "
+        "área · Ctrl + Shift + arrastar: desmarcar área · P: próximo ponto que "
+        "falta · 0: gráfico inteiro · Esc: todas as cores"
+    )
+    """Second line of the footer."""
 
     def __init__(self) -> None:
-        """Build the top bar of the project screen."""
+        """Build the header, the chart, the side panel and the footer."""
         super().__init__()
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 16, 24, 16)
-        layout.setSpacing(16)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self._build_header())
 
-        top_bar = QHBoxLayout()
-        self.projects_button = make_button("Projetos", "link")
-        top_bar.addWidget(self.projects_button)
-        top_bar.addSpacing(24)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        self.chart_view = ChartView()
+        self.chart_view.hovered.connect(self._show_hovered)
+        body.addWidget(self.chart_view, 1)
+        body.addWidget(self._build_side_panel())
+        layout.addLayout(body, 1)
+        layout.addWidget(self._build_footer())
+
+    def _build_header(self) -> QFrame:
+        header = QFrame()
+        header.setObjectName("projectHeader")
+        header.setFixedHeight(60)
+        row = QHBoxLayout(header)
+        row.setContentsMargins(20, 0, 20, 0)
+        row.setSpacing(16)
+        self.projects_button = make_button("‹ Projetos", "back")
+        row.addWidget(self.projects_button)
         title = QVBoxLayout()
         title.setSpacing(0)
-        self.title_label = make_label("Projeto", "heading")
-        self.credit_label = make_label("", "muted")
+        title.addStretch(1)
+        self.title_label = make_label("Projeto", "project-name")
+        self.credit_label = make_label("", "credit")
         self.credit_label.setVisible(False)
         title.addWidget(self.title_label)
         title.addWidget(self.credit_label)
-        top_bar.addLayout(title)
-        top_bar.addStretch(1)
-        self.credit_button = make_button("Dados do gráfico")
-        top_bar.addWidget(self.credit_button)
-        self.history_button = make_button("Histórico")
-        self.threads_button = make_button("Linhas")
-        top_bar.addWidget(self.history_button)
-        top_bar.addWidget(self.threads_button)
-        layout.addLayout(top_bar)
-        layout.addStretch(1)
+        title.addStretch(1)
+        row.addLayout(title)
+        row.addStretch(1)
+        self.credit_button = make_button("Dados do gráfico", "header")
+        self.history_button = make_button("Histórico", "header")
+        self.threads_button = make_button("Linhas", "header")
+        for button in (self.credit_button, self.history_button, self.threads_button):
+            row.addWidget(button)
+        return header
+
+    def _build_side_panel(self) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("sidePanel")
+        panel.setFixedWidth(320)
+        column = QVBoxLayout(panel)
+        column.setContentsMargins(20, 20, 20, 16)
+        column.setSpacing(10)
+        self.fit_button = _panel_button("Ver o gráfico inteiro", "0")
+        self.fit_button.clicked.connect(self.chart_view.fit)
+        column.addWidget(self.fit_button)
+        column.addStretch(1)
+        return panel
+
+    def _build_footer(self) -> QFrame:
+        footer = QFrame()
+        footer.setObjectName("projectFooter")
+        footer.setFixedHeight(64)
+        column = QVBoxLayout(footer)
+        column.setContentsMargins(20, 8, 20, 8)
+        column.setSpacing(4)
+        self.hover_label = make_label(hover_text(None, None), "footer")
+        self.hover_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        column.addWidget(self.hover_label)
+        hints = make_label(self.HINTS, "hint")
+        hints.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        column.addWidget(hints)
+        return footer
+
+    def show_chart(self, chart: StitchChart | None) -> None:
+        """Show the chart of the project, whole, ready for the keys.
+
+        Args:
+            chart: The saved chart, or None when the project has none.
+        """
+        self.chart_view.set_chart(chart)
+        self.chart_view.setFocus()
+
+    def _show_hovered(self, cell: tuple[int, int] | None) -> None:
+        self.hover_label.setText(hover_text(self.chart_view.chart, cell))
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt name)
+        """Key 0 shows the whole chart, wherever the focus is on the screen.
+
+        Args:
+            event: The key event.
+        """
+        if event.key() == Qt.Key.Key_0:
+            self.chart_view.fit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def show_project(self, name: str, credit: DesignerCredit) -> None:
         """Show the project name and, when informed, the designer credit.
@@ -796,6 +878,29 @@ class ProjectPage(QWidget):
         self.title_label.setText(name)
         self.credit_label.setText(credit_line(credit))
         self.credit_label.setVisible(not credit.is_empty)
+
+
+def _panel_button(text: str, key: str) -> QPushButton:
+    """Create a side panel button with its key shown on the right.
+
+    Args:
+        text: What the button does.
+        key: The key that does the same.
+
+    Returns:
+        The new button.
+    """
+    button = make_button("", "panel")
+    button.setAccessibleName(text)
+    button.setToolTip(f"{text} (tecla {key})")
+    row = QHBoxLayout(button)
+    row.setContentsMargins(12, 0, 12, 0)
+    row.setSpacing(10)
+    for label_text, role in ((text, None), (key, "key")):
+        label = make_label(label_text, role)
+        label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        row.addWidget(label, 1 if role is None else 0)
+    return button
 
 
 def credit_line(credit: DesignerCredit) -> str:

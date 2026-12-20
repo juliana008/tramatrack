@@ -1,0 +1,660 @@
+"""The chart of a project, to zoom, pan and read on the embroider screen.
+
+Only the cells in sight are painted: the colors come from an image with one
+pixel per cell, scaled up without smoothing, and the symbols from one small
+picture per color. This keeps a 300 x 300 chart smooth (RNF07).
+
+The row and column numbers sit next to the chart and stay on the edges of
+the view when the chart is scrolled past them (RF24).
+"""
+
+import math
+
+import numpy as np
+from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QImage,
+    QKeyEvent,
+    QMouseEvent,
+    QNativeGestureEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QPixmap,
+    QResizeEvent,
+    QWheelEvent,
+)
+from PySide6.QtWidgets import QAbstractScrollArea, QFrame, QWidget
+
+from tramatrack.domain.colors import Rgb
+from tramatrack.domain.stitch_chart import StitchChart
+from tramatrack.ui.style import BACKGROUND, MUTED
+
+FABRIC = "#E9E2D4"
+"""Color of the cells left as fabric."""
+DARK_INK = "#2E2A26"
+"""Symbol color on light cells."""
+LIGHT_INK = "#FFFFFF"
+"""Symbol color on dark cells."""
+GRID_LINE = QColor(0, 0, 0, 140)
+"""Thin grid line: black at 55% opacity."""
+
+MARGIN = 40
+"""Space around the chart, in screen pixels, for the edge numbers."""
+NUMBER_GAP = 6
+"""Space between the chart and its edge numbers."""
+NUMBER_HEIGHT = 16
+"""Height of a column number."""
+NUMBER_WIDTH = 28
+"""Width of a row number."""
+NUMBER_EVERY = 10
+"""The edges show 1 and every tenth row and column."""
+
+ZOOM_STEP = 1.25
+"""Zoom change of one wheel notch or one key press."""
+MAX_CELL = 80.0
+"""Largest zoom, in screen pixels per cell."""
+MIN_FIT_SHARE = 0.5
+"""Smallest zoom, as a share of the zoom that fits the whole chart."""
+GRID_MIN_CELL = 4.0
+"""Grid lines are drawn from this cell size on."""
+SYMBOL_MIN_CELL = 12.0
+"""Symbols are drawn from this cell size on."""
+WHEEL_NOTCH = 120
+"""Wheel angle of one notch, in eighths of a degree."""
+NOTCH_PIXELS = 60
+"""How far one wheel notch scrolls, in screen pixels."""
+KEY_PIXELS = 40
+"""How far one arrow key scrolls, in screen pixels."""
+
+
+def ink_for(rgb: Rgb) -> str:
+    """Return the symbol color that reads best on a cell color.
+
+    Args:
+        rgb: Color of the cell.
+
+    Returns:
+        DARK_INK or LIGHT_INK, whichever contrasts more with the cell.
+    """
+    lum = _luminance(rgb)
+    on_dark = (_luminance((255, 255, 255)) + 0.05) / (lum + 0.05)
+    on_light = (lum + 0.05) / (_luminance((46, 42, 38)) + 0.05)
+    return LIGHT_INK if on_dark > on_light else DARK_INK
+
+
+def _luminance(rgb: Rgb) -> float:
+    """Relative luminance of a color, as in WCAG 2."""
+    parts = []
+    for value in rgb:
+        channel = value / 255
+        parts.append(
+            channel / 12.92
+            if channel <= 0.03928
+            else ((channel + 0.055) / 1.055) ** 2.4
+        )
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+
+def hover_text(chart: StitchChart | None, cell: tuple[int, int] | None) -> str:
+    """Describe the cell under the pointer for the footer.
+
+    Args:
+        chart: The chart shown, or None.
+        cell: Row and column of the cell, counted from 0, or None when the
+            pointer is not over the chart.
+
+    Returns:
+        A text such as "Linha 3 · Coluna 12 · ★ Branco", or a hint when
+        there is no cell.
+    """
+    if chart is None or cell is None:
+        return "Passe o mouse sobre o gráfico"
+    row, col = cell
+    color = chart.colors[chart.cells[row][col]]
+    where = f"Linha {row + 1} · Coluna {col + 1}"
+    if color.fabric:
+        return f"{where} · tecido"
+    return f"{where} · {color.symbol} {color.name}"
+
+
+def edge_numbers(count: int) -> list[int]:
+    """Return the numbers shown on one edge: 1, 10, 20 and so on.
+
+    Args:
+        count: Number of rows or columns.
+
+    Returns:
+        The numbers, counted from 1.
+    """
+    return [1, *range(NUMBER_EVERY, count + 1, NUMBER_EVERY)][: max(count, 0)]
+
+
+def chart_image(chart: StitchChart) -> QImage:
+    """Draw the chart with one pixel per cell, fabric in its own color.
+
+    Args:
+        chart: The chart.
+
+    Returns:
+        An image as wide as the columns and as tall as the rows.
+    """
+    fabric = QColor(FABRIC)
+    palette = np.array(
+        [
+            (fabric.red(), fabric.green(), fabric.blue()) if color.fabric else color.rgb
+            for color in chart.colors
+        ],
+        dtype=np.uint8,
+    ).reshape(-1, 3)
+    cells = np.array(chart.cells, dtype=np.intp).reshape(chart.grid.rows, -1)
+    pixels = np.ascontiguousarray(palette[cells])
+    height, width = pixels.shape[:2]
+    image = QImage(pixels.data, width, height, 3 * width, QImage.Format.Format_RGB888)
+    return image.copy()
+
+
+class ChartView(QAbstractScrollArea):
+    """The saved chart in "Cor + símbolo", with zoom, pan and edge numbers.
+
+    The wheel scrolls up and down, Shift and the wheel scroll sideways, and
+    Ctrl and the wheel (or a pinch) zoom around the pointer. A trackpad
+    scrolls both ways. The arrow keys scroll, "+" and "-" zoom, and the
+    middle button drags the chart. The view starts with the whole chart in
+    sight and keeps it so on resize until the person zooms.
+    """
+
+    hovered = Signal(object)
+    """Emitted with the (row, col) under the pointer, or None when it leaves."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Start empty, fitted, with the pointer followed.
+
+        Args:
+            parent: Parent widget.
+        """
+        super().__init__(parent)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setAccessibleName("Gráfico")
+        self.viewport().setMouseTracking(True)
+        self.horizontalScrollBar().setSingleStep(KEY_PIXELS)
+        self.verticalScrollBar().setSingleStep(KEY_PIXELS)
+        self._chart: StitchChart | None = None
+        self._image = QImage()
+        self._inks: list[QColor] = []
+        self._glyphs: dict[int, QPixmap] = {}
+        self._glyph_size = 0
+        self._cell = 1.0
+        self._fitted = True
+        self._hovered: tuple[int, int] | None = None
+        self._drag_from: QPoint | None = None
+
+    @property
+    def chart(self) -> StitchChart | None:
+        """The chart shown, or None."""
+        return self._chart
+
+    @property
+    def cell_size(self) -> float:
+        """Current zoom, in screen pixels per cell."""
+        return self._cell
+
+    @property
+    def fitted(self) -> bool:
+        """Whether the whole chart is in sight and follows resizes."""
+        return self._fitted
+
+    def set_chart(self, chart: StitchChart | None) -> None:
+        """Show another chart, whole.
+
+        Args:
+            chart: The chart, or None to show nothing.
+        """
+        self._chart = chart
+        self._image = QImage() if chart is None else chart_image(chart)
+        self._inks = (
+            [] if chart is None else [QColor(ink_for(c.rgb)) for c in chart.colors]
+        )
+        self._glyphs = {}
+        self._glyph_size = 0
+        self._set_hovered(None)
+        self.fit()
+
+    def fit(self) -> None:
+        """Show the whole chart, and keep it in sight on resize."""
+        self._fitted = True
+        self._cell = self._fit_cell()
+        self._update_bars()
+        self.viewport().update()
+
+    def zoom_by(self, factor: float, at: QPointF | None = None) -> None:
+        """Zoom in (factor above 1) or out, within limits.
+
+        Args:
+            factor: How much to multiply the zoom by.
+            at: Point of the view that stays still, such as the pointer;
+                None keeps the middle of the view still.
+        """
+        if self._chart is None:
+            return
+        target = min(max(self._cell * factor, self._min_cell()), MAX_CELL)
+        if math.isclose(target, self._cell):
+            return
+        anchor = at if at is not None else QPointF(self.viewport().rect().center())
+        origin = self._origin()
+        chart_x = (anchor.x() - origin.x()) / self._cell
+        chart_y = (anchor.y() - origin.y()) / self._cell
+        self._fitted = False
+        self._cell = target
+        self._update_bars()
+        self.horizontalScrollBar().setValue(
+            round(MARGIN + chart_x * target - anchor.x())
+        )
+        self.verticalScrollBar().setValue(round(MARGIN + chart_y * target - anchor.y()))
+        self.viewport().update()
+
+    def zoom_in(self) -> None:
+        """Zoom in one step around the middle of the view."""
+        self.zoom_by(ZOOM_STEP)
+
+    def zoom_out(self) -> None:
+        """Zoom out one step around the middle of the view."""
+        self.zoom_by(1 / ZOOM_STEP)
+
+    def scroll_by(self, dx: float, dy: float) -> None:
+        """Move the chart, in screen pixels.
+
+        Args:
+            dx: How far to scroll right; negative scrolls left.
+            dy: How far to scroll down; negative scrolls up.
+        """
+        hbar, vbar = self.horizontalScrollBar(), self.verticalScrollBar()
+        hbar.setValue(hbar.value() + round(dx))
+        vbar.setValue(vbar.value() + round(dy))
+
+    def cell_at(self, point: QPointF) -> tuple[int, int] | None:
+        """Return the cell at a point of the view.
+
+        Args:
+            point: Point in view coordinates.
+
+        Returns:
+            Row and column, counted from 0, or None outside the chart.
+        """
+        if self._chart is None:
+            return None
+        origin = self._origin()
+        col = math.floor((point.x() - origin.x()) / self._cell)
+        row = math.floor((point.y() - origin.y()) / self._cell)
+        if 0 <= row < self._chart.grid.rows and 0 <= col < self._chart.grid.cols:
+            return row, col
+        return None
+
+    def cell_rect(self, row: int, col: int) -> QRectF:
+        """Return where a cell is drawn in the view.
+
+        Args:
+            row: Row, counted from 0.
+            col: Column, counted from 0.
+
+        Returns:
+            The cell rectangle, in view coordinates.
+        """
+        origin = self._origin()
+        return QRectF(
+            origin.x() + col * self._cell,
+            origin.y() + row * self._cell,
+            self._cell,
+            self._cell,
+        )
+
+    def _chart_size(self) -> tuple[float, float]:
+        if self._chart is None:
+            return 0.0, 0.0
+        return self._chart.grid.cols * self._cell, self._chart.grid.rows * self._cell
+
+    def _origin(self) -> QPointF:
+        """Top-left corner of the chart, in view coordinates."""
+        width, height = self._chart_size()
+        view = self.viewport().size()
+        if width + 2 * MARGIN <= view.width():
+            x = (view.width() - width) / 2
+        else:
+            x = MARGIN - self.horizontalScrollBar().value()
+        if height + 2 * MARGIN <= view.height():
+            y = (view.height() - height) / 2
+        else:
+            y = MARGIN - self.verticalScrollBar().value()
+        return QPointF(x, y)
+
+    def _fit_cell(self) -> float:
+        if self._chart is None:
+            return 1.0
+        view = self.viewport().size()
+        fit = min(
+            (view.width() - 2 * MARGIN) / self._chart.grid.cols,
+            (view.height() - 2 * MARGIN) / self._chart.grid.rows,
+        )
+        return min(max(fit, 0.25), MAX_CELL)
+
+    def _min_cell(self) -> float:
+        return max(0.25, self._fit_cell() * MIN_FIT_SHARE)
+
+    def _update_bars(self) -> None:
+        width, height = self._chart_size()
+        view = self.viewport().size()
+        for bar, content, side in (
+            (self.horizontalScrollBar(), width, view.width()),
+            (self.verticalScrollBar(), height, view.height()),
+        ):
+            bar.setPageStep(max(side, 1))
+            bar.setRange(0, max(0, math.ceil(content + 2 * MARGIN - side)))
+
+    def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802 (Qt name)
+        """Repaint after the scroll bars move.
+
+        Args:
+            dx: Horizontal change, unused.
+            dy: Vertical change, unused.
+        """
+        self.viewport().update()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
+        """Keep the whole chart in sight until the person zooms.
+
+        Args:
+            event: The resize event.
+        """
+        super().resizeEvent(event)
+        if self._fitted:
+            self._cell = self._fit_cell()
+        self._update_bars()
+
+    def viewportEvent(self, event: QEvent) -> bool:  # noqa: N802 (Qt name)
+        """Zoom with a pinch on trackpads that send gestures.
+
+        Args:
+            event: An event of the view.
+
+        Returns:
+            Whether the event was handled.
+        """
+        if (
+            isinstance(event, QNativeGestureEvent)
+            and event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture
+        ):
+            self.zoom_by(1 + event.value(), event.position())
+            return True
+        return super().viewportEvent(event)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 (Qt name)
+        """Ctrl zooms, Shift scrolls sideways, a trackpad scrolls both ways.
+
+        Args:
+            event: The wheel event.
+        """
+        event.accept()
+        angle = event.angleDelta()
+        modifiers = event.modifiers()
+        if modifiers & Qt.KeyboardModifier.ControlModifier:
+            amount = angle.y() or angle.x()
+            if amount:
+                self.zoom_by(ZOOM_STEP ** (amount / WHEEL_NOTCH), event.position())
+            return
+        pixels = event.pixelDelta()
+        dx: float
+        dy: float
+        if not pixels.isNull():
+            dx, dy = -pixels.x(), -pixels.y()
+        else:
+            dx = -angle.x() / WHEEL_NOTCH * NOTCH_PIXELS
+            dy = -angle.y() / WHEEL_NOTCH * NOTCH_PIXELS
+        if modifiers & Qt.KeyboardModifier.ShiftModifier and not dx:
+            # Some systems turn Shift and the wheel into a sideways wheel.
+            dx, dy = dy, 0
+        self.scroll_by(dx, dy)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt name)
+        """Zoom with "+" and "-"; the arrow keys scroll.
+
+        Args:
+            event: The key event.
+        """
+        key = event.key()
+        if key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+            self.zoom_in()
+        elif key in (Qt.Key.Key_Minus, Qt.Key.Key_Underscore):
+            self.zoom_out()
+        else:
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt name)
+        """Start dragging the chart with the middle button.
+
+        Args:
+            event: The mouse event.
+        """
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._drag_from = event.position().toPoint()
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt name)
+        """Follow the pointer, and drag the chart while the middle button is down.
+
+        Args:
+            event: The mouse event.
+        """
+        point = event.position()
+        if self._drag_from is not None:
+            here = point.toPoint()
+            self.scroll_by(
+                self._drag_from.x() - here.x(), self._drag_from.y() - here.y()
+            )
+            self._drag_from = here
+        self._set_hovered(self.cell_at(point))
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt name)
+        """Stop dragging the chart.
+
+        Args:
+            event: The mouse event.
+        """
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._drag_from = None
+            self.viewport().unsetCursor()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt name)
+        """Forget the cell under the pointer.
+
+        Args:
+            event: The leave event.
+        """
+        self._set_hovered(None)
+        super().leaveEvent(event)
+
+    def _set_hovered(self, cell: tuple[int, int] | None) -> None:
+        if cell != self._hovered:
+            self._hovered = cell
+            self.hovered.emit(cell)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt name)
+        """Paint the cells in sight, the grid, the symbols and the numbers.
+
+        Args:
+            event: The paint event.
+        """
+        painter = QPainter(self.viewport())
+        painter.fillRect(self.viewport().rect(), QColor(BACKGROUND))
+        chart = self._chart
+        if chart is None:
+            painter.end()
+            return
+        cols, rows = chart.grid.cols, chart.grid.rows
+        cell = self._cell
+        origin = self._origin()
+        view = self.viewport().size()
+        col0 = max(0, math.floor(-origin.x() / cell))
+        col1 = min(cols, math.ceil((view.width() - origin.x()) / cell))
+        row0 = max(0, math.floor(-origin.y() / cell))
+        row1 = min(rows, math.ceil((view.height() - origin.y()) / cell))
+        if col0 < col1 and row0 < row1:
+            painter.drawImage(
+                QRectF(
+                    origin.x() + col0 * cell,
+                    origin.y() + row0 * cell,
+                    (col1 - col0) * cell,
+                    (row1 - row0) * cell,
+                ),
+                self._image,
+                QRectF(col0, row0, col1 - col0, row1 - row0),
+            )
+            if cell >= SYMBOL_MIN_CELL:
+                self._paint_symbols(painter, origin, (row0, row1), (col0, col1))
+            if cell >= GRID_MIN_CELL:
+                self._paint_grid(painter, origin, (row0, row1), (col0, col1))
+        self._paint_numbers(painter, origin, (row0, row1), (col0, col1))
+        painter.end()
+
+    def _paint_grid(
+        self,
+        painter: QPainter,
+        origin: QPointF,
+        rows: tuple[int, int],
+        cols: tuple[int, int],
+    ) -> None:
+        cell = self._cell
+        top, bottom = origin.y() + rows[0] * cell, origin.y() + rows[1] * cell
+        left, right = origin.x() + cols[0] * cell, origin.x() + cols[1] * cell
+        lines = [
+            QLineF(origin.x() + col * cell, top, origin.x() + col * cell, bottom)
+            for col in range(cols[0], cols[1] + 1)
+        ]
+        lines += [
+            QLineF(left, origin.y() + row * cell, right, origin.y() + row * cell)
+            for row in range(rows[0], rows[1] + 1)
+        ]
+        painter.setPen(QPen(GRID_LINE, 0))
+        painter.drawLines(lines)
+
+    def _paint_symbols(
+        self,
+        painter: QPainter,
+        origin: QPointF,
+        rows: tuple[int, int],
+        cols: tuple[int, int],
+    ) -> None:
+        chart = self._chart
+        if chart is None:
+            return
+        glyphs = self._glyphs_for(painter)
+        cell = self._cell
+        for row in range(*rows):
+            y = origin.y() + row * cell
+            line = chart.cells[row]
+            for col in range(*cols):
+                glyph = glyphs.get(line[col])
+                if glyph is not None:
+                    painter.drawPixmap(QPointF(origin.x() + col * cell, y), glyph)
+
+    def _glyphs_for(self, painter: QPainter) -> dict[int, QPixmap]:
+        """One picture per color with its symbol, at the current zoom."""
+        chart = self._chart
+        size = math.ceil(self._cell)
+        if chart is None or size == self._glyph_size:
+            return self._glyphs
+        ratio = painter.device().devicePixelRatioF() or 1.0
+        font = QFont(self.font())
+        font.setPixelSize(max(6, round(self._cell * 0.65)))
+        glyphs: dict[int, QPixmap] = {}
+        for index, color in enumerate(chart.colors):
+            if color.fabric or not color.symbol:
+                continue
+            pixmap = QPixmap(round(size * ratio), round(size * ratio))
+            pixmap.setDevicePixelRatio(ratio)
+            pixmap.fill(Qt.GlobalColor.transparent)
+            glyph_painter = QPainter(pixmap)
+            glyph_painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            glyph_painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+            glyph_painter.setFont(font)
+            glyph_painter.setPen(self._inks[index])
+            glyph_painter.drawText(
+                QRectF(0, 0, self._cell, self._cell),
+                Qt.AlignmentFlag.AlignCenter,
+                color.symbol,
+            )
+            glyph_painter.end()
+            glyphs[index] = pixmap
+        self._glyphs = glyphs
+        self._glyph_size = size
+        return glyphs
+
+    def _paint_numbers(
+        self,
+        painter: QPainter,
+        origin: QPointF,
+        rows: tuple[int, int],
+        cols: tuple[int, int],
+    ) -> None:
+        """Number the rows on the left and the columns on top.
+
+        The numbers sit next to the chart; when the chart is scrolled past
+        an edge they stay on that edge of the view, over a band.
+        """
+        cell = self._cell
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        painter.setFont(font)
+        band = QColor(BACKGROUND)
+        band.setAlpha(255)
+        view = self.viewport().size()
+
+        top = origin.y() - NUMBER_GAP - NUMBER_HEIGHT
+        if top < 2:
+            top = 2
+            painter.fillRect(QRectF(0, 0, view.width(), top + NUMBER_HEIGHT + 2), band)
+        left = origin.x() - NUMBER_GAP - NUMBER_WIDTH
+        if left < 2:
+            left = 2
+            painter.fillRect(QRectF(0, 0, left + NUMBER_WIDTH + 2, view.height()), band)
+
+        painter.setPen(QColor(MUTED))
+        metrics = painter.fontMetrics()
+        last_right = -math.inf
+        for number in edge_numbers(self._chart.grid.cols if self._chart else 0):
+            col = number - 1
+            if not cols[0] <= col < cols[1]:
+                continue
+            width = metrics.horizontalAdvance(str(number)) + 4
+            center = origin.x() + (col + 0.5) * cell
+            if center - width / 2 < last_right or center < left + NUMBER_WIDTH:
+                continue
+            painter.drawText(
+                QRectF(center - width / 2, top, width, NUMBER_HEIGHT),
+                Qt.AlignmentFlag.AlignCenter,
+                str(number),
+            )
+            last_right = center + width / 2
+        last_bottom = -math.inf
+        for number in edge_numbers(self._chart.grid.rows if self._chart else 0):
+            row = number - 1
+            if not rows[0] <= row < rows[1]:
+                continue
+            middle = origin.y() + (row + 0.5) * cell
+            if middle - NUMBER_HEIGHT / 2 < last_bottom or middle < top + NUMBER_HEIGHT:
+                continue
+            painter.drawText(
+                QRectF(left, middle - NUMBER_HEIGHT / 2, NUMBER_WIDTH, NUMBER_HEIGHT),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                str(number),
+            )
+            last_bottom = middle + NUMBER_HEIGHT / 2
