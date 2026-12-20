@@ -199,6 +199,7 @@ class MainWindow(QMainWindow):
             )
             self.project_page.show_project(project.name, project.designer)
         self.show_screen(Screen.PROJECT)
+        self.project_page.show_chart(self.chart)
 
     def _show_details(self) -> None:
         """Fill the last import step with a name and the folders to choose."""
@@ -234,6 +235,7 @@ class MainWindow(QMainWindow):
         if self._projects_presenter is not None:
             self._projects_presenter.refresh()
         self.show_screen(Screen.PROJECT)
+        self.project_page.show_chart(chart)
 
     def _edit_credit(self) -> None:
         if self._projects is None or self._project is None:
