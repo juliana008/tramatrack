@@ -1,5 +1,6 @@
 """Projects saved in the SQLite database (ADR 002)."""
 
+import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -42,6 +43,26 @@ def _to_project(row: Sequence[Any]) -> Project:
         last_accessed_at=_to_moment(last_accessed_at),
         status=ProjectStatus(status),
         designer=DesignerCredit(str(designer_name), str(designer_source)),
+    )
+
+
+def _copy_chart(conn: sqlite3.Connection, source_id: int, target_id: int) -> None:
+    """Copy the chart rows of one project to another, in the open transaction."""
+    conn.execute(
+        "INSERT INTO chart SELECT ?, cols, rows, top_left_x, top_left_y, "
+        "top_right_x, top_right_y, bottom_right_x, bottom_right_y, "
+        "bottom_left_x, bottom_left_y, cells FROM chart WHERE project_id = ?",
+        (target_id, source_id),
+    )
+    conn.execute(
+        "INSERT INTO chart_color SELECT ?, position, name, red, green, blue, "
+        "symbol, brand, code, fabric FROM chart_color WHERE project_id = ?",
+        (target_id, source_id),
+    )
+    conn.execute(
+        "INSERT INTO chart_half SELECT ?, row, col, color "
+        "FROM chart_half WHERE project_id = ?",
+        (target_id, source_id),
     )
 
 
@@ -145,6 +166,7 @@ class SqliteProjectRepository:
         The copy is never in the trash and is in the same folder as the
         source. Tables added for later requirements
         must copy their rows for the project here, in the same transaction.
+        The chart of the source, if it has one, is copied too.
 
         Args:
             source_id: Identifier of the project to copy.
@@ -169,6 +191,7 @@ class SqliteProjectRepository:
             if row is None:
                 msg = f"no project with id {source_id}"
                 raise LookupError(msg)
+            _copy_chart(conn, source_id, int(row[0]))
         return _to_project(row)
 
     def move_to_trash(self, project_id: int, trashed_at: datetime) -> None:

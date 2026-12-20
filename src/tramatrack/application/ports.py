@@ -7,6 +7,7 @@ from typing import Protocol
 
 from tramatrack.domain.folder import Folder
 from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
+from tramatrack.domain.stitch_chart import StitchChart
 
 
 class ProjectRepository(Protocol):
@@ -227,5 +228,29 @@ class ProjectFiles(Protocol):
 
         Args:
             project_id: Project whose files are deleted.
+        """
+        ...
+
+
+class ChartRepository(Protocol):
+    """Where the chart of each project is saved (ADR 003)."""
+
+    def save(self, project_id: int, chart: StitchChart) -> None:
+        """Save the chart of a project, replacing any earlier one.
+
+        Args:
+            project_id: Identifier of the project.
+            chart: The chart to keep.
+        """
+        ...
+
+    def load(self, project_id: int) -> StitchChart | None:
+        """Return the chart saved for a project.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Returns:
+            The chart, or None when the project has none.
         """
         ...
