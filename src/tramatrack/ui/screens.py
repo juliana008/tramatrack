@@ -940,6 +940,8 @@ class ProjectPage(QWidget):
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt name)
         """Key 0 shows the whole chart and Esc all colors, wherever the focus is.
 
+        While an area is being selected, Esc cancels only the area.
+
         Args:
             event: The key event.
         """
@@ -948,7 +950,10 @@ class ProjectPage(QWidget):
             event.accept()
             return
         if event.key() == Qt.Key.Key_Escape:
-            self.color_cards.set_active(None)
+            if self.chart_view.selecting_area:
+                self.chart_view.cancel_area()
+            else:
+                self.color_cards.set_active(None)
             event.accept()
             return
         super().keyPressEvent(event)
