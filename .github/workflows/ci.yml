@@ -41,4 +41,6 @@ jobs:
       - run: pytest --cov=tramatrack --cov-report=term
         env:
           QT_QPA_PLATFORM: offscreen
-      - run: pip-audit --skip-editable
+      # CVE-2026-137940: Pillow < 13.1.0, integer overflow in ImageMath.
+      # TramaTrack does not use ImageMath. Remove the ignore once Pillow 13.1.0 is available.
+      - run: pip-audit --skip-editable --ignore-vuln CVE-2026-137940
