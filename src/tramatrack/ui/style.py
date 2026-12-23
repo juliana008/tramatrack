@@ -413,6 +413,19 @@ QPushButton[role="header"] {{
     padding: 0 14px;
     border: 1px solid {CONTROL_BORDER};
 }}
+QPushButton[role="segment"] {{
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0 14px;
+    border: 1px solid {CONTROL_BORDER};
+    border-radius: 0;
+    background: {SURFACE};
+}}
+QPushButton[role="segment"]:checked {{
+    background: {FOCUS};
+    color: #FFFFFF;
+    font-weight: 700;
+}}
 QPushButton[role="panel"] {{
     min-height: 42px;
     max-height: 42px;
