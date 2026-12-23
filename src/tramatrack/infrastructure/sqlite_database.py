@@ -84,6 +84,18 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (project_id, row, col)
     ) WITHOUT ROWID;
     """,
+    # 8: where the person left the chart (RF26), one row per project.
+    """
+    CREATE TABLE view_state (
+        project_id INTEGER PRIMARY KEY REFERENCES project (id) ON DELETE CASCADE,
+        mode TEXT NOT NULL,
+        fitted INTEGER NOT NULL CHECK (fitted IN (0, 1)),
+        cell_size REAL NOT NULL,
+        center_col REAL NOT NULL,
+        center_row REAL NOT NULL,
+        active_color INTEGER
+    );
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

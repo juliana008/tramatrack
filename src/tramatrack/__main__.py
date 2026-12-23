@@ -11,6 +11,7 @@ from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid
 from tramatrack.application.progress import KeepProgress, MeasureProgress
 from tramatrack.application.projects import ManageProjects
+from tramatrack.application.view_state import KeepViewState
 from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.image_reader import ImageChartReader
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
@@ -25,6 +26,9 @@ from tramatrack.infrastructure.sqlite_progress_repository import (
 )
 from tramatrack.infrastructure.sqlite_project_repository import (
     SqliteProjectRepository,
+)
+from tramatrack.infrastructure.sqlite_view_state_repository import (
+    SqliteViewStateRepository,
 )
 from tramatrack.ui.main_window import MainWindow
 
@@ -57,6 +61,7 @@ def main() -> None:
             ),
             chart_opener=OpenChart(chart_repository),
             progress_keeper=KeepProgress(progress_repository),
+            view_keeper=KeepViewState(SqliteViewStateRepository(database)),
         )
         window.show()
         code = app.exec()
