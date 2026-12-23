@@ -19,6 +19,7 @@ from tramatrack.ui.chart_view import (
     edge_numbers,
     hover_text,
     ink_for,
+    is_heavy_line,
 )
 from tramatrack.ui.screens import ProjectPage
 
@@ -74,6 +75,27 @@ def test_edge_numbers_are_one_and_every_tenth() -> None:
     assert edge_numbers(40) == [1, 10, 20, 30, 40]
     assert edge_numbers(5) == [1]
     assert edge_numbers(0) == []
+
+
+def test_every_tenth_line_and_the_border_are_heavy() -> None:
+    assert [i for i in range(0, 26) if is_heavy_line(i, 25)] == [0, 10, 20, 25]
+    assert not is_heavy_line(5, 25)
+
+
+def test_arrows_mark_the_center_on_the_four_sides(qapp: QApplication) -> None:
+    view = _view(_chart(40, 30), (400, 300))
+    QApplication.processEvents()
+    image = view.viewport().grab().toImage()
+    cx, cy = image.width() // 2, image.height() // 2
+    arrow = QColor("#8C8172")
+
+    def has_arrow(points: list[tuple[int, int]]) -> bool:
+        return any(image.pixelColor(x, y) == arrow for x, y in points)
+
+    column = [(cx, y) for y in range(0, image.height())]
+    row = [(x, cy) for x in range(0, image.width())]
+    assert has_arrow(column)
+    assert has_arrow(row)
 
 
 def test_hover_text_names_the_cell() -> None:

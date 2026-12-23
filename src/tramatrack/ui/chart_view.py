@@ -23,6 +23,7 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPen,
     QPixmap,
+    QPolygonF,
     QResizeEvent,
     QWheelEvent,
 )
@@ -41,9 +42,18 @@ LIGHT_INK = "#FFFFFF"
 GRID_LINE = QColor(0, 0, 0, 140)
 """Thin grid line: black at 55% opacity."""
 
+HEAVY_LINE = QColor(0, 0, 0)
+"""Every tenth grid line and the outer border: solid black."""
+ARROW = "#8C8172"
+"""Color of the center arrows."""
+ARROW_SIZE = 6
+"""Height of a center arrow, in screen pixels."""
+HEAVY_MIN_STEP = 8.0
+"""Tenth lines are drawn while ten cells span at least this many pixels."""
+
 MARGIN = 40
 """Space around the chart, in screen pixels, for the edge numbers."""
-NUMBER_GAP = 6
+NUMBER_GAP = 9
 """Space between the chart and its edge numbers."""
 NUMBER_HEIGHT = 16
 """Height of a column number."""
@@ -130,6 +140,19 @@ def edge_numbers(count: int) -> list[int]:
         The numbers, counted from 1.
     """
     return [1, *range(NUMBER_EVERY, count + 1, NUMBER_EVERY)][: max(count, 0)]
+
+
+def is_heavy_line(index: int, count: int) -> bool:
+    """Tell whether a grid line is drawn thick.
+
+    Args:
+        index: Position of the line, from 0 (the outer edge) to count.
+        count: Number of rows or columns.
+
+    Returns:
+        True for the outer border and every tenth line.
+    """
+    return index in (0, count) or index % NUMBER_EVERY == 0
 
 
 def chart_image(chart: StitchChart) -> QImage:
@@ -520,8 +543,8 @@ class ChartView(QAbstractScrollArea):
             )
             if cell >= SYMBOL_MIN_CELL:
                 self._paint_symbols(painter, origin, (row0, row1), (col0, col1))
-            if cell >= GRID_MIN_CELL:
-                self._paint_grid(painter, origin, (row0, row1), (col0, col1))
+            self._paint_grid(painter, origin, (row0, row1), (col0, col1))
+        self._paint_arrows(painter, origin)
         self._paint_numbers(painter, origin, (row0, row1), (col0, col1))
         painter.end()
 
@@ -532,19 +555,66 @@ class ChartView(QAbstractScrollArea):
         rows: tuple[int, int],
         cols: tuple[int, int],
     ) -> None:
+        chart = self._chart
+        if chart is None:
+            return
         cell = self._cell
+        n_rows, n_cols = chart.grid.rows, chart.grid.cols
         top, bottom = origin.y() + rows[0] * cell, origin.y() + rows[1] * cell
         left, right = origin.x() + cols[0] * cell, origin.x() + cols[1] * cell
-        lines = [
-            QLineF(origin.x() + col * cell, top, origin.x() + col * cell, bottom)
-            for col in range(cols[0], cols[1] + 1)
-        ]
-        lines += [
-            QLineF(left, origin.y() + row * cell, right, origin.y() + row * cell)
-            for row in range(rows[0], rows[1] + 1)
-        ]
+        thin: list[QLineF] = []
+        heavy: list[QLineF] = []
+        if cell >= GRID_MIN_CELL or cell * NUMBER_EVERY >= HEAVY_MIN_STEP:
+            for col in range(cols[0], cols[1] + 1):
+                x = origin.x() + col * cell
+                line = QLineF(x, top, x, bottom)
+                if is_heavy_line(col, n_cols):
+                    heavy.append(line)
+                elif cell >= GRID_MIN_CELL:
+                    thin.append(line)
+            for row in range(rows[0], rows[1] + 1):
+                y = origin.y() + row * cell
+                line = QLineF(left, y, right, y)
+                if is_heavy_line(row, n_rows):
+                    heavy.append(line)
+                elif cell >= GRID_MIN_CELL:
+                    thin.append(line)
         painter.setPen(QPen(GRID_LINE, 0))
-        painter.drawLines(lines)
+        painter.drawLines(thin)
+        painter.setPen(QPen(HEAVY_LINE, 2))
+        painter.drawLines(heavy)
+
+    def _paint_arrows(self, painter: QPainter, origin: QPointF) -> None:
+        """Small triangles on the four sides, pointing at the middle row and column."""
+        chart = self._chart
+        if chart is None:
+            return
+        width, height = self._chart_size()
+        mid_x = origin.x() + width / 2
+        mid_y = origin.y() + height / 2
+        left, top = origin.x() - 2, origin.y() - 2
+        right, bottom = origin.x() + width + 2, origin.y() + height + 2
+        half = ARROW_SIZE * 0.8
+        size = ARROW_SIZE
+        triangles = [
+            ((mid_x - half, top - size), (mid_x + half, top - size), (mid_x, top)),
+            (
+                (mid_x - half, bottom + size),
+                (mid_x + half, bottom + size),
+                (mid_x, bottom),
+            ),
+            ((left - size, mid_y - half), (left - size, mid_y + half), (left, mid_y)),
+            (
+                (right + size, mid_y - half),
+                (right + size, mid_y + half),
+                (right, mid_y),
+            ),
+        ]
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(ARROW))
+        for points in triangles:
+            painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y in points]))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
 
     def _paint_symbols(
         self,
