@@ -31,7 +31,8 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QAbstractScrollArea, QFrame, QWidget
 
 from tramatrack.domain.colors import Rgb
-from tramatrack.domain.stitch_chart import StitchChart
+from tramatrack.domain.progress import StitchProgress
+from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.ui.style import BACKGROUND, MUTED
 
 FABRIC = "#E9E2D4"
@@ -42,6 +43,12 @@ LIGHT_INK = "#FFFFFF"
 """Symbol color on dark cells."""
 SYMBOL_ONLY_CELL = "#FFFFFF"
 """Cell color in the symbols-only mode."""
+DONE_BASE = (0xFB, 0xF8, 0xF3)
+"""Color a done stitch is mixed with (#FBF8F3)."""
+DONE_MIX = 0.25
+"""Share of the thread color kept in a done stitch."""
+DONE_LINE = QColor(46, 42, 38, 140)
+"""Thin diagonal line over a done stitch: rgba(46, 42, 38, 0.55)."""
 GRID_LINE = QColor(0, 0, 0, 140)
 """Thin grid line: black at 55% opacity."""
 
@@ -169,28 +176,65 @@ def is_heavy_line(index: int, count: int) -> bool:
     return index in (0, count) or index % NUMBER_EVERY == 0
 
 
-def chart_image(chart: StitchChart, mode: ViewMode = ViewMode.COLOR_SYMBOLS) -> QImage:
+def done_color(rgb: Rgb) -> Rgb:
+    """Return the color of a done stitch: the thread color mixed 25% with #FBF8F3.
+
+    Args:
+        rgb: Thread color.
+
+    Returns:
+        The washed-out color.
+    """
+    return (
+        round(rgb[0] * DONE_MIX + DONE_BASE[0] * (1 - DONE_MIX)),
+        round(rgb[1] * DONE_MIX + DONE_BASE[1] * (1 - DONE_MIX)),
+        round(rgb[2] * DONE_MIX + DONE_BASE[2] * (1 - DONE_MIX)),
+    )
+
+
+def cell_rgb(color: ChartColor, mode: ViewMode, done: bool = False) -> Rgb:
+    """Return the fill color of a cell in a view mode.
+
+    Args:
+        color: Color of the cell.
+        mode: View mode; in the symbols-only mode every cell is white.
+        done: Whether the stitch is done.
+
+    Returns:
+        The RGB of the cell.
+    """
+    if color.fabric:
+        fabric = QColor(SYMBOL_ONLY_CELL if mode is ViewMode.SYMBOLS else FABRIC)
+        return fabric.red(), fabric.green(), fabric.blue()
+    if mode is ViewMode.SYMBOLS:
+        return DONE_BASE if done else (255, 255, 255)
+    return done_color(color.rgb) if done else color.rgb
+
+
+def chart_image(
+    chart: StitchChart,
+    mode: ViewMode = ViewMode.COLOR_SYMBOLS,
+    progress: StitchProgress | None = None,
+) -> QImage:
     """Draw the chart with one pixel per cell, fabric in its own color.
 
     Args:
         chart: The chart.
         mode: View mode; in the symbols-only mode every cell is white.
+        progress: The stitches done, drawn washed out; None for none.
 
     Returns:
         An image as wide as the columns and as tall as the rows.
     """
-    fabric = QColor(SYMBOL_ONLY_CELL if mode is ViewMode.SYMBOLS else FABRIC)
     palette = np.array(
-        [
-            (fabric.red(), fabric.green(), fabric.blue())
-            if color.fabric or mode is ViewMode.SYMBOLS
-            else color.rgb
-            for color in chart.colors
-        ],
-        dtype=np.uint8,
+        [cell_rgb(color, mode) for color in chart.colors], dtype=np.uint8
     ).reshape(-1, 3)
     cells = np.array(chart.cells, dtype=np.intp).reshape(chart.grid.rows, -1)
     pixels = np.ascontiguousarray(palette[cells])
+    if progress is not None and progress.done_count:
+        washed = [cell_rgb(color, mode, done=True) for color in chart.colors]
+        for row, col in progress.done_cells():
+            pixels[row, col] = washed[chart.cells[row][col]]
     height, width = pixels.shape[:2]
     image = QImage(pixels.data, width, height, 3 * width, QImage.Format.Format_RGB888)
     return image.copy()
@@ -208,6 +252,8 @@ class ChartView(QAbstractScrollArea):
 
     hovered = Signal(object)
     """Emitted with the (row, col) under the pointer, or None when it leaves."""
+    marked = Signal()
+    """Emitted after a click or a drag changed some stitches."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         """Start empty, fitted, with the pointer followed.
@@ -232,11 +278,18 @@ class ChartView(QAbstractScrollArea):
         self._fitted = True
         self._hovered: tuple[int, int] | None = None
         self._drag_from: QPoint | None = None
+        self._progress: StitchProgress | None = None
+        self._marking: bool | None = None
 
     @property
     def chart(self) -> StitchChart | None:
         """The chart shown, or None."""
         return self._chart
+
+    @property
+    def progress(self) -> StitchProgress | None:
+        """The stitches marked as done, or None without a chart."""
+        return self._progress
 
     @property
     def view_mode(self) -> ViewMode:
@@ -260,6 +313,8 @@ class ChartView(QAbstractScrollArea):
             chart: The chart, or None to show nothing.
         """
         self._chart = chart
+        self._progress = None if chart is None else StitchProgress(chart)
+        self._marking = None
         self._rebuild()
         self._set_hovered(None)
         self.fit()
@@ -279,7 +334,11 @@ class ChartView(QAbstractScrollArea):
     def _rebuild(self) -> None:
         """Prepare the cell image and the symbol inks for the chart and mode."""
         chart = self._chart
-        self._image = QImage() if chart is None else chart_image(chart, self._mode)
+        self._image = (
+            QImage()
+            if chart is None
+            else chart_image(chart, self._mode, self._progress)
+        )
         if chart is None:
             self._inks = []
         elif self._mode is ViewMode.SYMBOLS:
@@ -508,7 +567,37 @@ class ChartView(QAbstractScrollArea):
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
             return
+        if event.button() == Qt.MouseButton.LeftButton and self._progress is not None:
+            cell = self.cell_at(event.position())
+            if cell is not None:
+                self._start_marking(*cell)
+            event.accept()
+            return
         super().mousePressEvent(event)
+
+    def _start_marking(self, row: int, col: int) -> None:
+        """Toggle the cell under the pointer; a drag repeats the new value."""
+        progress = self._progress
+        if progress is None:
+            return
+        value = progress.toggle(row, col)
+        if value is None:
+            return
+        self._marking = value
+        self._repaint_cell(row, col)
+        self.marked.emit()
+
+    def _repaint_cell(self, row: int, col: int) -> None:
+        """Redraw one cell after its state changed."""
+        chart, progress = self._chart, self._progress
+        if chart is None or progress is None:
+            return
+        color = chart.colors[chart.cells[row][col]]
+        r, g, b = cell_rgb(color, self._mode, progress.is_done(row, col))
+        self._image.setPixelColor(col, row, QColor(r, g, b))
+        self.viewport().update(
+            self.cell_rect(row, col).toAlignedRect().adjusted(-2, -2, 2, 2)
+        )
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt name)
         """Follow the pointer, and drag the chart while the middle button is down.
@@ -523,7 +612,16 @@ class ChartView(QAbstractScrollArea):
                 self._drag_from.x() - here.x(), self._drag_from.y() - here.y()
             )
             self._drag_from = here
-        self._set_hovered(self.cell_at(point))
+        cell = self.cell_at(point)
+        if (
+            self._marking is not None
+            and self._progress is not None
+            and cell is not None
+            and self._progress.set_done(*cell, self._marking)
+        ):
+            self._repaint_cell(*cell)
+            self.marked.emit()
+        self._set_hovered(cell)
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt name)
@@ -535,6 +633,10 @@ class ChartView(QAbstractScrollArea):
         if event.button() == Qt.MouseButton.MiddleButton:
             self._drag_from = None
             self.viewport().unsetCursor()
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._marking = None
             event.accept()
             return
         super().mouseReleaseEvent(event)
@@ -586,6 +688,8 @@ class ChartView(QAbstractScrollArea):
             )
             if cell >= SYMBOL_MIN_CELL and self._mode is not ViewMode.ORIGINAL:
                 self._paint_symbols(painter, origin, (row0, row1), (col0, col1))
+            if cell >= GRID_MIN_CELL:
+                self._paint_done_lines(painter, origin, (row0, row1), (col0, col1))
             self._paint_grid(painter, origin, (row0, row1), (col0, col1))
         self._paint_arrows(painter, origin)
         self._paint_numbers(painter, origin, (row0, row1), (col0, col1))
@@ -626,6 +730,28 @@ class ChartView(QAbstractScrollArea):
         painter.drawLines(thin)
         painter.setPen(QPen(HEAVY_LINE, 2))
         painter.drawLines(heavy)
+
+    def _paint_done_lines(
+        self,
+        painter: QPainter,
+        origin: QPointF,
+        rows: tuple[int, int],
+        cols: tuple[int, int],
+    ) -> None:
+        """A thin diagonal line over every done stitch in sight."""
+        progress = self._progress
+        if progress is None or not progress.done_count:
+            return
+        cell = self._cell
+        lines: list[QLineF] = []
+        for row in range(*rows):
+            y = origin.y() + row * cell
+            for col in range(*cols):
+                if progress.is_done(row, col):
+                    x = origin.x() + col * cell
+                    lines.append(QLineF(x, y + cell, x + cell, y))
+        painter.setPen(QPen(DONE_LINE, 1))
+        painter.drawLines(lines)
 
     def _paint_arrows(self, painter: QPainter, origin: QPointF) -> None:
         """Small triangles on the four sides, pointing at the middle row and column."""
@@ -671,12 +797,16 @@ class ChartView(QAbstractScrollArea):
             return
         glyphs = self._glyphs_for(painter)
         cell = self._cell
+        progress = self._progress
+        symbols_only = self._mode is ViewMode.SYMBOLS
         for row in range(*rows):
             y = origin.y() + row * cell
             line = chart.cells[row]
             for col in range(*cols):
                 glyph = glyphs.get(line[col])
-                if glyph is not None:
+                if glyph is not None and not (
+                    symbols_only and progress and progress.is_done(row, col)
+                ):
                     painter.drawPixmap(QPointF(origin.x() + col * cell, y), glyph)
 
     def _glyphs_for(self, painter: QPainter) -> dict[int, QPixmap]:
