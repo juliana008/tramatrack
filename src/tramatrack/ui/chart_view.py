@@ -51,6 +51,12 @@ DIM_OPACITY = 0.2
 """Opacity of the stitches of the colors that are not the active one."""
 DONE_LINE = QColor(46, 42, 38, 140)
 """Thin diagonal line over a done stitch: rgba(46, 42, 38, 0.55)."""
+AREA_BLUE = QColor("#2F6FB0")
+"""Border of the area being selected."""
+AREA_FILL = QColor(47, 111, 176, 36)
+"""Fill of the area being selected: rgba(47, 111, 176, 0.14)."""
+AREA_LABEL_HEIGHT = 22
+"""Height of the label above the area."""
 GRID_LINE = QColor(0, 0, 0, 140)
 """Thin grid line: black at 55% opacity."""
 
@@ -151,6 +157,23 @@ def hover_text(chart: StitchChart | None, cell: tuple[int, int] | None) -> str:
     if color.fabric:
         return f"{where} · tecido"
     return f"{where} · {color.symbol} {color.name}"
+
+
+def area_label(count: int, unmark: bool, color_name: str | None) -> str:
+    """Describe what an area selection will do, for the label above it.
+
+    Args:
+        count: Number of stitches that will change.
+        unmark: True when the area unmarks, False when it marks.
+        color_name: Name of the active color, or None for all colors.
+
+    Returns:
+        A text such as "Marcar 12 pontos (todas as cores)".
+    """
+    verb = "Desmarcar" if unmark else "Marcar"
+    noun = "ponto" if count == 1 else "pontos"
+    which = "todas as cores" if color_name is None else color_name.lower()
+    return f"{verb} {count} {noun} ({which})"
 
 
 def edge_numbers(count: int) -> list[int]:
@@ -319,6 +342,13 @@ class ChartView(QAbstractScrollArea):
         self._marking: bool | None = None
         self._mark_from: QPointF | None = None
         self._active: int | None = None
+        self._area: tuple[tuple[int, int], tuple[int, int]] | None = None
+        self._area_unmark = False
+
+    @property
+    def selecting_area(self) -> bool:
+        """Whether an area is being dragged out with Shift."""
+        return self._area is not None
 
     @property
     def active_color(self) -> int | None:
@@ -367,6 +397,7 @@ class ChartView(QAbstractScrollArea):
             self._progress = progress or StitchProgress(chart)
         self._marking = None
         self._mark_from = None
+        self._area = None
         self._active = None
         self._rebuild()
         self._set_hovered(None)
@@ -618,13 +649,16 @@ class ChartView(QAbstractScrollArea):
         self.scroll_by(dx, dy)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt name)
-        """Zoom with "+" and "-"; the arrow keys scroll.
+        """Zoom with "+" and "-"; the arrow keys scroll; Esc cancels an area.
 
         Args:
             event: The key event.
         """
         key = event.key()
-        if key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+        if key == Qt.Key.Key_Escape and self._area is not None:
+            self.cancel_area()
+            event.accept()
+        elif key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
             self.zoom_in()
         elif key in (Qt.Key.Key_Minus, Qt.Key.Key_Underscore):
             self.zoom_out()
@@ -643,6 +677,14 @@ class ChartView(QAbstractScrollArea):
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton and self._progress is not None:
+            modifiers = event.modifiers()
+            if modifiers & Qt.KeyboardModifier.ShiftModifier:
+                self._start_area(
+                    event.position(),
+                    unmark=bool(modifiers & Qt.KeyboardModifier.ControlModifier),
+                )
+                event.accept()
+                return
             cell = self.cell_at(event.position())
             if cell is not None:
                 self._start_marking(*cell)
@@ -650,6 +692,71 @@ class ChartView(QAbstractScrollArea):
             event.accept()
             return
         super().mousePressEvent(event)
+
+    def _clamped_cell(self, point: QPointF) -> tuple[int, int]:
+        """The cell under a point, or the nearest cell of the chart."""
+        chart = self._chart
+        if chart is None:
+            return 0, 0
+        origin = self._origin()
+        col = math.floor((point.x() - origin.x()) / self._cell)
+        row = math.floor((point.y() - origin.y()) / self._cell)
+        return (
+            min(max(row, 0), chart.grid.rows - 1),
+            min(max(col, 0), chart.grid.cols - 1),
+        )
+
+    def _start_area(self, point: QPointF, unmark: bool) -> None:
+        """Begin selecting an area; nothing changes until the button is released."""
+        if self._chart is None:
+            return
+        cell = self._clamped_cell(point)
+        self._area = (cell, cell)
+        self._area_unmark = unmark
+        self.viewport().update()
+
+    def cancel_area(self) -> None:
+        """Drop the area being selected, changing nothing."""
+        if self._area is not None:
+            self._area = None
+            self.viewport().update()
+
+    def _area_corners(self) -> tuple[tuple[int, int], tuple[int, int]] | None:
+        """Top-left and bottom-right cells of the area being selected."""
+        if self._area is None:
+            return None
+        (r0, c0), (r1, c1) = self._area
+        return (min(r0, r1), min(c0, c1)), (max(r0, r1), max(c0, c1))
+
+    def _finish_area(self) -> None:
+        """Apply the selected area and tell the others once."""
+        corners, progress = self._area_corners(), self._progress
+        unmark, active = self._area_unmark, self._active
+        self._area = None
+        self.viewport().update()
+        if corners is None or progress is None:
+            return
+        changed = progress.set_area(*corners, not unmark, active)
+        if not changed:
+            return
+        self._rebuild_pixels(changed)
+        self.marked.emit()
+
+    def _rebuild_pixels(self, cells: list[tuple[int, int]]) -> None:
+        """Redraw many cells at once after their state changed."""
+        chart, progress = self._chart, self._progress
+        if chart is None or progress is None:
+            return
+        for row, col in cells:
+            color = chart.colors[chart.cells[row][col]]
+            r, g, b = cell_rgb(
+                color,
+                self._mode,
+                progress.is_done(row, col),
+                self._is_dimmed(row, col),
+            )
+            self._image.setPixelColor(col, row, QColor(r, g, b))
+        self.viewport().update()
 
     def _start_marking(self, row: int, col: int) -> None:
         """Toggle the cell under the pointer; a drag repeats the new value."""
@@ -691,6 +798,9 @@ class ChartView(QAbstractScrollArea):
             )
             self._drag_from = here
         cell = self.cell_at(point)
+        if self._area is not None:
+            self._area = (self._area[0], self._clamped_cell(point))
+            self.viewport().update()
         self._mark_along(point)
         self._set_hovered(cell)
         super().mouseMoveEvent(event)
@@ -738,6 +848,8 @@ class ChartView(QAbstractScrollArea):
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton:
+            if self._area is not None:
+                self._finish_area()
             self._marking = None
             self._mark_from = None
             event.accept()
@@ -794,6 +906,7 @@ class ChartView(QAbstractScrollArea):
             if cell >= GRID_MIN_CELL:
                 self._paint_done_lines(painter, origin, (row0, row1), (col0, col1))
             self._paint_grid(painter, origin, (row0, row1), (col0, col1))
+        self._paint_area(painter, origin)
         self._paint_arrows(painter, origin)
         self._paint_numbers(painter, origin, (row0, row1), (col0, col1))
         painter.end()
@@ -833,6 +946,44 @@ class ChartView(QAbstractScrollArea):
         painter.drawLines(thin)
         painter.setPen(QPen(HEAVY_LINE, 2))
         painter.drawLines(heavy)
+
+    def _paint_area(self, painter: QPainter, origin: QPointF) -> None:
+        """The area being selected, with the label of what it will do."""
+        corners, chart, progress = self._area_corners(), self._chart, self._progress
+        if corners is None or chart is None or progress is None:
+            return
+        (r0, c0), (r1, c1) = corners
+        cell = self._cell
+        rect = QRectF(
+            origin.x() + c0 * cell,
+            origin.y() + r0 * cell,
+            (c1 - c0 + 1) * cell,
+            (r1 - r0 + 1) * cell,
+        )
+        painter.fillRect(rect, AREA_FILL)
+        pen = QPen(AREA_BLUE, 2)
+        if self._area_unmark:
+            pen.setStyle(Qt.PenStyle.DashLine)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(rect)
+        count = len(
+            progress.area_changes(*corners, not self._area_unmark, self._active)
+        )
+        name = None if self._active is None else chart.colors[self._active].name
+        text = area_label(count, self._area_unmark, name)
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        font.setBold(True)
+        painter.setFont(font)
+        width = painter.fontMetrics().horizontalAdvance(text) + 16
+        top = rect.top() - AREA_LABEL_HEIGHT - 4
+        if top < 0:
+            top = rect.top() + 4
+        label = QRectF(rect.left(), top, width, AREA_LABEL_HEIGHT)
+        painter.fillRect(label, AREA_BLUE)
+        painter.setPen(QColor("#FFFFFF"))
+        painter.drawText(label, Qt.AlignmentFlag.AlignCenter, text)
 
     def _paint_done_lines(
         self,

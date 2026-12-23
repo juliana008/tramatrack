@@ -155,6 +155,60 @@ class StitchProgress:
             self._done.discard((row, col))
         return True
 
+    def area_changes(
+        self,
+        top_left: tuple[int, int],
+        bottom_right: tuple[int, int],
+        done: bool,
+        color: int | None = None,
+    ) -> list[tuple[int, int]]:
+        """List the stitches of an area that marking or unmarking would change.
+
+        Args:
+            top_left: Row and column of one corner, counted from 0, inclusive.
+            bottom_right: Row and column of the opposite corner, inclusive.
+            done: The state the stitches would get.
+            color: Index of the only color to change; None for all colors.
+
+        Returns:
+            The (row, col) pairs that are stitches of the wanted color and not
+            in the wanted state yet. Fabric is never listed.
+        """
+        grid = self._chart.grid
+        rows = range(max(top_left[0], 0), min(bottom_right[0], grid.rows - 1) + 1)
+        cols = range(max(top_left[1], 0), min(bottom_right[1], grid.cols - 1) + 1)
+        return [
+            (row, col)
+            for row in rows
+            for col in cols
+            if self.can_mark(row, col)
+            and self.is_done(row, col) != done
+            and (color is None or self._color_of(row, col) == color)
+        ]
+
+    def set_area(
+        self,
+        top_left: tuple[int, int],
+        bottom_right: tuple[int, int],
+        done: bool,
+        color: int | None = None,
+    ) -> list[tuple[int, int]]:
+        """Mark or unmark the stitches of an area.
+
+        Args:
+            top_left: Row and column of one corner, counted from 0, inclusive.
+            bottom_right: Row and column of the opposite corner, inclusive.
+            done: The new state.
+            color: Index of the only color to change; None for all colors.
+
+        Returns:
+            The stitches that changed.
+        """
+        changed = self.area_changes(top_left, bottom_right, done, color)
+        for row, col in changed:
+            self.set_done(row, col, done)
+        return changed
+
     def toggle(self, row: int, col: int) -> bool | None:
         """Flip one stitch.
 

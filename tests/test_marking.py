@@ -9,10 +9,12 @@ from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.ui.chart_view import (
     ChartView,
     ViewMode,
+    area_label,
     chart_image,
     dim_color,
     done_color,
 )
+from tramatrack.ui.screens import ProjectPage
 
 COLORS = (
     ChartColor("Tecido", (240, 240, 240), "", fabric=True),
@@ -236,3 +238,166 @@ def test_active_color_fades_the_others_and_keeps_marking(qapp: QApplication) -> 
 
     assert view._image.pixelColor(2, 0) == QColor(179, 38, 46)
     assert view._image.pixelColor(1, 0) == QColor(*done_color((247, 245, 240)))
+
+
+SHIFT = Qt.KeyboardModifier.ShiftModifier
+CTRL_SHIFT = Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier
+
+
+def _drag_area(
+    view: ChartView,
+    start: tuple[int, int],
+    end: tuple[int, int],
+    modifier: Qt.KeyboardModifier = SHIFT,
+    release: bool = True,
+) -> None:
+    viewport = view.viewport()
+    QTest.mousePress(
+        viewport, Qt.MouseButton.LeftButton, modifier, pos=_at(view, *start)
+    )
+    QTest.mouseMove(viewport, _at(view, *end))
+    if release:
+        QTest.mouseRelease(
+            viewport, Qt.MouseButton.LeftButton, modifier, pos=_at(view, *end)
+        )
+
+
+def test_area_marks_only_stitches_of_every_color_without_an_active_one() -> None:
+    progress = StitchProgress(_chart())
+
+    changed = progress.set_area((0, 0), (1, 3), True)
+
+    expected = {(r, c) for r in range(2) for c in range(4) if progress.can_mark(r, c)}
+    assert set(changed) == expected
+    assert progress.done_cells() == expected
+    assert progress.area_changes((0, 0), (1, 3), True) == []
+    assert len(progress.area_changes((0, 0), (1, 3), False)) == len(expected)
+
+
+def test_area_only_changes_the_active_color_and_clips_to_the_chart() -> None:
+    progress = StitchProgress(_chart())
+
+    changed = progress.set_area((-3, -3), (99, 99), True, color=2)
+
+    assert changed
+    assert all(_chart().cells[r][c] == 2 for r, c in changed)
+    assert progress.count_of_color(2).done == progress.count_of_color(2).total
+    assert progress.count_of_color(1).done == 0
+
+
+def test_shift_drag_marks_the_area_on_release_and_emits_once(
+    qapp: QApplication,
+) -> None:
+    view = _view()
+    progress = view.progress
+    assert progress is not None
+    emitted: list[int] = []
+    view.marked.connect(lambda: emitted.append(1))
+
+    _drag_area(view, (0, 1), (1, 4), release=False)
+
+    assert view.selecting_area
+    assert progress.done_count == 0
+    QTest.mouseRelease(
+        view.viewport(), Qt.MouseButton.LeftButton, SHIFT, pos=_at(view, 1, 4)
+    )
+    assert not view.selecting_area
+    assert progress.done_cells() == {
+        (r, c) for r in range(2) for c in range(1, 5) if progress.can_mark(r, c)
+    }
+    assert emitted == [1]
+
+
+def test_ctrl_shift_drag_unmarks_the_area(qapp: QApplication) -> None:
+    view = _view()
+    progress = view.progress
+    assert progress is not None
+    progress.set_area((0, 0), (5, 11), True)
+    total = progress.done_count
+
+    _drag_area(view, (0, 0), (0, 11), CTRL_SHIFT)
+
+    assert progress.done_count == total - len(
+        [c for c in range(12) if progress.can_mark(0, c)]
+    )
+    assert not any(progress.is_done(0, c) for c in range(12))
+
+
+def test_area_with_an_active_color_marks_only_that_color(qapp: QApplication) -> None:
+    view = _view()
+    view.set_active_color(2)
+
+    _drag_area(view, (0, 0), (5, 11))
+
+    progress = view.progress
+    assert progress is not None
+    assert progress.count_of_color(2).done == progress.count_of_color(2).total
+    assert progress.count_of_color(1).done == 0
+
+
+def test_area_may_start_and_end_outside_the_chart(qapp: QApplication) -> None:
+    view = _view()
+    viewport = view.viewport()
+    start = _at(view, 0, 0) - QPoint(20, 20)
+    end = _at(view, 1, 3)
+
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, SHIFT, pos=start)
+    QTest.mouseMove(viewport, end)
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, SHIFT, pos=end)
+
+    assert view.progress is not None and view.progress.done_count > 0
+
+
+def test_escape_cancels_only_the_area(qapp: QApplication) -> None:
+    view = _view()
+    emitted: list[int] = []
+    view.marked.connect(lambda: emitted.append(1))
+
+    _drag_area(view, (0, 0), (5, 11), release=False)
+    QTest.keyClick(view, Qt.Key.Key_Escape)
+    QTest.mouseRelease(
+        view.viewport(), Qt.MouseButton.LeftButton, SHIFT, pos=_at(view, 5, 11)
+    )
+
+    assert not view.selecting_area
+    assert view.progress is not None and view.progress.done_count == 0
+    assert emitted == []
+
+
+def test_page_escape_cancels_the_area_before_the_active_color(
+    qapp: QApplication,
+) -> None:
+    page = ProjectPage()
+    page.resize(1000, 600)
+    page.show()
+    page.show_chart(_chart())
+    page.color_cards.set_active(2)
+    view = page.chart_view
+
+    _drag_area(view, (0, 0), (2, 2), release=False)
+    QTest.keyClick(page, Qt.Key.Key_Escape)
+
+    assert not view.selecting_area
+    assert view.active_color == 2
+    QTest.keyClick(page, Qt.Key.Key_Escape)
+    assert view.active_color is None
+
+
+def test_area_label_tells_what_will_change() -> None:
+    assert area_label(12, False, None) == "Marcar 12 pontos (todas as cores)"
+    assert area_label(1, True, "Vermelho") == "Desmarcar 1 ponto (vermelho)"
+
+
+def test_area_selection_is_painted_with_its_label(qapp: QApplication) -> None:
+    view = _view()
+
+    _drag_area(view, (1, 1), (3, 4), release=False)
+    image = view.viewport().grab().toImage()
+
+    rect = view.cell_rect(1, 1)
+    y = int(rect.center().y())
+    row = [
+        image.pixelColor(x, y)
+        for x in range(int(rect.left()) - 3, int(rect.left()) + 4)
+    ]
+    assert QColor("#2F6FB0") in row
