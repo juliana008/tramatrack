@@ -30,7 +30,7 @@ class ProjectSummary:
     Attributes:
         project: The project.
         percent_done: Share of the chart already stitched, from 0 to 100.
-            There is no progress data yet, so it is always 0.
+            0 when the project has no chart or nothing is done.
     """
 
     project: Project
@@ -60,6 +60,7 @@ class ManageProjects:
         repository: ProjectRepository,
         files: ProjectFiles,
         clock: Callable[[], datetime] = utc_now,
+        percent_of: Callable[[int], int] | None = None,
     ) -> None:
         """Build the use cases.
 
@@ -67,10 +68,13 @@ class ManageProjects:
             repository: Where projects are saved.
             files: Local copies of the chart files.
             clock: Source of the current moment.
+            percent_of: Gives the whole percent done of a project by its
+                identifier. None means no progress data, so always 0.
         """
         self._repository = repository
         self._files = files
         self._clock = clock
+        self._percent_of = percent_of
 
     def create(self, name: str) -> Project:
         """Create a project.
@@ -214,7 +218,7 @@ class ManageProjects:
         """
         names = folder_names or {}
         summaries = [
-            ProjectSummary(project)
+            ProjectSummary(project, self._percent(project.id))
             for project in self._repository.list_outside_trash(folder_id)
         ]
         return [
@@ -229,6 +233,9 @@ class ManageProjects:
                 else "",
             )
         ]
+
+    def _percent(self, project_id: int) -> int:
+        return 0 if self._percent_of is None else self._percent_of(project_id)
 
     def set_designer(self, project_id: int, name: str, source: str) -> Project:
         """Save who designed the chart and where it came from.
