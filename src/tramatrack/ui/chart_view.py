@@ -280,6 +280,7 @@ class ChartView(QAbstractScrollArea):
         self._drag_from: QPoint | None = None
         self._progress: StitchProgress | None = None
         self._marking: bool | None = None
+        self._mark_from: QPointF | None = None
 
     @property
     def chart(self) -> StitchChart | None:
@@ -322,6 +323,7 @@ class ChartView(QAbstractScrollArea):
         else:
             self._progress = progress or StitchProgress(chart)
         self._marking = None
+        self._mark_from = None
         self._rebuild()
         self._set_hovered(None)
         self.fit()
@@ -578,6 +580,7 @@ class ChartView(QAbstractScrollArea):
             cell = self.cell_at(event.position())
             if cell is not None:
                 self._start_marking(*cell)
+                self._mark_from = event.position()
             event.accept()
             return
         super().mousePressEvent(event)
@@ -620,16 +623,40 @@ class ChartView(QAbstractScrollArea):
             )
             self._drag_from = here
         cell = self.cell_at(point)
-        if (
-            self._marking is not None
-            and self._progress is not None
-            and cell is not None
-            and self._progress.set_done(*cell, self._marking)
-        ):
-            self._repaint_cell(*cell)
-            self.marked.emit()
+        self._mark_along(point)
         self._set_hovered(cell)
         super().mouseMoveEvent(event)
+
+    def _mark_along(self, point: QPointF) -> None:
+        """Apply the drag value to every stitch between the last point and this one.
+
+        A fast pointer can jump over cells between two mouse events, so the
+        path is walked in steps of at most half a cell.
+        """
+        start, progress, value = self._mark_from, self._progress, self._marking
+        if start is None or progress is None or value is None:
+            return
+        steps = max(
+            1,
+            math.ceil(
+                math.hypot(point.x() - start.x(), point.y() - start.y())
+                / (self._cell / 2)
+            ),
+        )
+        changed = False
+        for i in range(1, steps + 1):
+            t = i / steps
+            here = QPointF(
+                start.x() + (point.x() - start.x()) * t,
+                start.y() + (point.y() - start.y()) * t,
+            )
+            cell = self.cell_at(here)
+            if cell is not None and progress.set_done(*cell, value):
+                self._repaint_cell(*cell)
+                changed = True
+        self._mark_from = point
+        if changed:
+            self.marked.emit()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt name)
         """Stop dragging the chart.
@@ -644,6 +671,7 @@ class ChartView(QAbstractScrollArea):
             return
         if event.button() == Qt.MouseButton.LeftButton:
             self._marking = None
+            self._mark_from = None
             event.accept()
             return
         super().mouseReleaseEvent(event)
