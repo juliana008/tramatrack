@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeyEvent, QResizeEvent
+from PySide6.QtGui import QKeyEvent, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -791,11 +791,26 @@ class ProjectPage(QWidget):
         self.color_cards = ColorCards()
         self.chart_view.marked.connect(self.color_cards.refresh)
         self.chart_view.marked.connect(self._show_percent)
+        self.chart_view.marked.connect(self._update_undo_buttons)
         self.color_cards.active_changed.connect(self.chart_view.set_active_color)
         body.addWidget(self.chart_view, 1)
         body.addWidget(self._build_side_panel())
         layout.addLayout(body, 1)
         layout.addWidget(self._build_footer())
+
+        self.undo_button.clicked.connect(self.chart_view.undo)
+        self.redo_button.clicked.connect(self.chart_view.redo)
+        self.undo_shortcut = self._shortcut("Ctrl+Z")
+        self.undo_shortcut.activated.connect(self.chart_view.undo)
+        self.redo_shortcut = self._shortcut("Ctrl+Y")
+        self.redo_shortcut.activated.connect(self.chart_view.redo)
+        self._update_undo_buttons()
+
+    def _shortcut(self, keys: str) -> QShortcut:
+        """Create a shortcut that works wherever the focus is on this screen."""
+        shortcut = QShortcut(QKeySequence(keys), self)
+        shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        return shortcut
 
     def _build_header(self) -> QFrame:
         header = QFrame()
@@ -823,7 +838,17 @@ class ProjectPage(QWidget):
         self.threads_button = make_button("Linhas", "header")
         for button in (self.credit_button, self.history_button, self.threads_button):
             row.addWidget(button)
+        self.undo_button = _icon_button("↶", "Desfazer", "Ctrl+Z")
+        self.redo_button = _icon_button("↷", "Refazer", "Ctrl+Y")
+        row.addWidget(self.undo_button)
+        row.addWidget(self.redo_button)
         return header
+
+    def _update_undo_buttons(self) -> None:
+        """Enable "Desfazer" and "Refazer" only when there is a step for them."""
+        progress = self.chart_view.progress
+        self.undo_button.setEnabled(progress is not None and progress.can_undo)
+        self.redo_button.setEnabled(progress is not None and progress.can_redo)
 
     def _build_view_modes(self) -> QFrame:
         """Segmented control "Original | Símbolos | Cor + símbolo"."""
@@ -913,6 +938,7 @@ class ProjectPage(QWidget):
         self.color_cards.set_chart(chart, self.chart_view.progress)
         self.saved_label.setText("")
         self._show_percent()
+        self._update_undo_buttons()
         self.chart_view.setFocus()
 
     def show_saved(self, saved_at: datetime | None) -> None:
@@ -968,6 +994,24 @@ class ProjectPage(QWidget):
         self.title_label.setText(name)
         self.credit_label.setText(credit_line(credit))
         self.credit_label.setVisible(not credit.is_empty)
+
+
+def _icon_button(icon: str, text: str, keys: str) -> QPushButton:
+    """Create a 44 x 40 header button that shows only an icon.
+
+    Args:
+        icon: The character drawn on the button.
+        text: What the button does, read by screen readers.
+        keys: The shortcut that does the same.
+
+    Returns:
+        The new button.
+    """
+    button = make_button(icon, "icon")
+    button.setFixedSize(44, 40)
+    button.setAccessibleName(text)
+    button.setToolTip(f"{text} ({keys})")
+    return button
 
 
 def _panel_button(text: str, key: str) -> QPushButton:
