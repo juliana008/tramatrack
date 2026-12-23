@@ -145,3 +145,15 @@ def test_view_paints_done_stitches_and_keeps_them_across_modes(
     other = _at(view, 0, 5)
     assert image.pixelColor(done.x() + 8, done.y() - 8) != QColor(179, 38, 46)
     assert image.pixelColor(other.x() + 8, other.y() - 8) == QColor(179, 38, 46)
+
+
+def test_progress_tells_what_is_pending_until_it_is_saved() -> None:
+    progress = StitchProgress(_chart(), [(0, 1), (0, 0)])
+
+    assert progress.done_cells() == {(0, 1)}
+    assert progress.pending_changes() == (frozenset(), frozenset())
+    progress.set_done(0, 2, True)
+    progress.set_done(0, 1, False)
+    assert progress.pending_changes() == ({(0, 2)}, {(0, 1)})
+    progress.mark_saved()
+    assert progress.pending_changes() == (frozenset(), frozenset())

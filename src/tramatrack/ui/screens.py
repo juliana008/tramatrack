@@ -1,5 +1,6 @@
 """Screens of the approved prototype, still without functionality."""
 
+from datetime import datetime
 from enum import StrEnum
 
 from PySide6.QtCore import Qt, Signal
@@ -27,6 +28,7 @@ from tramatrack.domain.color_list import ColorList
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.grid_size_hint import GridSizeHint
+from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.project import DesignerCredit, ProjectStatus
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.ui.chart_view import ChartView, ViewMode, hover_text
@@ -871,22 +873,47 @@ class ProjectPage(QWidget):
         column = QVBoxLayout(footer)
         column.setContentsMargins(20, 8, 20, 8)
         column.setSpacing(4)
+        line = QHBoxLayout()
+        line.setContentsMargins(0, 0, 0, 0)
         self.hover_label = make_label(hover_text(None, None), "footer")
         self.hover_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        column.addWidget(self.hover_label)
+        self.saved_label = make_label("", "hint")
+        self.saved_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        line.addStretch(1)
+        line.addWidget(self.hover_label, 3)
+        line.addWidget(self.saved_label, 1)
+        column.addLayout(line)
         hints = make_label(self.HINTS, "hint")
         hints.setAlignment(Qt.AlignmentFlag.AlignCenter)
         column.addWidget(hints)
         return footer
 
-    def show_chart(self, chart: StitchChart | None) -> None:
+    def show_chart(
+        self, chart: StitchChart | None, progress: StitchProgress | None = None
+    ) -> None:
         """Show the chart of the project, whole, ready for the keys.
 
         Args:
             chart: The saved chart, or None when the project has none.
+            progress: The stitches done, or None for nothing done.
         """
-        self.chart_view.set_chart(chart)
+        self.chart_view.set_chart(chart, progress)
+        self.saved_label.setText("")
         self.chart_view.setFocus()
+
+    def show_saved(self, saved_at: datetime | None) -> None:
+        """Tell when the last change was saved, or that it could not be.
+
+        Args:
+            saved_at: The moment of the save, or None when saving failed.
+        """
+        self.saved_label.setText(
+            "Não foi possível salvar"
+            if saved_at is None
+            else f"Salvo às {saved_at.astimezone():%H:%M}"
+        )
 
     def _show_hovered(self, cell: tuple[int, int] | None) -> None:
         self.hover_label.setText(hover_text(self.chart_view.chart, cell))

@@ -64,6 +64,11 @@ def _copy_chart(conn: sqlite3.Connection, source_id: int, target_id: int) -> Non
         "FROM chart_half WHERE project_id = ?",
         (target_id, source_id),
     )
+    conn.execute(
+        "INSERT INTO stitch_done SELECT ?, row, col "
+        "FROM stitch_done WHERE project_id = ?",
+        (target_id, source_id),
+    )
 
 
 class SqliteProjectRepository:
