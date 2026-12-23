@@ -157,3 +157,25 @@ def test_progress_tells_what_is_pending_until_it_is_saved() -> None:
     assert progress.pending_changes() == ({(0, 2)}, {(0, 1)})
     progress.mark_saved()
     assert progress.pending_changes() == (frozenset(), frozenset())
+
+
+def test_done_stitch_has_a_diagonal_line_and_no_symbol_in_symbols_mode(
+    qapp: QApplication,
+) -> None:
+    view = _view()
+    view.set_view_mode(ViewMode.SYMBOLS)
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=_at(view, 0, 2))
+    view.set_view_mode(ViewMode.SYMBOLS)
+
+    image = view.viewport().grab().toImage()
+    rect = view.cell_rect(0, 2)
+    left, top = int(rect.left()), int(rect.top())
+    size = int(rect.width())
+    background = QColor("#FBF8F3")
+    inside = [
+        image.pixelColor(left + dx, top + dy)
+        for dx in range(3, size - 3)
+        for dy in range(3, size - 3)
+    ]
+    assert image.pixelColor(left + 3, top + 3) == background
+    assert any(pixel != background for pixel in inside)
