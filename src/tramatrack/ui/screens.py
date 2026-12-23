@@ -923,13 +923,17 @@ class ProjectPage(QWidget):
         self.hover_label.setText(hover_text(self.chart_view.chart, cell))
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt name)
-        """Key 0 shows the whole chart, wherever the focus is on the screen.
+        """Key 0 shows the whole chart and Esc all colors, wherever the focus is.
 
         Args:
             event: The key event.
         """
         if event.key() == Qt.Key.Key_0:
             self.chart_view.fit()
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Escape:
+            self.color_cards.set_active(None)
             event.accept()
             return
         super().keyPressEvent(event)
