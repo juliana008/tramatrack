@@ -32,6 +32,7 @@ from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.project import DesignerCredit, ProjectStatus
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.ui.chart_view import ChartView, ViewMode, hover_text
+from tramatrack.ui.color_cards import ColorCards
 from tramatrack.ui.color_step import ColorStep
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
@@ -787,6 +788,8 @@ class ProjectPage(QWidget):
         body.setSpacing(0)
         self.chart_view = ChartView()
         self.chart_view.hovered.connect(self._show_hovered)
+        self.color_cards = ColorCards()
+        self.chart_view.marked.connect(self.color_cards.refresh)
         body.addWidget(self.chart_view, 1)
         body.addWidget(self._build_side_panel())
         layout.addLayout(body, 1)
@@ -863,7 +866,7 @@ class ProjectPage(QWidget):
         self.fit_button = _panel_button("Ver o gráfico inteiro", "0")
         self.fit_button.clicked.connect(self.chart_view.fit)
         column.addWidget(self.fit_button)
-        column.addStretch(1)
+        column.addWidget(self.color_cards, 1)
         return panel
 
     def _build_footer(self) -> QFrame:
@@ -900,6 +903,7 @@ class ProjectPage(QWidget):
             progress: The stitches done, or None for nothing done.
         """
         self.chart_view.set_chart(chart, progress)
+        self.color_cards.set_chart(chart, self.chart_view.progress)
         self.saved_label.setText("")
         self.chart_view.setFocus()
 

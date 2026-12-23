@@ -1,8 +1,33 @@
 """Which stitches of a chart the person has already done."""
 
+from collections import Counter
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from tramatrack.domain.stitch_chart import StitchChart
+
+
+@dataclass(frozen=True)
+class StitchCount:
+    """How many stitches of a color, or of the whole chart, are done.
+
+    Attributes:
+        done: Stitches done.
+        total: Stitches in all.
+    """
+
+    done: int
+    total: int
+
+    @property
+    def missing(self) -> int:
+        """Stitches still to do."""
+        return self.total - self.done
+
+    @property
+    def percent(self) -> int:
+        """Whole percent done, rounded down so 100 means really finished."""
+        return self.done * 100 // self.total if self.total else 0
 
 
 class StitchProgress:
@@ -26,6 +51,36 @@ class StitchProgress:
             (row, col) for row, col in done if self.can_mark(row, col)
         }
         self._pending: dict[tuple[int, int], bool] = {}
+        self._totals: Counter[int] = Counter()
+        for row_cells in chart.cells:
+            self._totals.update(
+                index for index in row_cells if not chart.colors[index].fabric
+            )
+        self._done_by_color: Counter[int] = Counter(
+            self._color_of(*cell) for cell in self._done
+        )
+
+    def _color_of(self, row: int, col: int) -> int:
+        return self._chart.cells[row][col]
+
+    def count_of_color(self, color: int) -> StitchCount:
+        """Count the stitches of one color of the chart.
+
+        Args:
+            color: Index of the color in the chart colors.
+
+        Returns:
+            Stitches done and in all; zero for the fabric.
+        """
+        return StitchCount(self._done_by_color[color], self._totals[color])
+
+    def count_all(self) -> StitchCount:
+        """Count the stitches of the whole chart.
+
+        Returns:
+            Stitches done and in all, without the fabric.
+        """
+        return StitchCount(len(self._done), self._totals.total())
 
     def pending_changes(
         self,
@@ -93,6 +148,7 @@ class StitchProgress:
         if not self.can_mark(row, col) or self.is_done(row, col) == done:
             return False
         self._pending[(row, col)] = done
+        self._done_by_color[self._color_of(row, col)] += 1 if done else -1
         if done:
             self._done.add((row, col))
         else:
