@@ -179,3 +179,20 @@ def test_done_stitch_has_a_diagonal_line_and_no_symbol_in_symbols_mode(
     ]
     assert image.pixelColor(left + 3, top + 3) == background
     assert any(pixel != background for pixel in inside)
+
+
+def test_fast_drag_marks_the_cells_it_jumps_over(qapp: QApplication) -> None:
+    view = _view()
+    progress = view.progress
+    assert progress is not None
+    viewport = view.viewport()
+    emitted: list[int] = []
+    view.marked.connect(lambda: emitted.append(1))
+
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=_at(view, 1, 1))
+    QTest.mouseMove(viewport, _at(view, 1, 8))
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=_at(view, 1, 8))
+
+    stitches = {(1, c) for c in range(1, 9) if progress.can_mark(1, c)}
+    assert progress.done_cells() == stitches
+    assert len(emitted) == 2
