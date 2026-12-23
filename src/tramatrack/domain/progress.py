@@ -1,5 +1,7 @@
 """Which stitches of a chart the person has already done."""
 
+from collections.abc import Iterable
+
 from tramatrack.domain.stitch_chart import StitchChart
 
 
@@ -9,14 +11,37 @@ class StitchProgress:
     Fabric cells are never stitches, so they can never be marked.
     """
 
-    def __init__(self, chart: StitchChart) -> None:
-        """Start with nothing done.
+    def __init__(
+        self, chart: StitchChart, done: Iterable[tuple[int, int]] = ()
+    ) -> None:
+        """Start with the given stitches done, all of them already saved.
 
         Args:
             chart: The chart being stitched.
+            done: Stitches done before, as (row, col) pairs counted from 0.
+                Cells that cannot be marked are ignored.
         """
         self._chart = chart
-        self._done: set[tuple[int, int]] = set()
+        self._done: set[tuple[int, int]] = {
+            (row, col) for row, col in done if self.can_mark(row, col)
+        }
+        self._pending: dict[tuple[int, int], bool] = {}
+
+    def pending_changes(
+        self,
+    ) -> tuple[frozenset[tuple[int, int]], frozenset[tuple[int, int]]]:
+        """Return what changed since the last save.
+
+        Returns:
+            The stitches marked and the stitches unmarked, as (row, col) pairs.
+        """
+        marked = frozenset(cell for cell, done in self._pending.items() if done)
+        unmarked = frozenset(cell for cell, done in self._pending.items() if not done)
+        return marked, unmarked
+
+    def mark_saved(self) -> None:
+        """Forget the pending changes, once they are safely saved."""
+        self._pending.clear()
 
     @property
     def done_count(self) -> int:
@@ -67,6 +92,7 @@ class StitchProgress:
         """
         if not self.can_mark(row, col) or self.is_done(row, col) == done:
             return False
+        self._pending[(row, col)] = done
         if done:
             self._done.add((row, col))
         else:

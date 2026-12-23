@@ -1,5 +1,6 @@
 """Main window: navigation between the screens of the approved prototype."""
 
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from tramatrack.application.color_identification import (
 )
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid, GridNotFoundError
+from tramatrack.application.progress import KeepProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
@@ -75,6 +77,7 @@ class MainWindow(QMainWindow):
         ask_first_page: Callable[[Path], bool] | None = None,
         project_creator: CreateProjectFromChart | None = None,
         chart_opener: OpenChart | None = None,
+        progress_keeper: KeepProgress | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -100,6 +103,8 @@ class MainWindow(QMainWindow):
                 chart when the import ends. Without it the last step only
                 opens the project screen.
             chart_opener: Use case that loads the chart saved in a project.
+            progress_keeper: Use case that loads and saves the stitches done,
+                on every change. Without it nothing is saved.
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
@@ -158,6 +163,7 @@ class MainWindow(QMainWindow):
         self._folders = folders
         self._project_creator = project_creator
         self._chart_opener = chart_opener
+        self._progress_keeper = progress_keeper
         self.chart: StitchChart | None = None
         self._project: Project | None = None
         self._projects_presenter: ProjectsPresenter | None = None
@@ -199,7 +205,25 @@ class MainWindow(QMainWindow):
             )
             self.project_page.show_project(project.name, project.designer)
         self.show_screen(Screen.PROJECT)
-        self.project_page.show_chart(self.chart)
+        progress = None
+        if (
+            self.chart is not None
+            and self._project is not None
+            and self._progress_keeper is not None
+        ):
+            progress = self._progress_keeper.open(self._project.id, self.chart)
+        self.project_page.show_chart(self.chart, progress)
+
+    def _save_progress(self) -> None:
+        """Save the stitches just marked, and tell when."""
+        progress = self.project_page.chart_view.progress
+        if self._progress_keeper is None or self._project is None or progress is None:
+            return
+        try:
+            saved_at = self._progress_keeper.save(self._project.id, progress)
+        except sqlite3.Error:
+            saved_at = None
+        self.project_page.show_saved(saved_at)
 
     def _show_details(self) -> None:
         """Fill the last import step with a name and the folders to choose."""
@@ -552,6 +576,7 @@ class MainWindow(QMainWindow):
         self.import_wizard.details_requested.connect(self._show_details)
         self.import_wizard.finished.connect(self._create_project)
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
+        self.project_page.chart_view.marked.connect(self._save_progress)
         self.project_page.credit_button.clicked.connect(self._edit_credit)
         self.project_page.history_button.clicked.connect(
             lambda: self.show_screen(Screen.HISTORY)

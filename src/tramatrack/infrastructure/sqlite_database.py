@@ -75,6 +75,15 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (project_id, row, col, color)
     );
     """,
+    # 7: stitches done (RF48). One row per stitch done, changed as it is marked.
+    """
+    CREATE TABLE stitch_done (
+        project_id INTEGER NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+        row INTEGER NOT NULL,
+        col INTEGER NOT NULL,
+        PRIMARY KEY (project_id, row, col)
+    ) WITHOUT ROWID;
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

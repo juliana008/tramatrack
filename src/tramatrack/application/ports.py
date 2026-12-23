@@ -1,6 +1,6 @@
 """Ports: what the use cases need from the outside world (ADR 001)."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -252,5 +252,35 @@ class ChartRepository(Protocol):
 
         Returns:
             The chart, or None when the project has none.
+        """
+        ...
+
+
+class ProgressRepository(Protocol):
+    """Where the stitches done of each project are saved."""
+
+    def load(self, project_id: int) -> frozenset[tuple[int, int]]:
+        """Return the stitches done in a project.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Returns:
+            The (row, col) pairs, counted from 0; empty when none is done.
+        """
+        ...
+
+    def apply(
+        self,
+        project_id: int,
+        marked: Collection[tuple[int, int]],
+        unmarked: Collection[tuple[int, int]],
+    ) -> None:
+        """Save a change as one transaction.
+
+        Args:
+            project_id: Identifier of the project.
+            marked: Stitches that are now done.
+            unmarked: Stitches that are no longer done.
         """
         ...

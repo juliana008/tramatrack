@@ -306,14 +306,21 @@ class ChartView(QAbstractScrollArea):
         """Whether the whole chart is in sight and follows resizes."""
         return self._fitted
 
-    def set_chart(self, chart: StitchChart | None) -> None:
+    def set_chart(
+        self, chart: StitchChart | None, progress: StitchProgress | None = None
+    ) -> None:
         """Show another chart, whole.
 
         Args:
             chart: The chart, or None to show nothing.
+            progress: The stitches already done, kept and changed by the view.
+                Defaults to nothing done.
         """
         self._chart = chart
-        self._progress = None if chart is None else StitchProgress(chart)
+        if chart is None:
+            self._progress = None
+        else:
+            self._progress = progress or StitchProgress(chart)
         self._marking = None
         self._rebuild()
         self._set_hovered(None)
