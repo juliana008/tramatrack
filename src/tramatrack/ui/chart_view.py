@@ -9,6 +9,7 @@ the view when the chart is scrolled past them (RF24).
 """
 
 import math
+from enum import Enum
 
 import numpy as np
 from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRectF, Qt, Signal
@@ -39,6 +40,8 @@ DARK_INK = "#2E2A26"
 """Symbol color on light cells."""
 LIGHT_INK = "#FFFFFF"
 """Symbol color on dark cells."""
+SYMBOL_ONLY_CELL = "#FFFFFF"
+"""Cell color in the symbols-only mode."""
 GRID_LINE = QColor(0, 0, 0, 140)
 """Thin grid line: black at 55% opacity."""
 
@@ -78,6 +81,17 @@ NOTCH_PIXELS = 60
 """How far one wheel notch scrolls, in screen pixels."""
 KEY_PIXELS = 40
 """How far one arrow key scrolls, in screen pixels."""
+
+
+class ViewMode(Enum):
+    """How the cells are drawn (RF21)."""
+
+    ORIGINAL = "original"
+    """Color only."""
+    SYMBOLS = "symbols"
+    """White cell with the symbol."""
+    COLOR_SYMBOLS = "color_symbols"
+    """Color with the symbol in a contrasting ink."""
 
 
 def ink_for(rgb: Rgb) -> str:
@@ -155,19 +169,22 @@ def is_heavy_line(index: int, count: int) -> bool:
     return index in (0, count) or index % NUMBER_EVERY == 0
 
 
-def chart_image(chart: StitchChart) -> QImage:
+def chart_image(chart: StitchChart, mode: ViewMode = ViewMode.COLOR_SYMBOLS) -> QImage:
     """Draw the chart with one pixel per cell, fabric in its own color.
 
     Args:
         chart: The chart.
+        mode: View mode; in the symbols-only mode every cell is white.
 
     Returns:
         An image as wide as the columns and as tall as the rows.
     """
-    fabric = QColor(FABRIC)
+    fabric = QColor(SYMBOL_ONLY_CELL if mode is ViewMode.SYMBOLS else FABRIC)
     palette = np.array(
         [
-            (fabric.red(), fabric.green(), fabric.blue()) if color.fabric else color.rgb
+            (fabric.red(), fabric.green(), fabric.blue())
+            if color.fabric or mode is ViewMode.SYMBOLS
+            else color.rgb
             for color in chart.colors
         ],
         dtype=np.uint8,
@@ -180,7 +197,7 @@ def chart_image(chart: StitchChart) -> QImage:
 
 
 class ChartView(QAbstractScrollArea):
-    """The saved chart in "Cor + símbolo", with zoom, pan and edge numbers.
+    """The saved chart in one of three view modes, with zoom, pan and edge numbers.
 
     The wheel scrolls up and down, Shift and the wheel scroll sideways, and
     Ctrl and the wheel (or a pinch) zoom around the pointer. A trackpad
@@ -208,6 +225,7 @@ class ChartView(QAbstractScrollArea):
         self._chart: StitchChart | None = None
         self._image = QImage()
         self._inks: list[QColor] = []
+        self._mode = ViewMode.COLOR_SYMBOLS
         self._glyphs: dict[int, QPixmap] = {}
         self._glyph_size = 0
         self._cell = 1.0
@@ -219,6 +237,11 @@ class ChartView(QAbstractScrollArea):
     def chart(self) -> StitchChart | None:
         """The chart shown, or None."""
         return self._chart
+
+    @property
+    def view_mode(self) -> ViewMode:
+        """How the cells are drawn."""
+        return self._mode
 
     @property
     def cell_size(self) -> float:
@@ -237,14 +260,34 @@ class ChartView(QAbstractScrollArea):
             chart: The chart, or None to show nothing.
         """
         self._chart = chart
-        self._image = QImage() if chart is None else chart_image(chart)
-        self._inks = (
-            [] if chart is None else [QColor(ink_for(c.rgb)) for c in chart.colors]
-        )
-        self._glyphs = {}
-        self._glyph_size = 0
+        self._rebuild()
         self._set_hovered(None)
         self.fit()
+
+    def set_view_mode(self, mode: ViewMode) -> None:
+        """Draw the cells in another mode, keeping zoom and position.
+
+        Args:
+            mode: The new view mode.
+        """
+        if mode is self._mode:
+            return
+        self._mode = mode
+        self._rebuild()
+        self.viewport().update()
+
+    def _rebuild(self) -> None:
+        """Prepare the cell image and the symbol inks for the chart and mode."""
+        chart = self._chart
+        self._image = QImage() if chart is None else chart_image(chart, self._mode)
+        if chart is None:
+            self._inks = []
+        elif self._mode is ViewMode.SYMBOLS:
+            self._inks = [QColor(DARK_INK) for _ in chart.colors]
+        else:
+            self._inks = [QColor(ink_for(c.rgb)) for c in chart.colors]
+        self._glyphs = {}
+        self._glyph_size = 0
 
     def fit(self) -> None:
         """Show the whole chart, and keep it in sight on resize."""
@@ -541,7 +584,7 @@ class ChartView(QAbstractScrollArea):
                 self._image,
                 QRectF(col0, row0, col1 - col0, row1 - row0),
             )
-            if cell >= SYMBOL_MIN_CELL:
+            if cell >= SYMBOL_MIN_CELL and self._mode is not ViewMode.ORIGINAL:
                 self._paint_symbols(painter, origin, (row0, row1), (col0, col1))
             self._paint_grid(painter, origin, (row0, row1), (col0, col1))
         self._paint_arrows(painter, origin)

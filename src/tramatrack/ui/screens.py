@@ -5,6 +5,7 @@ from enum import StrEnum
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeyEvent, QResizeEvent
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QComboBox,
     QFrame,
     QGridLayout,
@@ -28,7 +29,7 @@ from tramatrack.domain.grid import Grid
 from tramatrack.domain.grid_size_hint import GridSizeHint
 from tramatrack.domain.project import DesignerCredit, ProjectStatus
 from tramatrack.domain.stitch_chart import StitchChart
-from tramatrack.ui.chart_view import ChartView, hover_text
+from tramatrack.ui.chart_view import ChartView, ViewMode, hover_text
 from tramatrack.ui.color_step import ColorStep
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
@@ -808,6 +809,7 @@ class ProjectPage(QWidget):
         title.addWidget(self.credit_label)
         title.addStretch(1)
         row.addLayout(title)
+        row.addWidget(self._build_view_modes())
         row.addStretch(1)
         self.credit_button = make_button("Dados do gráfico", "header")
         self.history_button = make_button("Histórico", "header")
@@ -815,6 +817,39 @@ class ProjectPage(QWidget):
         for button in (self.credit_button, self.history_button, self.threads_button):
             row.addWidget(button)
         return header
+
+    def _build_view_modes(self) -> QFrame:
+        """Segmented control "Original | Símbolos | Cor + símbolo"."""
+        box = QFrame()
+        box.setAccessibleName("Modo de visualização")
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        self.mode_buttons: dict[ViewMode, QPushButton] = {}
+        group = QButtonGroup(box)
+        group.setExclusive(True)
+        for mode, text in (
+            (ViewMode.ORIGINAL, "Original"),
+            (ViewMode.SYMBOLS, "Símbolos"),
+            (ViewMode.COLOR_SYMBOLS, "Cor + símbolo"),
+        ):
+            button = make_button(text, "segment")
+            button.setCheckable(True)
+            button.setChecked(mode is ViewMode.COLOR_SYMBOLS)
+            group.addButton(button)
+            button.clicked.connect(lambda _=False, m=mode: self.set_view_mode(m))
+            row.addWidget(button)
+            self.mode_buttons[mode] = button
+        return box
+
+    def set_view_mode(self, mode: ViewMode) -> None:
+        """Change how the chart is drawn and select its button.
+
+        Args:
+            mode: The new view mode.
+        """
+        self.chart_view.set_view_mode(mode)
+        self.mode_buttons[mode].setChecked(True)
 
     def _build_side_panel(self) -> QFrame:
         panel = QFrame()

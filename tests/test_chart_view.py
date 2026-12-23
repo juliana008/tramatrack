@@ -15,6 +15,7 @@ from tramatrack.ui.chart_view import (
     LIGHT_INK,
     MARGIN,
     ChartView,
+    ViewMode,
     chart_image,
     edge_numbers,
     hover_text,
@@ -264,3 +265,37 @@ def test_project_page_shows_the_chart_and_the_hovered_cell(
     view.zoom_by(3)
     page.fit_button.click()
     assert view.fitted
+
+
+def test_view_modes_change_the_cell_colors() -> None:
+    chart = _chart()
+    original = chart_image(chart, ViewMode.ORIGINAL)
+    symbols = chart_image(chart, ViewMode.SYMBOLS)
+    assert original == chart_image(chart)
+    assert QColor(original.pixel(2, 0)).name() == "#b3262e"
+    assert {symbols.pixelColor(c, 0).name() for c in range(3)} == {"#ffffff"}
+
+
+def test_view_mode_is_kept_and_default_is_color_with_symbol(
+    qapp: QApplication,
+) -> None:
+    view = _view()
+    assert view.view_mode is ViewMode.COLOR_SYMBOLS
+    view.zoom_by(3)
+    cell = view.cell_size
+    for mode in ViewMode:
+        view.set_view_mode(mode)
+        assert view.view_mode is mode
+        assert view.cell_size == cell
+        view.viewport().grab()
+
+
+def test_segmented_control_switches_the_mode(qapp: QApplication) -> None:
+    page = ProjectPage()
+    page.show_chart(_chart())
+    assert page.mode_buttons[ViewMode.COLOR_SYMBOLS].isChecked()
+    page.mode_buttons[ViewMode.SYMBOLS].click()
+    assert page.chart_view.view_mode is ViewMode.SYMBOLS
+    assert not page.mode_buttons[ViewMode.COLOR_SYMBOLS].isChecked()
+    page.mode_buttons[ViewMode.ORIGINAL].click()
+    assert page.chart_view.view_mode is ViewMode.ORIGINAL
