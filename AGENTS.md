@@ -54,7 +54,7 @@ For one issue: when Juliana runs /proxima-issue, and for each issue of a queue r
 - `gh issue comment <n> --edit-last` edits your last comment, so use it only when that comment is your own `**Progresso:**` one.
 
 ### Stop and ask Juliana before
-- any UI or UX choice the approved prototype does not cover. For the MVP 2 issues the interface source is `docs/ui/embroider-screen.md` (prototype 1.2, approved), the embroider screen, the one with the chart, side panel and footer;
+- any UI or UX choice the approved prototype does not cover. For the MVP 2 issues the interface source is `docs/ui/embroider-screen.md` (prototype 1.2, approved), the embroider screen, the one with the chart, side panel and footer. For the MVP 3 issues it is the same file for the embroider screen, plus the approved prototype https://claude.ai/artifact/R9LeM3FusketqvYKo28Kd6 (pages `Historico.dc.html` for #34 to #37 and `Lixeira.dc.html` for #50 and #54; #49 has no page there). Read them with `read_file` of the claude-artifacts tools. If a page does not cover a choice, ask;
 - adding a dependency (check that its license is compatible with AGPL-3.0);
 - changing an ADR or anything outside the issue's scope;
 - anything about where user data or charts are stored;
@@ -71,15 +71,13 @@ When Juliana runs /fila, work through the queue in order without waiting for her
 4. Only then take the next open issue.
 
 ### For each issue
-1. Run the issue workflow in the `issue-worker` subagent (`.claude/agents/issue-worker.md`, model sonnet). Use the opus model for #24 and #47. Give it the issue number and any decisions already made. It returns the PR link and its choices, or a question.
+1. Run the issue workflow in the `issue-worker` subagent (`.claude/agents/issue-worker.md`, model sonnet). Use the opus model for #34 and #49. Give it the issue number and any decisions already made. It returns the PR link and its choices, or a question.
 2. If a question comes back, ask Juliana, post the `**Decisão:**` comment and resume the same issue in a new subagent.
 3. Wait for CI without printing its output: `gh pr checks <n> --watch --fail-fast > /dev/null 2>&1; echo $?` (PowerShell: `gh pr checks <n> --watch --fail-fast | Out-Null; $LASTEXITCODE`). Read details only if it fails, and fix it on the same branch. Then confirm the merge with `gh pr view <n> --json state`.
 4. `git switch main` and `git pull`, then the next issue.
 
-Stop only to ask Juliana something or when the MVP 2 queue is done. At the end, send her a summary of everything that was merged and how to test the app.
+Stop only to ask Juliana something or when the MVP 3 queue is done. At the end, send her a summary of everything that was merged and how to test the app.
 
-### Queue (MVP 2, in order)
+### Queue (MVP 3, in order)
 
-#111, #24, #25, #21, #27, #48, #23, #28, #30, #31, #22, #51, #29, #47, #32, #26
-
-#111 saves the chart read in the import and is the base of the others. If its PR is already merged, skip it.
+#34, #35, #36, #37, #50, #54, #49
