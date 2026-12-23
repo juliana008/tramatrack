@@ -790,6 +790,7 @@ class ProjectPage(QWidget):
         self.chart_view.hovered.connect(self._show_hovered)
         self.color_cards = ColorCards()
         self.chart_view.marked.connect(self.color_cards.refresh)
+        self.chart_view.marked.connect(self._show_percent)
         self.color_cards.active_changed.connect(self.chart_view.set_active_color)
         body.addWidget(self.chart_view, 1)
         body.addWidget(self._build_side_panel())
@@ -881,12 +882,17 @@ class ProjectPage(QWidget):
         line.setContentsMargins(0, 0, 0, 0)
         self.hover_label = make_label(hover_text(None, None), "footer")
         self.hover_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.percent_label = make_label("", "footer")
+        self.percent_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         self.saved_label = make_label("", "hint")
         self.saved_label.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
         line.addStretch(1)
         line.addWidget(self.hover_label, 3)
+        line.addWidget(self.percent_label, 1)
         line.addWidget(self.saved_label, 1)
         column.addLayout(line)
         hints = make_label(self.HINTS, "hint")
@@ -906,6 +912,7 @@ class ProjectPage(QWidget):
         self.chart_view.set_chart(chart, progress)
         self.color_cards.set_chart(chart, self.chart_view.progress)
         self.saved_label.setText("")
+        self._show_percent()
         self.chart_view.setFocus()
 
     def show_saved(self, saved_at: datetime | None) -> None:
@@ -918,6 +925,13 @@ class ProjectPage(QWidget):
             "Não foi possível salvar"
             if saved_at is None
             else f"Salvo às {saved_at.astimezone():%H:%M}"
+        )
+
+    def _show_percent(self) -> None:
+        """Show the share of the whole chart that is done in the footer."""
+        progress = self.chart_view.progress
+        self.percent_label.setText(
+            "" if progress is None else f"{progress.count_all().percent}% concluído"
         )
 
     def _show_hovered(self, cell: tuple[int, int] | None) -> None:
