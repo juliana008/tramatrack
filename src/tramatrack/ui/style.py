@@ -461,6 +461,19 @@ QPushButton[role="header"] {{
     padding: 0 14px;
     border: 1px solid {CONTROL_BORDER};
 }}
+QPushButton[role="icon"] {{
+    min-height: 40px;
+    max-height: 40px;
+    padding: 0;
+    border: 1px solid {CONTROL_BORDER};
+    font-size: 20px;
+}}
+QPushButton[role="icon"]:hover {{
+    background: {BACKGROUND};
+}}
+QPushButton[role="icon"]:disabled {{
+    color: #9C9384;
+}}
 QPushButton[role="segment"] {{
     min-height: 40px;
     max-height: 40px;

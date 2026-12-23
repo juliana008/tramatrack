@@ -30,10 +30,19 @@ class StitchCount:
         return self.done * 100 // self.total if self.total else 0
 
 
+Step = dict[tuple[int, int], bool]
+"""One step of the history: each stitch it changed, with its state before."""
+
+
 class StitchProgress:
-    """The stitches marked as done on a chart.
+    """The stitches marked as done on a chart, with undo and redo (RF47).
 
     Fabric cells are never stitches, so they can never be marked.
+
+    Every change is a step of the history. A change made between
+    :meth:`begin_step` and :meth:`end_step`, such as a whole drag, is one
+    step; :meth:`set_area` is one step on its own. The history lives only
+    while the chart is open.
     """
 
     def __init__(
@@ -59,6 +68,9 @@ class StitchProgress:
         self._done_by_color: Counter[int] = Counter(
             self._color_of(*cell) for cell in self._done
         )
+        self._undo: list[Step] = []
+        self._redo: list[Step] = []
+        self._step: Step | None = None
 
     def _color_of(self, row: int, col: int) -> int:
         return self._chart.cells[row][col]
@@ -135,7 +147,7 @@ class StitchProgress:
         return (row, col) in self._done
 
     def set_done(self, row: int, col: int, done: bool) -> bool:
-        """Mark or unmark one stitch.
+        """Mark or unmark one stitch; outside an open step it is a step of its own.
 
         Args:
             row: Row, counted from 0.
@@ -147,13 +159,85 @@ class StitchProgress:
         """
         if not self.can_mark(row, col) or self.is_done(row, col) == done:
             return False
+        self._redo.clear()
+        if self._step is None:
+            self._undo.append({(row, col): not done})
+        else:
+            self._step.setdefault((row, col), not done)
+        self._apply(row, col, done)
+        return True
+
+    def _apply(self, row: int, col: int, done: bool) -> None:
+        """Change one stitch that can be marked, without touching the history."""
+        if self.is_done(row, col) == done:
+            return
         self._pending[(row, col)] = done
         self._done_by_color[self._color_of(row, col)] += 1 if done else -1
         if done:
             self._done.add((row, col))
         else:
             self._done.discard((row, col))
-        return True
+
+    def begin_step(self) -> None:
+        """Gather the next changes in one step, until :meth:`end_step`.
+
+        A step still open is closed first.
+        """
+        self.end_step()
+        self._step = {}
+
+    def end_step(self) -> None:
+        """Close the open step; a step that changed nothing is dropped."""
+        step, self._step = self._step, None
+        if not step:
+            return
+        changed = {
+            cell: before
+            for cell, before in step.items()
+            if self.is_done(*cell) != before
+        }
+        if changed:
+            self._undo.append(changed)
+
+    @property
+    def can_undo(self) -> bool:
+        """Whether there is a step to undo."""
+        return bool(self._undo or self._step)
+
+    @property
+    def can_redo(self) -> bool:
+        """Whether there is an undone step to redo."""
+        return bool(self._redo)
+
+    def undo(self) -> list[tuple[int, int]]:
+        """Undo the last step, closing the open one first.
+
+        Returns:
+            The stitches that changed; empty when there is nothing to undo.
+        """
+        self.end_step()
+        if not self._undo:
+            return []
+        step = self._undo.pop()
+        for (row, col), before in step.items():
+            self._apply(row, col, before)
+        self._redo.append(step)
+        return list(step)
+
+    def redo(self) -> list[tuple[int, int]]:
+        """Redo the last undone step.
+
+        Returns:
+            The stitches that changed; empty when there is nothing to redo.
+        """
+        self.end_step()
+        if not self._redo:
+            return []
+        step = self._redo.pop()
+        for (row, col), before in step.items():
+            self._apply(row, col, not before)
+        self._undo.append(step)
+        return list(step)
 
     def area_changes(
         self,
@@ -193,7 +277,7 @@ class StitchProgress:
         done: bool,
         color: int | None = None,
     ) -> list[tuple[int, int]]:
-        """Mark or unmark the stitches of an area.
+        """Mark or unmark the stitches of an area, as one step.
 
         Args:
             top_left: Row and column of one corner, counted from 0, inclusive.
@@ -205,8 +289,13 @@ class StitchProgress:
             The stitches that changed.
         """
         changed = self.area_changes(top_left, bottom_right, done, color)
+        own_step = self._step is None
+        if own_step:
+            self.begin_step()
         for row, col in changed:
             self.set_done(row, col, done)
+        if own_step:
+            self.end_step()
         return changed
 
     def toggle(self, row: int, col: int) -> bool | None:

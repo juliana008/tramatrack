@@ -313,7 +313,7 @@ class ChartView(QAbstractScrollArea):
     hovered = Signal(object)
     """Emitted with the (row, col) under the pointer, or None when it leaves."""
     marked = Signal()
-    """Emitted after a click or a drag changed some stitches."""
+    """Emitted after a click, a drag, an area, an undo or a redo changed stitches."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         """Start empty, fitted, with the pointer followed.
@@ -687,6 +687,8 @@ class ChartView(QAbstractScrollArea):
                 return
             cell = self.cell_at(event.position())
             if cell is not None:
+                # The click and the whole drag that follows are one step.
+                self._progress.begin_step()
                 self._start_marking(*cell)
                 self._mark_from = event.position()
             event.accept()
@@ -850,11 +852,40 @@ class ChartView(QAbstractScrollArea):
         if event.button() == Qt.MouseButton.LeftButton:
             if self._area is not None:
                 self._finish_area()
-            self._marking = None
-            self._mark_from = None
+            self._stop_marking()
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def _stop_marking(self) -> None:
+        """End the click or drag in progress, closing its step."""
+        self._marking = None
+        self._mark_from = None
+        if self._progress is not None:
+            self._progress.end_step()
+
+    def undo(self) -> None:
+        """Undo the last click, drag or area (RF47).
+
+        A drag or an area still in progress ends first.
+        """
+        self.cancel_area()
+        self._stop_marking()
+        if self._progress is not None:
+            self._show_changes(self._progress.undo())
+
+    def redo(self) -> None:
+        """Redo the last undone click, drag or area (RF47)."""
+        self.cancel_area()
+        self._stop_marking()
+        if self._progress is not None:
+            self._show_changes(self._progress.redo())
+
+    def _show_changes(self, cells: list[tuple[int, int]]) -> None:
+        """Redraw the cells an undo or redo changed and tell the others."""
+        if cells:
+            self._rebuild_pixels(cells)
+            self.marked.emit()
 
     def leaveEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt name)
         """Forget the cell under the pointer.
