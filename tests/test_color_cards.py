@@ -132,3 +132,20 @@ def test_a_new_chart_starts_with_no_active_color(qapp: QApplication) -> None:
     page.color_cards.cards[1].click()
     page.show_chart(CHART)
     assert page.color_cards.active is None
+
+
+def test_choosing_a_card_fades_the_other_colors_in_the_chart(
+    qapp: QApplication,
+) -> None:
+    page = ProjectPage()
+    page.show_chart(CHART)
+
+    page.color_cards.cards[2].click()
+    assert page.chart_view.active_color == 2
+
+    QTest.keyClick(page, Qt.Key.Key_Escape)
+    assert page.chart_view.active_color is None
+
+    page.color_cards.cards[1].click()
+    page.show_chart(CHART)
+    assert page.chart_view.active_color is None

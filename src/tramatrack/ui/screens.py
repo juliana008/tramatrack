@@ -790,6 +790,7 @@ class ProjectPage(QWidget):
         self.chart_view.hovered.connect(self._show_hovered)
         self.color_cards = ColorCards()
         self.chart_view.marked.connect(self.color_cards.refresh)
+        self.color_cards.active_changed.connect(self.chart_view.set_active_color)
         body.addWidget(self.chart_view, 1)
         body.addWidget(self._build_side_panel())
         layout.addLayout(body, 1)
