@@ -9,7 +9,7 @@ from tramatrack.application.charts import CreateProjectFromChart, OpenChart
 from tramatrack.application.color_identification import IdentifyColors
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid
-from tramatrack.application.progress import KeepProgress
+from tramatrack.application.progress import KeepProgress, MeasureProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.image_reader import ImageChartReader
@@ -39,7 +39,12 @@ def main() -> None:
         project_repository = SqliteProjectRepository(database)
         files = ProjectChartFiles(data_folder)
         chart_repository = SqliteChartRepository(database)
-        projects = ManageProjects(project_repository, files)
+        progress_repository = SqliteProgressRepository(database)
+        projects = ManageProjects(
+            project_repository,
+            files,
+            percent_of=MeasureProgress(chart_repository, progress_repository).percent,
+        )
         folders = ManageFolders(SqliteFolderRepository(database), project_repository)
         window = MainWindow(
             projects,
@@ -51,7 +56,7 @@ def main() -> None:
                 projects, folders, files, chart_repository
             ),
             chart_opener=OpenChart(chart_repository),
-            progress_keeper=KeepProgress(SqliteProgressRepository(database)),
+            progress_keeper=KeepProgress(progress_repository),
         )
         window.show()
         code = app.exec()
