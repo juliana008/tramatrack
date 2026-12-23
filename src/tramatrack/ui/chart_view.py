@@ -314,6 +314,8 @@ class ChartView(QAbstractScrollArea):
     """Emitted with the (row, col) under the pointer, or None when it leaves."""
     marked = Signal()
     """Emitted after a click, a drag, an area, an undo or a redo changed stitches."""
+    view_changed = Signal()
+    """Emitted when the zoom, position, view mode or active color changed."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         """Start empty, fitted, with the pointer followed.
@@ -336,6 +338,7 @@ class ChartView(QAbstractScrollArea):
         self._glyph_size = 0
         self._cell = 1.0
         self._fitted = True
+        self._pending_center: tuple[float, float] | None = None
         self._hovered: tuple[int, int] | None = None
         self._drag_from: QPoint | None = None
         self._progress: StitchProgress | None = None
@@ -380,6 +383,57 @@ class ChartView(QAbstractScrollArea):
         """Whether the whole chart is in sight and follows resizes."""
         return self._fitted
 
+    @property
+    def center_cell(self) -> tuple[float, float]:
+        """Chart point at the middle of the view, as (col, row) in cells."""
+        if self._chart is None:
+            return 0.0, 0.0
+        origin = self._origin()
+        middle = self.viewport().rect().center()
+        return (
+            (middle.x() - origin.x()) / self._cell,
+            (middle.y() - origin.y()) / self._cell,
+        )
+
+    def restore_view(
+        self, fitted: bool, cell_size: float, center_col: float, center_row: float
+    ) -> None:
+        """Bring back a zoom and position, such as the ones saved earlier.
+
+        The position is kept through the first resizes, because the view may
+        not have its final size yet when a project is opened.
+
+        Args:
+            fitted: Whether to show the whole chart; the other arguments are
+                ignored then.
+            cell_size: Zoom, in screen pixels per cell.
+            center_col: Column to put at the middle of the view.
+            center_row: Row to put at the middle of the view.
+        """
+        if self._chart is None:
+            return
+        if fitted:
+            self.fit()
+            return
+        self._fitted = False
+        self._cell = min(max(cell_size, self._min_cell()), MAX_CELL)
+        self._pending_center = (center_col, center_row)
+        self._update_bars()
+        self._center_on_pending()
+        self.viewport().update()
+
+    def _center_on_pending(self) -> None:
+        if self._pending_center is None:
+            return
+        col, row = self._pending_center
+        view = self.viewport().size()
+        self.horizontalScrollBar().setValue(
+            round(MARGIN + col * self._cell - view.width() / 2)
+        )
+        self.verticalScrollBar().setValue(
+            round(MARGIN + row * self._cell - view.height() / 2)
+        )
+
     def set_chart(
         self, chart: StitchChart | None, progress: StitchProgress | None = None
     ) -> None:
@@ -414,6 +468,7 @@ class ChartView(QAbstractScrollArea):
         self._mode = mode
         self._rebuild()
         self.viewport().update()
+        self.view_changed.emit()
 
     def set_active_color(self, index: int | None) -> None:
         """Fade the stitches of every other color to 20% opacity.
@@ -428,6 +483,7 @@ class ChartView(QAbstractScrollArea):
         self._active = index
         self._rebuild()
         self.viewport().update()
+        self.view_changed.emit()
 
     def _is_dimmed(self, row: int, col: int) -> bool:
         """Whether a cell is a stitch of a color other than the active one."""
@@ -457,9 +513,11 @@ class ChartView(QAbstractScrollArea):
     def fit(self) -> None:
         """Show the whole chart, and keep it in sight on resize."""
         self._fitted = True
+        self._pending_center = None
         self._cell = self._fit_cell()
         self._update_bars()
         self.viewport().update()
+        self.view_changed.emit()
 
     def zoom_by(self, factor: float, at: QPointF | None = None) -> None:
         """Zoom in (factor above 1) or out, within limits.
@@ -474,6 +532,7 @@ class ChartView(QAbstractScrollArea):
         target = min(max(self._cell * factor, self._min_cell()), MAX_CELL)
         if math.isclose(target, self._cell):
             return
+        self._pending_center = None
         anchor = at if at is not None else QPointF(self.viewport().rect().center())
         origin = self._origin()
         chart_x = (anchor.x() - origin.x()) / self._cell
@@ -486,6 +545,7 @@ class ChartView(QAbstractScrollArea):
         )
         self.verticalScrollBar().setValue(round(MARGIN + chart_y * target - anchor.y()))
         self.viewport().update()
+        self.view_changed.emit()
 
     def zoom_in(self) -> None:
         """Zoom in one step around the middle of the view."""
@@ -502,6 +562,7 @@ class ChartView(QAbstractScrollArea):
             dx: How far to scroll right; negative scrolls left.
             dy: How far to scroll down; negative scrolls up.
         """
+        self._pending_center = None
         hbar, vbar = self.horizontalScrollBar(), self.verticalScrollBar()
         hbar.setValue(hbar.value() + round(dx))
         vbar.setValue(vbar.value() + round(dy))
@@ -592,6 +653,7 @@ class ChartView(QAbstractScrollArea):
             dy: Vertical change, unused.
         """
         self.viewport().update()
+        self.view_changed.emit()
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
         """Keep the whole chart in sight until the person zooms.
@@ -603,6 +665,7 @@ class ChartView(QAbstractScrollArea):
         if self._fitted:
             self._cell = self._fit_cell()
         self._update_bars()
+        self._center_on_pending()
 
     def viewportEvent(self, event: QEvent) -> bool:  # noqa: N802 (Qt name)
         """Zoom with a pinch on trackpads that send gestures.

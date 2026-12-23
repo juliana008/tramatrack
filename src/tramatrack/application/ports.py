@@ -8,6 +8,7 @@ from typing import Protocol
 from tramatrack.domain.folder import Folder
 from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
 from tramatrack.domain.stitch_chart import StitchChart
+from tramatrack.domain.view_state import ViewState
 
 
 class ProjectRepository(Protocol):
@@ -282,5 +283,29 @@ class ProgressRepository(Protocol):
             project_id: Identifier of the project.
             marked: Stitches that are now done.
             unmarked: Stitches that are no longer done.
+        """
+        ...
+
+
+class ViewStateRepository(Protocol):
+    """Where the view state of each project is saved."""
+
+    def load(self, project_id: int) -> ViewState | None:
+        """Return the view state saved for a project.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Returns:
+            The state, or None when none was saved.
+        """
+        ...
+
+    def save(self, project_id: int, state: ViewState) -> None:
+        """Save the view state of a project, replacing the earlier one.
+
+        Args:
+            project_id: Identifier of the project.
+            state: The state to keep.
         """
         ...

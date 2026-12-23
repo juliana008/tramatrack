@@ -4,7 +4,8 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -32,6 +33,7 @@ from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid, GridNotFoundError
 from tramatrack.application.progress import KeepProgress
 from tramatrack.application.projects import ManageProjects
+from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
@@ -52,6 +54,9 @@ from tramatrack.ui.screens import (
 )
 from tramatrack.ui.sidebar import Sidebar
 from tramatrack.ui.style import STYLE_SHEET
+
+VIEW_SAVE_DELAY_MS = 500
+"""How long the zoom and position must rest before they are saved."""
 
 SIDEBAR_SCREENS = frozenset(
     {Screen.PROJECTS, Screen.THREADS, Screen.TRASH, Screen.SETTINGS, Screen.HELP}
@@ -78,6 +83,7 @@ class MainWindow(QMainWindow):
         project_creator: CreateProjectFromChart | None = None,
         chart_opener: OpenChart | None = None,
         progress_keeper: KeepProgress | None = None,
+        view_keeper: KeepViewState | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -105,6 +111,9 @@ class MainWindow(QMainWindow):
             chart_opener: Use case that loads the chart saved in a project.
             progress_keeper: Use case that loads and saves the stitches done,
                 on every change. Without it nothing is saved.
+            view_keeper: Use case that loads and saves the view mode, zoom,
+                position and active color of each project. Without it the
+                view is not restored.
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
@@ -164,6 +173,12 @@ class MainWindow(QMainWindow):
         self._project_creator = project_creator
         self._chart_opener = chart_opener
         self._progress_keeper = progress_keeper
+        self._view_keeper = view_keeper
+        self._view_loading = False
+        self._view_save_timer = QTimer(self)
+        self._view_save_timer.setSingleShot(True)
+        self._view_save_timer.setInterval(VIEW_SAVE_DELAY_MS)
+        self._view_save_timer.timeout.connect(self._save_view)
         self.chart: StitchChart | None = None
         self._project: Project | None = None
         self._projects_presenter: ProjectsPresenter | None = None
@@ -212,7 +227,47 @@ class MainWindow(QMainWindow):
             and self._progress_keeper is not None
         ):
             progress = self._progress_keeper.open(self._project.id, self.chart)
-        self.project_page.show_chart(self.chart, progress)
+        view = None
+        if self._view_keeper is not None and self._project is not None:
+            try:
+                view = self._view_keeper.open(self._project.id)
+            except sqlite3.Error:
+                view = None
+        self._view_loading = True
+        try:
+            self.project_page.show_chart(self.chart, progress, view)
+        finally:
+            self._view_loading = False
+
+    def _view_changed(self) -> None:
+        """Save the view soon, once the zoom or scrolling settles."""
+        if self._view_loading or self._view_keeper is None or self._project is None:
+            return
+        self._view_save_timer.start()
+
+    def _save_view(self) -> None:
+        """Save where the person is in the chart; a failure is not shown."""
+        self._view_save_timer.stop()
+        if (
+            self._view_keeper is None
+            or self._project is None
+            or self.project_page.chart_view.chart is None
+        ):
+            return
+        try:
+            self._view_keeper.save(self._project.id, self.project_page.view_state())
+        except sqlite3.Error:
+            return
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt name)
+        """Save the view before the window closes.
+
+        Args:
+            event: The close event.
+        """
+        if self._view_save_timer.isActive():
+            self._save_view()
+        super().closeEvent(event)
 
     def _save_progress(self) -> None:
         """Save the stitches just marked, and tell when."""
@@ -274,6 +329,8 @@ class MainWindow(QMainWindow):
         self.project_page.show_project(self._project.name, self._project.designer)
 
     def _back_to_projects(self) -> None:
+        if self._view_save_timer.isActive():
+            self._save_view()
         if self._projects_presenter is not None:
             self._projects_presenter.refresh()
         self.show_screen(Screen.PROJECTS)
@@ -577,6 +634,7 @@ class MainWindow(QMainWindow):
         self.import_wizard.finished.connect(self._create_project)
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.chart_view.marked.connect(self._save_progress)
+        self.project_page.chart_view.view_changed.connect(self._view_changed)
         self.project_page.credit_button.clicked.connect(self._edit_credit)
         self.project_page.history_button.clicked.connect(
             lambda: self.show_screen(Screen.HISTORY)

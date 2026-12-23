@@ -31,6 +31,7 @@ from tramatrack.domain.grid_size_hint import GridSizeHint
 from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.project import DesignerCredit, ProjectStatus
 from tramatrack.domain.stitch_chart import StitchChart
+from tramatrack.domain.view_state import ViewState
 from tramatrack.ui.chart_view import ChartView, ViewMode, hover_text
 from tramatrack.ui.color_cards import ColorCards
 from tramatrack.ui.color_step import ColorStep
@@ -926,20 +927,52 @@ class ProjectPage(QWidget):
         return footer
 
     def show_chart(
-        self, chart: StitchChart | None, progress: StitchProgress | None = None
+        self,
+        chart: StitchChart | None,
+        progress: StitchProgress | None = None,
+        view: ViewState | None = None,
     ) -> None:
-        """Show the chart of the project, whole, ready for the keys.
+        """Show the chart of the project, ready for the keys.
 
         Args:
             chart: The saved chart, or None when the project has none.
             progress: The stitches done, or None for nothing done.
+            view: Where the person left the chart; None shows it whole in the
+                default mode.
         """
         self.chart_view.set_chart(chart, progress)
         self.color_cards.set_chart(chart, self.chart_view.progress)
+        if chart is not None:
+            self._restore_view(view)
         self.saved_label.setText("")
         self._show_percent()
         self._update_undo_buttons()
         self.chart_view.setFocus()
+
+    def view_state(self) -> ViewState:
+        """Return how the chart is shown now, to reopen it the same way."""
+        col, row = self.chart_view.center_cell
+        return ViewState(
+            self.chart_view.view_mode.value,
+            self.chart_view.fitted,
+            self.chart_view.cell_size,
+            col,
+            row,
+            self.chart_view.active_color,
+        )
+
+    def _restore_view(self, view: ViewState | None) -> None:
+        """Bring back the mode, active color, zoom and position saved."""
+        modes = {mode.value: mode for mode in ViewMode}
+        mode = ViewMode.COLOR_SYMBOLS if view is None else modes.get(view.mode)
+        self.set_view_mode(mode or ViewMode.COLOR_SYMBOLS)
+        if view is None:
+            self.color_cards.set_active(None)
+            return
+        self.color_cards.set_active(view.active_color)
+        self.chart_view.restore_view(
+            view.fitted, view.cell_size, view.center_col, view.center_row
+        )
 
     def show_saved(self, saved_at: datetime | None) -> None:
         """Tell when the last change was saved, or that it could not be.
