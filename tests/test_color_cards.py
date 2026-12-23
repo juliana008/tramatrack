@@ -59,6 +59,7 @@ def test_side_panel_shows_a_card_per_color_and_updates_on_marking(
     assert cards.cards[1].title_label.text() == "Anchor 00398"
     assert cards.cards[1].count_label.text() == "0 de 3"
     assert cards.project_count.text() == "0 de 5 · 0%"
+    assert page.percent_label.text() == "0% concluído"
 
     progress = page.chart_view.progress
     assert progress is not None
@@ -71,6 +72,7 @@ def test_side_panel_shows_a_card_per_color_and_updates_on_marking(
     assert cards.cards[1].bar.value() == 66
     assert cards.project_count.text() == "2 de 5 · 40%"
     assert cards.project_bar.value() == 40
+    assert page.percent_label.text() == "40% concluído"
 
 
 def test_side_panel_is_empty_without_a_chart(qapp: QApplication) -> None:
@@ -149,3 +151,9 @@ def test_choosing_a_card_fades_the_other_colors_in_the_chart(
     page.color_cards.cards[1].click()
     page.show_chart(CHART)
     assert page.chart_view.active_color is None
+
+
+def test_footer_percent_is_empty_without_a_chart(qapp: QApplication) -> None:
+    page = ProjectPage()
+    page.show_chart(None)
+    assert page.percent_label.text() == ""
