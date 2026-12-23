@@ -384,6 +384,28 @@ QFrame#projectFooter {{
     background: {SURFACE};
     border-top: 1px solid {BORDER};
 }}
+QLabel[role="section"] {{
+    color: {MUTED};
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}}
+QLabel[role="card-title"] {{
+    font-weight: 700;
+}}
+QFrame#colorCard {{
+    background: {BACKGROUND};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+}}
+QProgressBar[role="card-bar"] {{
+    border-radius: 2px;
+    background: #E8E0D2;
+}}
+QProgressBar[role="card-bar"]::chunk {{
+    border-radius: 2px;
+    background: #9C9384;
+}}
 QFrame#sidePanel {{
     background: {SURFACE};
     border-left: 1px solid {BORDER};

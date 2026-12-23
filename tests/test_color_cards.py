@@ -1,0 +1,79 @@
+from PySide6.QtWidgets import QApplication
+
+from tramatrack.domain.grid import Grid
+from tramatrack.domain.progress import StitchCount, StitchProgress
+from tramatrack.domain.stitch_chart import ChartColor, StitchChart
+from tramatrack.ui.color_cards import card_title, count_text
+from tramatrack.ui.screens import ProjectPage
+
+CHART = StitchChart(
+    Grid(3, 2, (0, 0), (3, 0), (3, 2), (0, 2)),
+    (
+        ChartColor("Tecido", (240, 240, 240), "", fabric=True),
+        ChartColor("Vermelho", (179, 38, 46), "♥", "Anchor", "00398"),
+        ChartColor("Azul", (30, 60, 160), "★"),
+    ),
+    ((0, 1, 1), (2, 2, 1)),
+)
+
+
+def test_counts_per_color_follow_marking_and_unmarking() -> None:
+    progress = StitchProgress(CHART, [(0, 1)])
+    assert progress.count_of_color(1) == StitchCount(1, 3)
+    assert progress.count_of_color(2) == StitchCount(0, 2)
+    assert progress.count_of_color(0) == StitchCount(0, 0)
+
+    progress.set_done(1, 0, True)
+    progress.set_done(0, 1, False)
+    progress.set_done(0, 0, True)  # fabric: ignored
+
+    assert progress.count_of_color(1) == StitchCount(0, 3)
+    assert progress.count_of_color(2) == StitchCount(1, 2)
+    assert progress.count_all() == StitchCount(1, 5)
+
+
+def test_missing_and_percent_round_down() -> None:
+    count = StitchCount(2, 3)
+    assert count.missing == 1
+    assert count.percent == 66
+    assert StitchCount(0, 0).percent == 0
+    assert StitchCount(3, 3).percent == 100
+
+
+def test_card_text() -> None:
+    assert card_title(CHART.colors[1]) == "Anchor 00398"
+    assert card_title(CHART.colors[2]) == "Azul"
+    assert count_text(StitchCount(2, 5)) == "2 de 5"
+
+
+def test_side_panel_shows_a_card_per_color_and_updates_on_marking(
+    qapp: QApplication,
+) -> None:
+    page = ProjectPage()
+    page.show_chart(CHART)
+    cards = page.color_cards
+
+    assert list(cards.cards) == [1, 2]
+    assert cards.cards[1].title_label.text() == "Anchor 00398"
+    assert cards.cards[1].count_label.text() == "0 de 3"
+    assert cards.project_count.text() == "0 de 5 · 0%"
+
+    progress = page.chart_view.progress
+    assert progress is not None
+    progress.set_done(0, 1, True)
+    progress.set_done(0, 2, True)
+    page.chart_view.marked.emit()
+
+    assert cards.cards[1].count_label.text() == "2 de 3"
+    assert cards.cards[1].percent_label.text() == "66%"
+    assert cards.cards[1].bar.value() == 66
+    assert cards.project_count.text() == "2 de 5 · 40%"
+    assert cards.project_bar.value() == 40
+
+
+def test_side_panel_is_empty_without_a_chart(qapp: QApplication) -> None:
+    page = ProjectPage()
+    page.show_chart(CHART)
+    page.show_chart(None)
+    assert page.color_cards.cards == {}
+    assert page.color_cards.project_count.text() == ""
