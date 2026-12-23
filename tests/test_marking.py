@@ -6,7 +6,13 @@ from PySide6.QtWidgets import QApplication
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
-from tramatrack.ui.chart_view import ChartView, ViewMode, chart_image, done_color
+from tramatrack.ui.chart_view import (
+    ChartView,
+    ViewMode,
+    chart_image,
+    dim_color,
+    done_color,
+)
 
 COLORS = (
     ChartColor("Tecido", (240, 240, 240), "", fabric=True),
@@ -196,3 +202,37 @@ def test_fast_drag_marks_the_cells_it_jumps_over(qapp: QApplication) -> None:
     stitches = {(1, c) for c in range(1, 9) if progress.can_mark(1, c)}
     assert progress.done_cells() == stitches
     assert len(emitted) == 2
+
+
+def test_chart_image_fades_the_other_colors_but_not_fabric(
+    qapp: QApplication,
+) -> None:
+    chart = _chart()
+
+    image = chart_image(chart, ViewMode.COLOR_SYMBOLS, active=2)
+
+    assert image.pixelColor(2, 0) == QColor(179, 38, 46)
+    assert image.pixelColor(1, 0) == QColor(*dim_color((247, 245, 240)))
+    assert image.pixelColor(0, 0) == QColor("#E9E2D4")
+    assert chart_image(chart, active=None) == chart_image(chart)
+
+
+def test_active_color_fades_the_others_and_keeps_marking(qapp: QApplication) -> None:
+    view = _view()
+    plain = view.cell_size
+
+    view.set_active_color(2)
+
+    assert view.active_color == 2
+    assert view._image.pixelColor(1, 0) == QColor(*dim_color((247, 245, 240)))
+    assert view.cell_size == plain
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=_at(view, 0, 1))
+    assert view.progress is not None and view.progress.is_done(0, 1)
+    assert view._image.pixelColor(1, 0) == QColor(
+        *dim_color(done_color((247, 245, 240)))
+    )
+
+    view.set_active_color(None)
+
+    assert view._image.pixelColor(2, 0) == QColor(179, 38, 46)
+    assert view._image.pixelColor(1, 0) == QColor(*done_color((247, 245, 240)))
