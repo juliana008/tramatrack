@@ -393,10 +393,36 @@ QLabel[role="section"] {{
 QLabel[role="card-title"] {{
     font-weight: 700;
 }}
-QFrame#colorCard {{
+QPushButton#colorCard {{
+    min-height: 0;
+    padding: 0;
+    text-align: left;
     background: {BACKGROUND};
     border: 1px solid {BORDER};
     border-radius: 10px;
+}}
+QPushButton#colorCard:hover {{
+    border-color: #C9BBA4;
+}}
+QPushButton#colorCard:checked {{
+    background: #EEF3EE;
+    border: 2px solid {FOCUS};
+}}
+QPushButton#colorCard:checked QProgressBar[role="card-bar"]::chunk {{
+    background: {FOCUS};
+}}
+QPushButton[role="all-colors"] {{
+    min-height: 30px;
+    max-height: 30px;
+    padding: 0 12px;
+    border: 1px solid {CONTROL_BORDER};
+    background: {SURFACE};
+}}
+QPushButton[role="all-colors"]:checked {{
+    background: {FOCUS};
+    border-color: {FOCUS};
+    color: #FFFFFF;
+    font-weight: 700;
 }}
 QProgressBar[role="card-bar"] {{
     border-radius: 2px;

@@ -1,11 +1,12 @@
 """The cards of the side panel: how much of each color is done (RF30)."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QProgressBar,
+    QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -14,7 +15,7 @@ from PySide6.QtWidgets import (
 from tramatrack.domain.progress import StitchCount, StitchProgress
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.ui.chart_view import ink_for
-from tramatrack.ui.widgets import make_label
+from tramatrack.ui.widgets import make_button, make_label
 
 SWATCH = 32
 
@@ -83,8 +84,12 @@ def _bar(role: str, height: int) -> QProgressBar:
     return bar
 
 
-class ColorCard(QFrame):
-    """One color: swatch, thread, count and a progress bar."""
+class ColorCard(QPushButton):
+    """One color: swatch, thread, count and a progress bar.
+
+    It is a button: a click chooses the color, and it looks pressed while the
+    color is the active one.
+    """
 
     def __init__(self, color: ChartColor) -> None:
         """Build the card of one color.
@@ -94,10 +99,13 @@ class ColorCard(QFrame):
         """
         super().__init__()
         self.setObjectName("colorCard")
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         outer = QHBoxLayout(self)
         outer.setContentsMargins(10, 8, 10, 8)
         outer.setSpacing(10)
-        outer.addWidget(Swatch(color), 0, Qt.AlignmentFlag.AlignTop)
+        swatch = Swatch(color)
+        outer.addWidget(swatch, 0, Qt.AlignmentFlag.AlignTop)
         column = QVBoxLayout()
         column.setSpacing(2)
         top = QHBoxLayout()
@@ -115,6 +123,16 @@ class ColorCard(QFrame):
         column.addLayout(middle)
         column.addWidget(self.bar)
         outer.addLayout(column, 1)
+        transparent: tuple[QWidget, ...] = (
+            swatch,
+            self.title_label,
+            self.percent_label,
+            self.name_label,
+            self.count_label,
+            self.bar,
+        )
+        for child in transparent:
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     def show_count(self, count: StitchCount) -> None:
         """Show how much of the color is done.
@@ -133,18 +151,34 @@ class ColorCard(QFrame):
 
 
 class ColorCards(QWidget):
-    """The cards of every color of the chart, and the total of the project."""
+    """The cards of every color of the chart, and the total of the project.
+
+    One color can be the active one (RF31). A click on a card makes it
+    active, a second click on it, or the "Todas as cores" button, leaves no
+    color active.
+    """
+
+    active_changed = Signal(object)
+    """Emitted with the index of the active color, or None for all colors."""
 
     def __init__(self) -> None:
-        """Start with no cards."""
+        """Start with no cards and no active color."""
         super().__init__()
         self._cards: dict[int, ColorCard] = {}
+        self._active: int | None = None
         self._progress: StitchProgress | None = None
         self._column = QVBoxLayout(self)
         self._column.setContentsMargins(0, 0, 0, 0)
         self._column.setSpacing(8)
         self.heading = make_label("CORES", "section")
-        self._column.addWidget(self.heading)
+        self.all_button = make_button("Todas as cores", "all-colors")
+        self.all_button.setCheckable(True)
+        self.all_button.setChecked(True)
+        self.all_button.clicked.connect(lambda _=False: self.set_active(None))
+        head_row = QHBoxLayout()
+        head_row.addWidget(self.heading, 1)
+        head_row.addWidget(self.all_button)
+        self._column.addLayout(head_row)
         inner = QWidget()
         self._cards_layout = QVBoxLayout(inner)
         self._cards_layout.setContentsMargins(0, 0, 0, 0)
@@ -171,6 +205,30 @@ class ColorCards(QWidget):
         """The cards by color index, without the fabric."""
         return self._cards
 
+    @property
+    def active(self) -> int | None:
+        """The index of the active color, or None when all colors are shown."""
+        return self._active
+
+    def set_active(self, index: int | None) -> None:
+        """Choose the active color, or none.
+
+        Args:
+            index: Index of a color to stitch, or None for all colors. An
+                index with no card is taken as None.
+        """
+        if index not in self._cards:
+            index = None
+        for card_index, card in self._cards.items():
+            card.setChecked(card_index == index)
+        self.all_button.setChecked(index is None)
+        if index != self._active:
+            self._active = index
+            self.active_changed.emit(index)
+
+    def _clicked(self, index: int) -> None:
+        self.set_active(None if index == self._active else index)
+
     def set_chart(
         self, chart: StitchChart | None, progress: StitchProgress | None
     ) -> None:
@@ -185,11 +243,13 @@ class ColorCards(QWidget):
             card.deleteLater()
         self._cards = {}
         self._progress = progress
+        self.set_active(None)
         if chart is not None:
             for index, color in enumerate(chart.colors):
                 if not color.fabric:
                     card = ColorCard(color)
                     self._cards[index] = card
+                    card.clicked.connect(lambda _=False, i=index: self._clicked(i))
                     self._cards_layout.insertWidget(len(self._cards) - 1, card)
         self.refresh()
 
