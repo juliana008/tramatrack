@@ -16,6 +16,7 @@ SHORTCUTS = (
     ("Desmarcar uma área", "Ctrl + Shift + arrastar"),
     ("Zoom", "Ctrl + rodinha, + ou −"),
     ("Mover o gráfico", "Rodinha, setas ou botão do meio"),
+    ("Próximo ponto que falta", "P"),
     ("Ver o gráfico inteiro", "0"),
     ("Cancelar a área; fora disso, todas as cores", "Esc"),
     ("Desfazer / refazer", "Ctrl + Z / Ctrl + Y"),
