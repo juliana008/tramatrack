@@ -7,6 +7,7 @@ from tramatrack.application.ports import ChartRepository, ProjectFiles
 from tramatrack.application.projects import ManageProjects
 from tramatrack.domain.project import Project
 from tramatrack.domain.stitch_chart import StitchChart
+from tramatrack.domain.threads import Thread
 
 
 class CreateProjectFromChart:
@@ -91,3 +92,35 @@ class OpenChart:
             The chart, or None when the project has none saved.
         """
         return self._charts.load(project_id)
+
+
+class ChangeChartThread:
+    """Link a color of a saved chart to another thread (RF20)."""
+
+    def __init__(self, charts: ChartRepository) -> None:
+        """Build the use case.
+
+        Args:
+            charts: Where the chart data is saved.
+        """
+        self._charts = charts
+
+    def run(
+        self, project_id: int, index: int, thread: Thread | None
+    ) -> StitchChart | None:
+        """Change the thread of one color and save the chart.
+
+        Args:
+            project_id: Identifier of the project.
+            index: Position of the color in the list.
+            thread: The thread, or None for no thread.
+
+        Returns:
+            The chart as saved, or None when the project has none.
+        """
+        chart = self._charts.load(project_id)
+        if chart is None:
+            return None
+        changed = chart.with_thread(index, thread)
+        self._charts.save(project_id, changed)
+        return changed

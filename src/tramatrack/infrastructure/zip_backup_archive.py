@@ -252,6 +252,7 @@ def _chart_data(
                 "brand": color.brand,
                 "code": color.code,
                 "fabric": color.fabric,
+                "suggested": color.suggested,
             }
             for color in chart.colors
         ],
@@ -374,6 +375,8 @@ def _color(data: Mapping[str, Any]) -> ChartColor:
         brand=_text(data["brand"]),
         code=_text(data["code"]),
         fabric=_bool(data["fabric"]),
+        # Backups made before RF20 do not have it.
+        suggested=_bool(data.get("suggested", False)),
     )
 
 

@@ -7,7 +7,8 @@ from tramatrack.application.ports import (
     ThreadCatalogReader,
     ThreadRepository,
 )
-from tramatrack.domain.threads import Thread, search_threads
+from tramatrack.domain.colors import Rgb
+from tramatrack.domain.threads import Thread, nearest_threads, search_threads
 
 
 class ManageThreadCatalog:
@@ -59,3 +60,15 @@ class ManageThreadCatalog:
             The threads found, ordered by brand and code.
         """
         return search_threads(self._threads.list(), text)
+
+    def nearest(self, rgb: Rgb, text: str = "") -> list[Thread]:
+        """Return the threads that match a search, the most alike first (RF20).
+
+        Args:
+            rgb: The color to compare them with.
+            text: What the person typed.
+
+        Returns:
+            The threads found.
+        """
+        return nearest_threads(self.search(text), rgb)

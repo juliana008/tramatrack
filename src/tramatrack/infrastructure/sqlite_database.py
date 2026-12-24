@@ -135,6 +135,12 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (brand, code)
     ) WITHOUT ROWID;
     """,
+    # 13: whether the thread of a chart color is only a suggestion (RF20).
+    # Charts saved before had codes from the legend only.
+    """
+    ALTER TABLE chart_color ADD COLUMN suggested INTEGER NOT NULL DEFAULT 0
+        CHECK (suggested IN (0, 1));
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

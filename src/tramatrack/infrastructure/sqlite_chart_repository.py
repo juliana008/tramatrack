@@ -40,7 +40,7 @@ def write_chart(conn: sqlite3.Connection, project_id: int, chart: StitchChart) -
         ),
     )
     conn.executemany(
-        "INSERT INTO chart_color VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO chart_color VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
             (
                 project_id,
@@ -51,6 +51,7 @@ def write_chart(conn: sqlite3.Connection, project_id: int, chart: StitchChart) -
                 color.brand,
                 color.code,
                 int(color.fabric),
+                int(color.suggested),
             )
             for position, color in enumerate(chart.colors)
         ],
@@ -101,7 +102,7 @@ class SqliteChartRepository:
             if head is None:
                 return None
             colors = conn.execute(
-                "SELECT name, red, green, blue, symbol, brand, code, fabric "
+                "SELECT name, red, green, blue, symbol, brand, code, fabric, suggested "
                 "FROM chart_color WHERE project_id = ? ORDER BY position",
                 (project_id,),
             ).fetchall()
@@ -131,8 +132,11 @@ class SqliteChartRepository:
                     brand=str(brand),
                     code=str(code),
                     fabric=bool(fabric),
+                    suggested=bool(suggested),
                 )
-                for name, red, green, blue, symbol, brand, code, fabric in colors
+                for name, red, green, blue, symbol, brand, code, fabric, suggested in (
+                    colors
+                )
             ),
             cells=tuple(tuple(int(i) for i in row) for row in table),
             halves=tuple(HalfStitch(int(r), int(c), int(k)) for r, c, k in halves),

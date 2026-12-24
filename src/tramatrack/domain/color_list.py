@@ -4,11 +4,13 @@ The person can also confirm the color of a cell in doubt (RF53).
 """
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from tramatrack.domain.colors import CellDoubt, ChartColors, HalfStitch, Rgb
 from tramatrack.domain.legend import LegendEntry, color_distance, count_tolerance
 from tramatrack.domain.symbols import symbol_for
+from tramatrack.domain.threads import Thread, find_thread, nearest_threads
 
 SIMILAR_DISTANCE = 10.0
 """Color difference (CIELAB Delta E) up to which two colors are suggested as one."""
@@ -70,6 +72,8 @@ class ColorGroup:
         brand: The thread brand read from the legend, empty when unknown (RF13).
         code: The thread code read from the legend, empty when unknown.
             A merged color keeps those of its first part.
+        suggested: Whether brand and code are only the app's suggestion, the
+            thread of the catalog nearest to the color (RF20).
         legend_stitches: The stitches the legend gives for it (RF14), None
             when it gives none. A merged color adds up those of its parts.
         half_count: Number of half stitches of this color, apart from count
@@ -87,6 +91,7 @@ class ColorGroup:
     code: str = ""
     legend_stitches: int | None = None
     half_count: int = 0
+    suggested: bool = False
 
     @property
     def merged(self) -> bool:
@@ -186,6 +191,54 @@ class ColorList:
             for index, rgb in enumerate(found.palette)
         )
         return cls(found, groups)
+
+    def with_threads(self, threads: Sequence[Thread]) -> "ColorList":
+        """Link the colors to the threads of the catalog (RF20).
+
+        A color with a code from the legend keeps it, written as the catalog
+        writes it when the catalog has that thread. Every other color gets the
+        nearest thread, as a suggestion.
+
+        Args:
+            threads: The threads of the catalog. None changes nothing.
+
+        Returns:
+            The list with the threads filled in.
+        """
+        if not threads:
+            return self
+
+        def linked(group: ColorGroup) -> ColorGroup:
+            if not group.code:
+                nearest = nearest_threads(threads, group.rgb)[0]
+                return replace(
+                    group, brand=nearest.brand, code=nearest.code, suggested=True
+                )
+            known = find_thread(threads, group.brand, group.code)
+            if known is None:
+                return group
+            return replace(group, brand=known.brand, code=known.code)
+
+        return replace(self, groups=tuple(linked(group) for group in self.groups))
+
+    def set_thread(self, index: int, thread: Thread | None) -> "ColorList":
+        """Link a color to the thread the person chose, or to none.
+
+        Args:
+            index: Position of the color in the list.
+            thread: The thread, or None for no thread.
+
+        Returns:
+            The list with the thread of that color changed.
+        """
+        brand, code = ("", "") if thread is None else (thread.brand, thread.code)
+        group = self.groups[index]
+        changed = replace(group, brand=brand, code=code, suggested=False)
+        # A merged color shows the thread of its first part, so they go together.
+        if group.parts:
+            first = replace(group.parts[0], brand=brand, code=code, suggested=False)
+            changed = replace(changed, parts=(first, *group.parts[1:]))
+        return self._with(index, changed)
 
     @property
     def chart_colors(self) -> ChartColors:
@@ -477,6 +530,7 @@ class ColorList:
             symbol=first.symbol,
             brand=first.brand,
             code=first.code,
+            suggested=first.suggested,
             legend_stitches=_legend_total(picked),
         )
         groups = [

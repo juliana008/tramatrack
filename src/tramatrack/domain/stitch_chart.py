@@ -4,11 +4,12 @@ This is the data the project keeps (ADR 003). The pixels of the original file
 are not part of it; the file itself is kept apart (ADR 002).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from tramatrack.domain.color_list import ColorList
 from tramatrack.domain.colors import HalfStitch, Rgb
 from tramatrack.domain.grid import Grid
+from tramatrack.domain.threads import Thread
 
 
 class InvalidStitchChartError(ValueError):
@@ -26,6 +27,8 @@ class ChartColor:
         brand: Thread brand, empty when unknown.
         code: Thread code, empty when unknown.
         fabric: Whether it is the fabric, so it is not stitched.
+        suggested: Whether brand and code are only the app's suggestion, which
+            the person has not replaced (RF20).
     """
 
     name: str
@@ -34,6 +37,7 @@ class ChartColor:
     brand: str = ""
     code: str = ""
     fabric: bool = False
+    suggested: bool = False
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,27 @@ class StitchChart:
                 msg = f"A half stitch does not fit the chart: {half}"
                 raise InvalidStitchChartError(msg)
 
+    def with_thread(self, index: int, thread: Thread | None) -> "StitchChart":
+        """Link a color to the thread the person chose, or to none (RF20).
+
+        Args:
+            index: Position of the color in the list.
+            thread: The thread, or None for no thread.
+
+        Returns:
+            The chart with that color changed.
+
+        Raises:
+            IndexError: If there is no color at that position.
+        """
+        if not 0 <= index < len(self.colors):
+            msg = f"No color at position {index}"
+            raise IndexError(msg)
+        brand, code = ("", "") if thread is None else (thread.brand, thread.code)
+        changed = replace(self.colors[index], brand=brand, code=code, suggested=False)
+        colors = (*self.colors[:index], changed, *self.colors[index + 1 :])
+        return replace(self, colors=colors)
+
     @classmethod
     def from_color_list(cls, grid: Grid, colors: ColorList) -> "StitchChart":
         """Build the chart the person confirmed in the import.
@@ -100,6 +125,7 @@ class StitchChart:
                     brand=group.brand,
                     code=group.code,
                     fabric=group.fabric,
+                    suggested=group.suggested,
                 )
                 for group in colors.groups
             ),
