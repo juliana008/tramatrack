@@ -1,16 +1,19 @@
 """Notice at the bottom of the screen with an "Desfazer" button."""
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QWidget
 
 from tramatrack.ui.widgets import make_button, make_label
+
+VISIBLE_MS = 10_000
+"""How long a notice stays on the screen."""
 
 
 class Toast(QFrame):
     """Dark notice with a message, "Desfazer" and a close button.
 
-    It floats over its parent, at the bottom and centered, and stays until
-    the person acts on it or another notice replaces it.
+    It floats over its parent, at the bottom and centered, and goes away after
+    a few seconds, or before that when the person acts on it.
     """
 
     undo_requested = Signal()
@@ -38,6 +41,10 @@ class Toast(QFrame):
         self.undo_button.clicked.connect(self.undo_requested)
         self.undo_button.clicked.connect(self.hide)
         self.close_button.clicked.connect(self.hide)
+        self.expiry = QTimer(self)
+        self.expiry.setSingleShot(True)
+        self.expiry.setInterval(VISIBLE_MS)
+        self.expiry.timeout.connect(self.hide)
         self.hide()
 
     def show_message(self, text: str, can_undo: bool = True) -> None:
@@ -53,6 +60,7 @@ class Toast(QFrame):
         self.reposition()
         self.show()
         self.raise_()
+        self.expiry.start()
 
     def reposition(self) -> None:
         """Center the toast near the bottom of its parent."""
