@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from tramatrack.application.ports import ProjectFiles, ProjectRepository
+from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.project import (
     TRASH_DAYS,
     Project,
@@ -373,6 +374,24 @@ class ManageProjects:
         credit = clean_credit(name, source)
         self._repository.set_designer(project_id, credit)
         return replace(project, designer=credit)
+
+    def set_fabric_setup(self, project_id: int, setup: FabricSetup | None) -> Project:
+        """Save the fabric and strands of a project.
+
+        Args:
+            project_id: Identifier of the project.
+            setup: Fabric and strands, or None to follow the default.
+
+        Returns:
+            The project with its new setup.
+
+        Raises:
+            ProjectNotFoundError: If the project does not exist.
+            ProjectInTrashError: If the project is in the trash.
+        """
+        project = self._outside_trash(project_id)
+        self._repository.set_fabric_setup(project_id, setup)
+        return replace(project, fabric_setup=setup)
 
     def pause(self, project_id: int) -> None:
         """Mark a project as paused.

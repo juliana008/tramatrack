@@ -3,9 +3,12 @@
 from enum import StrEnum
 
 from tramatrack.application.ports import SettingsRepository
+from tramatrack.domain.fabric_setup import DEFAULT_FABRIC_SETUP, FabricSetup
 
 TEXT_SIZE = "text_size"
 WELCOME_SEEN = "welcome_seen"
+FABRIC_COUNT = "fabric_count"
+STRANDS = "strands"
 
 
 class TextSize(StrEnum):
@@ -41,6 +44,28 @@ class ManageSettings:
             size: Size chosen by the person.
         """
         self._settings.set(TEXT_SIZE, size.value)
+
+    def default_fabric_setup(self) -> FabricSetup:
+        """Return the fabric and strands of new projects.
+
+        Aida 14 with 2 strands when none was saved or the value is unknown.
+        """
+        try:
+            return FabricSetup(
+                int(self._settings.get(FABRIC_COUNT) or DEFAULT_FABRIC_SETUP.count),
+                int(self._settings.get(STRANDS) or DEFAULT_FABRIC_SETUP.strands),
+            )
+        except ValueError:
+            return DEFAULT_FABRIC_SETUP
+
+    def set_default_fabric_setup(self, setup: FabricSetup) -> None:
+        """Save the fabric and strands of new projects.
+
+        Args:
+            setup: Setup chosen by the person.
+        """
+        self._settings.set(FABRIC_COUNT, str(setup.count))
+        self._settings.set(STRANDS, str(setup.strands))
 
     def welcome_seen(self) -> bool:
         """Whether the first explanation was already shown."""

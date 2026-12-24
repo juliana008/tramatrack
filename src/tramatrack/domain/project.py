@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
+from tramatrack.domain.fabric_setup import FabricSetup
+
 COPY_SUFFIX = re.compile(r"^(?P<base>.+) \(cópia(?: (?P<number>\d+))?\)$")
 
 
@@ -72,6 +74,8 @@ class Project:
             never was.
         status: Situation stored for the project. Defaults to in progress.
         designer: Credit of the chart designer. Empty when not informed.
+        fabric_setup: Fabric and strands chosen for the project, or None for
+            a project that never had them and follows the default.
     """
 
     id: int
@@ -82,6 +86,7 @@ class Project:
     last_accessed_at: datetime | None = None
     status: ProjectStatus = ProjectStatus.IN_PROGRESS
     designer: DesignerCredit = DesignerCredit()
+    fabric_setup: FabricSetup | None = None
 
     @property
     def last_access(self) -> datetime:

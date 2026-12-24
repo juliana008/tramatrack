@@ -141,6 +141,14 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE chart_color ADD COLUMN suggested INTEGER NOT NULL DEFAULT 0
         CHECK (suggested IN (0, 1));
     """,
+    # 14: fabric count and strands (RF55). NULL = never chosen, so the project
+    # follows the default of Configurações.
+    """
+    ALTER TABLE project ADD COLUMN fabric_count INTEGER
+        CHECK (fabric_count IN (11, 14, 16, 18));
+    ALTER TABLE project ADD COLUMN strands INTEGER
+        CHECK (strands BETWEEN 1 AND 12);
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

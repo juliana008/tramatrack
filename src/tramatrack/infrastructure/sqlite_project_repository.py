@@ -5,12 +5,13 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
 from tramatrack.infrastructure.sqlite_database import Database
 
 COLUMNS = (
     "id, name, created_at, trashed_at, folder_id, last_accessed_at, status, "
-    "designer_name, designer_source"
+    "designer_name, designer_source, fabric_count, strands"
 )
 
 
@@ -33,6 +34,8 @@ def _to_project(row: Sequence[Any]) -> Project:
         status,
         designer_name,
         designer_source,
+        fabric_count,
+        strands,
     ) = row
     return Project(
         id=int(project_id),
@@ -43,6 +46,11 @@ def _to_project(row: Sequence[Any]) -> Project:
         last_accessed_at=_to_moment(last_accessed_at),
         status=ProjectStatus(status),
         designer=DesignerCredit(str(designer_name), str(designer_source)),
+        fabric_setup=(
+            None
+            if fabric_count is None or strands is None
+            else FabricSetup(int(fabric_count), int(strands))
+        ),
     )
 
 
@@ -191,8 +199,10 @@ class SqliteProjectRepository:
         with self._database.transaction() as conn:
             row = conn.execute(
                 f"INSERT INTO project "
-                f"(name, created_at, folder_id, designer_name, designer_source) "
-                f"SELECT ?, ?, folder_id, designer_name, designer_source "
+                f"(name, created_at, folder_id, designer_name, designer_source, "
+                f"fabric_count, strands) "
+                f"SELECT ?, ?, folder_id, designer_name, designer_source, "
+                f"fabric_count, strands "
                 f"FROM project WHERE id = ? "
                 f"RETURNING {COLUMNS}",
                 (name, _to_text(created_at), source_id),
@@ -271,6 +281,20 @@ class SqliteProjectRepository:
                 "UPDATE project SET designer_name = ?, designer_source = ? "
                 "WHERE id = ?",
                 (designer.name, designer.source, project_id),
+            )
+
+    def set_fabric_setup(self, project_id: int, setup: FabricSetup | None) -> None:
+        """Save the fabric and strands of a project.
+
+        Args:
+            project_id: Identifier of the project.
+            setup: New setup, or None to follow the default again.
+        """
+        values = (None, None) if setup is None else (setup.count, setup.strands)
+        with self._database.transaction() as conn:
+            conn.execute(
+                "UPDATE project SET fabric_count = ?, strands = ? WHERE id = ?",
+                (*values, project_id),
             )
 
     def list_outside_trash(self, folder_id: int | None = None) -> list[Project]:

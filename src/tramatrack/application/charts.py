@@ -5,6 +5,7 @@ from pathlib import Path
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.ports import ChartRepository, ProjectFiles
 from tramatrack.application.projects import ManageProjects
+from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.project import Project
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.domain.threads import Thread
@@ -39,6 +40,7 @@ class CreateProjectFromChart:
         folder_id: int | None,
         source: Path | None,
         chart: StitchChart,
+        fabric_setup: FabricSetup | None = None,
     ) -> Project:
         """Create the project, keep the file and save the chart.
 
@@ -50,6 +52,7 @@ class CreateProjectFromChart:
             folder_id: Folder of the project, or None for no folder.
             source: The file the chart was imported from, or None.
             chart: The chart the person confirmed.
+            fabric_setup: Fabric and strands chosen for the project.
 
         Returns:
             The new project.
@@ -62,6 +65,8 @@ class CreateProjectFromChart:
         try:
             if folder_id is not None:
                 project = self._folders.move_project(project.id, folder_id)
+            if fabric_setup is not None:
+                project = self._projects.set_fabric_setup(project.id, fabric_setup)
             if source is not None:
                 self._files.store(project.id, source)
             self._charts.save(project.id, chart)
