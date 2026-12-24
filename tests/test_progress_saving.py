@@ -101,3 +101,16 @@ def test_marking_in_the_window_saves_and_shows_the_time(
 
     assert SqliteProgressRepository(database).load(project.id) == {(0, 1)}
     assert page.saved_label.text().startswith("Salvo às ")
+
+
+def test_a_duplicate_can_keep_the_stitches_done(database: Database) -> None:
+    projects = SqliteProjectRepository(database)
+    repository = SqliteProgressRepository(database)
+    source = projects.add("A", NOW)
+    repository.apply(source.id, [(0, 1)], [])
+
+    copy = projects.duplicate(source.id, "B", NOW, keep_progress=True)
+    repository.apply(copy.id, [(1, 1)], [])
+
+    assert repository.load(copy.id) == {(0, 1), (1, 1)}
+    assert repository.load(source.id) == {(0, 1)}
