@@ -262,8 +262,12 @@ class MainWindow(QMainWindow):
         self._end_session()
         if self._session_timer is None or self._project is None or self.chart is None:
             return
+        progress = self.project_page.chart_view.progress
         try:
-            self._session_timer.start(self._project.id)
+            self._session_timer.start(
+                self._project.id,
+                None if progress is None else progress.done_by_color(),
+            )
         except sqlite3.Error:
             return
         self._session_save_timer.start()
@@ -292,6 +296,14 @@ class MainWindow(QMainWindow):
         with suppress(sqlite3.Error):
             self._session_timer.resume()
         self._show_session()
+
+    def _count_stitches(self) -> None:
+        """Count in the session the stitches just marked or unmarked."""
+        progress = self.project_page.chart_view.progress
+        if self._session_timer is None or progress is None:
+            return
+        with suppress(sqlite3.Error):
+            self._session_timer.count(progress.done_by_color())
 
     def _save_session(self) -> None:
         """Save the time so far; a failure is tried again a minute later."""
@@ -719,6 +731,7 @@ class MainWindow(QMainWindow):
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.chart_view.marked.connect(self._save_progress)
         self.project_page.chart_view.marked.connect(self._resume_session)
+        self.project_page.chart_view.marked.connect(self._count_stitches)
         self.project_page.pause_button.clicked.connect(self._toggle_pause)
         self.project_page.chart_view.view_changed.connect(self._view_changed)
         self.project_page.credit_button.clicked.connect(self._edit_credit)

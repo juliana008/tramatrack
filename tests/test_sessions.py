@@ -158,10 +158,28 @@ def test_without_a_session_nothing_happens(
     assert repository.list(project_id) == []
 
 
+def test_stitches_are_counted_by_color_since_the_session_started(
+    repository: SqliteSessionRepository, project_id: int, clock: Clock
+) -> None:
+    timer = TimeSession(repository, clock)
+    timer.start(project_id, {0: 5, 1: 2})
+    timer.count({0: 8, 1: 1, 2: 4})
+
+    assert timer.current is not None
+    assert timer.current.stitches == {0: 3, 1: -1, 2: 4}
+    assert timer.current.stitch_count == 6
+    assert repository.list(project_id)[0].stitches == {0: 3, 1: -1, 2: 4}
+
+    timer.count({0: 5, 1: 2})
+    timer.end()
+
+    assert repository.list(project_id)[0].stitches == {}
+
+
 def test_removing_the_project_removes_its_sessions(
     database: Database, repository: SqliteSessionRepository, project_id: int
 ) -> None:
-    repository.add(project_id, EmbroiderySession.start(NOW))
+    repository.add(project_id, EmbroiderySession.start(NOW).count({}, {0: 1}))
     SqliteProjectRepository(database).remove(project_id)
 
     assert repository.list(project_id) == []
@@ -307,3 +325,13 @@ def test_without_a_session_there_is_no_pause_button(qapp: QApplication) -> None:
 
     assert window.project_page.pause_button.isHidden()
     assert window.project_page.paused_label.isHidden()
+
+
+def test_marking_and_undoing_count_in_the_session(
+    window: MainWindow, repository: SqliteSessionRepository, project_id: int
+) -> None:
+    _click_first_stitch(window)
+    assert repository.list(project_id)[0].stitches == {0: 1}
+
+    window.project_page.undo_button.click()
+    assert repository.list(project_id)[0].stitches == {}
