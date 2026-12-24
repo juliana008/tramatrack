@@ -21,7 +21,7 @@ def make_card(title: str | None = None) -> tuple[QFrame, QVBoxLayout]:
     layout.setContentsMargins(22, 20, 22, 20)
     layout.setSpacing(12)
     if title is not None:
-        layout.addWidget(make_label(title, "settings-title"))
+        add_text(layout, title, "settings-title")
     return card, layout
 
 

@@ -32,7 +32,7 @@ def test_the_text_size_is_applied_and_remembered(
 
     window.settings_page.size_buttons[TextSize.LARGER].click()
 
-    assert "font-size: 20px" in window.styleSheet()
+    assert "font-size: 18px" in window.styleSheet()
     again = MainWindow(settings=settings)
     assert again.settings_page.size_buttons[TextSize.LARGER].isChecked()
     assert again.styleSheet() == window.styleSheet()

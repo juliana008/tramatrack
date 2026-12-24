@@ -76,7 +76,7 @@ from tramatrack.ui.trash_page import TrashPage
 from tramatrack.ui.trash_presenter import TrashPresenter
 from tramatrack.ui.welcome_dialog import WelcomeDialog
 
-TEXT_SCALES = {TextSize.NORMAL: 1.0, TextSize.LARGE: 1.15, TextSize.LARGER: 1.3}
+TEXT_SCALES = {TextSize.NORMAL: 1.0, TextSize.LARGE: 1.1, TextSize.LARGER: 1.2}
 
 VIEW_SAVE_DELAY_MS = 500
 """How long the zoom and position must rest before they are saved."""
@@ -180,6 +180,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(MINIMUM_WINDOW)
 
         self.sidebar = Sidebar()
+        self.sidebar.set_text_scale(TEXT_SCALES[size])
         self.projects_page = ProjectsPage()
         self.threads_page = ThreadsPage()
         self.import_wizard = ImportWizard()
@@ -294,6 +295,7 @@ class MainWindow(QMainWindow):
         if self._settings is not None:
             self._settings.set_text_size(size)
         self.setStyleSheet(style_sheet(TEXT_SCALES[size]))
+        self.sidebar.set_text_scale(TEXT_SCALES[size])
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
         """Narrow the sidebar in a small window.

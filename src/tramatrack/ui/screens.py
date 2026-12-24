@@ -175,7 +175,7 @@ class ProjectsPage(_Page):
         drop_layout = QVBoxLayout(drop_area)
         drop_layout.setContentsMargins(40, 48, 40, 48)
         drop_layout.setSpacing(12)
-        drop_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        drop_layout.addStretch(1)
         for text, role in (
             ("Arraste o gráfico para cá", "heading"),
             ("PNG, JPG ou PDF, com uma ou várias páginas.", None),
@@ -184,11 +184,13 @@ class ProjectsPage(_Page):
         ):
             label = make_label(text, role)
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setWordWrap(True)
             drop_layout.addWidget(label)
         self.choose_file_button = make_button("Escolher arquivo", "primary")
         drop_layout.addWidget(
             self.choose_file_button, alignment=Qt.AlignmentFlag.AlignCenter
         )
+        drop_layout.addStretch(1)
         self.empty_state = drop_area
         self.views.addWidget(drop_area)
 

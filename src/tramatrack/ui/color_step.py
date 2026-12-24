@@ -316,7 +316,7 @@ class ColorStep(QWidget):
         header_view.setSectionResizeMode(COL_POINTS, fixed)
         header_view.resizeSection(COL_SELECT, 56)
         header_view.resizeSection(COL_COLOR, 80)
-        header_view.resizeSection(COL_SYMBOL, 80)
+        header_view.resizeSection(COL_SYMBOL, 104)
         header_view.resizeSection(COL_LINE, 160)
         header_view.resizeSection(COL_FABRIC, 120)
         header_view.resizeSection(COL_SPLIT, 110)
@@ -340,13 +340,13 @@ class ColorStep(QWidget):
         preview_side = QWidget()
         preview_column = QVBoxLayout(preview_side)
         preview_column.setContentsMargins(12, 0, 0, 0)
-        preview_header = QHBoxLayout()
-        preview_header.addWidget(make_label("Prévia com estas cores", "summary"), 1)
+        preview_column.addWidget(make_label("Prévia com estas cores", "summary"))
         self.all_colors_button = make_button("Mostrar todas as cores")
         self.all_colors_button.setEnabled(False)
         self.all_colors_button.clicked.connect(self.show_all_colors)
-        preview_header.addWidget(self.all_colors_button)
-        preview_column.addLayout(preview_header)
+        preview_column.addWidget(
+            self.all_colors_button, alignment=Qt.AlignmentFlag.AlignLeft
+        )
         hint = make_label(
             "Cada quadrado tem a cor da lista. Clique em uma cor da lista "
             "para destacá-la aqui.",

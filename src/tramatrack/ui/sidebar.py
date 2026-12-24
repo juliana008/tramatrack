@@ -40,6 +40,8 @@ class Sidebar(QFrame):
         self.setObjectName("sidebar")
         self.setAccessibleName("Áreas do app")
         self.setFixedWidth(216)
+        self._narrow = False
+        self._scale = 1.0
 
         layout = self._layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 24, 16, 24)
@@ -69,8 +71,22 @@ class Sidebar(QFrame):
         Args:
             narrow: Whether the window is small.
         """
-        self.setFixedWidth(200 if narrow else 216)
-        side = 8 if narrow else 16
+        self._narrow = narrow
+        self._fit()
+
+    def set_text_scale(self, scale: float) -> None:
+        """Make room for larger text.
+
+        Args:
+            scale: 1 for the normal text size.
+        """
+        self._scale = scale
+        self._fit()
+
+    def _fit(self) -> None:
+        extra = round((self._scale - 1) * 80)
+        self.setFixedWidth((200 if self._narrow else 216) + extra)
+        side = 8 if self._narrow else 16
         self._layout.setContentsMargins(side, 24, side, 24)
 
     def select(self, screen: Screen) -> None:

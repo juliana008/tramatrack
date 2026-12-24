@@ -65,7 +65,7 @@ class SettingsPage(QWidget):
         page.setContentsMargins(0, 0, 0, 0)
         self._folder: Path | None = None
         content = QWidget()
-        layout = QVBoxLayout(content)
+        layout = self._layout = QVBoxLayout(content)
         layout.setContentsMargins(40, 32, 40, 32)
         layout.setSpacing(22)
         self.heading = make_label("Configurações", "heading")
@@ -176,6 +176,8 @@ class SettingsPage(QWidget):
             event: The resize event.
         """
         super().resizeEvent(event)
+        side = 20 if self.width() < NARROW_PAGE else 40
+        self._layout.setContentsMargins(side, 32, side, 32)
         self._columns.setDirection(
             QBoxLayout.Direction.TopToBottom
             if self.width() < NARROW_PAGE

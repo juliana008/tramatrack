@@ -35,7 +35,7 @@ QFrame#sidebar {{
 }}
 QLabel[role="brand"] {{
     font-family: Georgia;
-    font-size: 22px;
+    font-size: 22px !scale-free;
     font-weight: 600;
     padding: 0;
 }}
@@ -520,6 +520,7 @@ QPushButton[role="segment"] {{
     background: {SURFACE};
 }}
 QPushButton[role="segment"]:checked {{
+    padding: 0 8px;
     background: {FOCUS};
     color: #FFFFFF;
     font-weight: 700;
@@ -558,6 +559,7 @@ QScrollArea#historyScroll, QScrollArea#historyScroll > QWidget > QWidget {{
 QScrollArea#cardsScroll QScrollBar:vertical,
 QScrollArea#historyScroll QScrollBar:vertical,
 QScrollArea#trashScroll QScrollBar:vertical,
+QScrollArea#pageScroll QScrollBar:vertical,
 QScrollArea#importScroll QScrollBar:vertical {{
     background: transparent;
     width: 10px;
@@ -566,6 +568,7 @@ QScrollArea#importScroll QScrollBar:vertical {{
 QScrollArea#cardsScroll QScrollBar::handle:vertical,
 QScrollArea#historyScroll QScrollBar::handle:vertical,
 QScrollArea#trashScroll QScrollBar::handle:vertical,
+QScrollArea#pageScroll QScrollBar::handle:vertical,
 QScrollArea#importScroll QScrollBar::handle:vertical {{
     background: {BORDER};
     border-radius: 5px;
@@ -574,20 +577,24 @@ QScrollArea#importScroll QScrollBar::handle:vertical {{
 QScrollArea#cardsScroll QScrollBar::add-line:vertical,
 QScrollArea#historyScroll QScrollBar::add-line:vertical,
 QScrollArea#trashScroll QScrollBar::add-line:vertical,
+QScrollArea#pageScroll QScrollBar::add-line:vertical,
 QScrollArea#importScroll QScrollBar::add-line:vertical,
 QScrollArea#cardsScroll QScrollBar::sub-line:vertical,
 QScrollArea#historyScroll QScrollBar::sub-line:vertical,
 QScrollArea#trashScroll QScrollBar::sub-line:vertical,
+QScrollArea#pageScroll QScrollBar::sub-line:vertical,
 QScrollArea#importScroll QScrollBar::sub-line:vertical {{
     height: 0;
 }}
 QScrollArea#cardsScroll QScrollBar::add-page:vertical,
 QScrollArea#historyScroll QScrollBar::add-page:vertical,
 QScrollArea#trashScroll QScrollBar::add-page:vertical,
+QScrollArea#pageScroll QScrollBar::add-page:vertical,
 QScrollArea#importScroll QScrollBar::add-page:vertical,
 QScrollArea#cardsScroll QScrollBar::sub-page:vertical,
 QScrollArea#historyScroll QScrollBar::sub-page:vertical,
 QScrollArea#trashScroll QScrollBar::sub-page:vertical,
+QScrollArea#pageScroll QScrollBar::sub-page:vertical,
 QScrollArea#importScroll QScrollBar::sub-page:vertical {{
     background: transparent;
 }}
@@ -618,6 +625,9 @@ QFrame#divider {{
 }}
 QScrollArea#pageScroll, QScrollArea#pageScroll > QWidget > QWidget {{
     background: transparent;
+}}
+QPushButton[role="choice"] {{
+    padding: 0 12px;
 }}
 QPushButton[role="choice"]:checked {{
     background: {FOCUS};
@@ -718,7 +728,7 @@ def style_sheet(scale: float = 1.0) -> str:
         The style sheet.
     """
     return re.sub(
-        r"font-size: (\d+)px",
-        lambda match: f"font-size: {round(int(match[1]) * scale)}px",
+        r"font-size: (\d+)px;",
+        lambda match: f"font-size: {round(int(match[1]) * scale)}px;",
         STYLE_SHEET,
-    )
+    ).replace(" !scale-free", "")
