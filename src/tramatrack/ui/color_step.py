@@ -7,6 +7,7 @@ from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QBoxLayout,
     QCheckBox,
     QFrame,
     QHBoxLayout,
@@ -29,6 +30,7 @@ from tramatrack.domain.colors import (
     Sensitivity,
 )
 from tramatrack.ui.color_preview import ColorGridPreview
+from tramatrack.ui.responsive import NARROW_PAGE
 from tramatrack.ui.symbol_picker import SymbolPicker
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
@@ -159,15 +161,13 @@ class ColorStep(QWidget):
         header = QHBoxLayout()
         titles = QVBoxLayout()
         titles.addWidget(make_label("Confira as cores encontradas", "heading"))
-        titles.addWidget(
-            make_label(
-                "Clique no nome para renomear. "
-                "Marque duas ou mais cores para juntá-las.",
-                "muted",
-            )
+        subtitle = make_label(
+            "Clique no nome para renomear. Marque duas ou mais cores para juntá-las.",
+            "muted",
         )
-        header.addLayout(titles)
-        header.addStretch(1)
+        subtitle.setWordWrap(True)
+        titles.addWidget(subtitle)
+        header.addLayout(titles, 1)
         self.summary = make_label("", "summary")
         header.addWidget(self.summary)
         layout.addLayout(header)
@@ -225,7 +225,7 @@ class ColorStep(QWidget):
         self._similar_rows: tuple[int, int] | None = None
         layout.addWidget(self.similar_notice)
 
-        controls = QHBoxLayout()
+        controls = self._controls = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         controls.setSpacing(12)
         self.merge_button = make_button("Juntar cores")
         self.merge_button.setEnabled(False)
@@ -326,6 +326,7 @@ class ColorStep(QWidget):
         preview_side.setMinimumWidth(PREVIEW_MIN_PX)
         layout.addWidget(self.splitter, 1)
 
+        self._preview_side = preview_side
         self._list: ColorList | None = None
         self.picker: SymbolPicker | None = None
         self.table.cellClicked.connect(self._cell_clicked)
@@ -463,9 +464,27 @@ class ColorStep(QWidget):
         self.exact_note.setVisible(exact)
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
-        """Keep the notice centered at the bottom."""
+        """Stack the parts in a small window; keep the notice at the bottom."""
         super().resizeEvent(event)
+        self._arrange(self.width() < NARROW_PAGE)
         self.toast.reposition()
+
+    def _arrange(self, narrow: bool) -> None:
+        """Put the preview under the list, and the controls one below another."""
+        direction = Qt.Orientation.Vertical if narrow else Qt.Orientation.Horizontal
+        if direction == self.splitter.orientation():
+            return
+        self.splitter.setOrientation(direction)
+        self.table.setMinimumHeight(4 * ROW_PX if narrow else 0)
+        self._preview_side.setMinimumHeight(260 if narrow else 0)
+        self._preview_side.setMinimumWidth(0 if narrow else PREVIEW_MIN_PX)
+        self.merge_hint.setWordWrap(narrow)
+        self._controls.setDirection(
+            QBoxLayout.Direction.TopToBottom
+            if narrow
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self.splitter.setSizes([5000, 3000] if narrow else [5000, 2000])
 
     def _refresh(self) -> None:
         """Update the summary and how each row looks from the list."""

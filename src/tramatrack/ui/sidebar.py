@@ -30,7 +30,7 @@ class Sidebar(QFrame):
         self.setAccessibleName("Áreas do app")
         self.setFixedWidth(208)
 
-        layout = QVBoxLayout(self)
+        layout = self._layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 24, 16, 24)
         layout.setSpacing(4)
         layout.addWidget(make_label("TramaTrack", "brand"))
@@ -43,6 +43,16 @@ class Sidebar(QFrame):
         layout.addStretch(1)
         for screen, text in BOTTOM_AREAS:
             layout.addWidget(self._add_button(screen, text, "nav-secondary"))
+
+    def set_narrow(self, narrow: bool) -> None:
+        """Take less width in a small window.
+
+        Args:
+            narrow: Whether the window is small.
+        """
+        self.setFixedWidth(188 if narrow else 208)
+        side = 8 if narrow else 16
+        self._layout.setContentsMargins(side, 24, side, 24)
 
     def select(self, screen: Screen) -> None:
         """Mark an area as the current one without emitting a signal.

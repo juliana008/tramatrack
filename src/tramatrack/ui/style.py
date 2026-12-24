@@ -541,6 +541,46 @@ QLabel[role="fact"] {{
     font-size: 19px;
     font-weight: 700;
 }}
+QScrollArea#importScroll, QScrollArea#importScroll > QWidget > QWidget,
+QScrollArea#historyScroll, QScrollArea#historyScroll > QWidget > QWidget {{
+    background: transparent;
+}}
+QScrollArea#cardsScroll QScrollBar:vertical,
+QScrollArea#historyScroll QScrollBar:vertical,
+QScrollArea#trashScroll QScrollBar:vertical,
+QScrollArea#importScroll QScrollBar:vertical {{
+    background: transparent;
+    width: 10px;
+    margin: 0;
+}}
+QScrollArea#cardsScroll QScrollBar::handle:vertical,
+QScrollArea#historyScroll QScrollBar::handle:vertical,
+QScrollArea#trashScroll QScrollBar::handle:vertical,
+QScrollArea#importScroll QScrollBar::handle:vertical {{
+    background: {BORDER};
+    border-radius: 5px;
+    min-height: 32px;
+}}
+QScrollArea#cardsScroll QScrollBar::add-line:vertical,
+QScrollArea#historyScroll QScrollBar::add-line:vertical,
+QScrollArea#trashScroll QScrollBar::add-line:vertical,
+QScrollArea#importScroll QScrollBar::add-line:vertical,
+QScrollArea#cardsScroll QScrollBar::sub-line:vertical,
+QScrollArea#historyScroll QScrollBar::sub-line:vertical,
+QScrollArea#trashScroll QScrollBar::sub-line:vertical,
+QScrollArea#importScroll QScrollBar::sub-line:vertical {{
+    height: 0;
+}}
+QScrollArea#cardsScroll QScrollBar::add-page:vertical,
+QScrollArea#historyScroll QScrollBar::add-page:vertical,
+QScrollArea#trashScroll QScrollBar::add-page:vertical,
+QScrollArea#importScroll QScrollBar::add-page:vertical,
+QScrollArea#cardsScroll QScrollBar::sub-page:vertical,
+QScrollArea#historyScroll QScrollBar::sub-page:vertical,
+QScrollArea#trashScroll QScrollBar::sub-page:vertical,
+QScrollArea#importScroll QScrollBar::sub-page:vertical {{
+    background: transparent;
+}}
 QAbstractScrollArea#sessionChart {{
     background: transparent;
 }}
