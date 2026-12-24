@@ -125,7 +125,13 @@ class ProjectRepository(Protocol):
         """
         ...
 
-    def duplicate(self, source_id: int, name: str, created_at: datetime) -> Project:
+    def duplicate(
+        self,
+        source_id: int,
+        name: str,
+        created_at: datetime,
+        keep_progress: bool = False,
+    ) -> Project:
         """Save a new project with a copy of the data of another one.
 
         The copy is in the same folder as the source project.
@@ -134,6 +140,7 @@ class ProjectRepository(Protocol):
             source_id: Identifier of the project to copy.
             name: Name of the copy.
             created_at: When the copy was created.
+            keep_progress: Whether the copy starts with the stitches done.
 
         Returns:
             The copy, with its own identifier.

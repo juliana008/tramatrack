@@ -181,13 +181,19 @@ class ProjectsPresenter:
         )
 
     def _duplicate(self, project_id: int) -> None:
+        old = self._shown.get(project_id)
+        keep = self._page.ask_keep_progress(
+            old.name if old is not None else "este projeto"
+        )
+        if keep is None:
+            return
         try:
-            copy = self._projects.duplicate(project_id)
+            copy = self._projects.duplicate(project_id, keep)
         except STALE:
             self.refresh()
             return
         self._notify(
-            f"Cópia criada, sem progresso: “{copy.name}”.",
+            f"Cópia criada, {'com' if keep else 'sem'} o progresso: “{copy.name}”.",
             lambda: self._projects.discard_duplicate(copy.id),
         )
         self._undoable_copy = copy.id

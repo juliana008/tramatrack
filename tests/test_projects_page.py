@@ -137,6 +137,7 @@ def test_duplicate_goes_on_top_and_undo_removes_it(
     services.projects.create("Velho")
     services.projects.create("Novo")
     window = make_window(services)
+    window.projects_page.ask_keep_progress = lambda name: False  # type: ignore[method-assign]
 
     window.projects_page.duplicate_requested.emit(card(window, "Velho").project_id)
 
@@ -152,6 +153,7 @@ def test_opening_the_copy_drops_the_undo_of_duplicate(
     services.projects.create("Novo")
     window = make_window(services)
     page = window.projects_page
+    page.ask_keep_progress = lambda name: False  # type: ignore[method-assign]
     page.duplicate_requested.emit(card(window, "Velho").project_id)
 
     page.open_requested.emit(card(window, "Novo").project_id)
@@ -162,6 +164,39 @@ def test_opening_the_copy_drops_the_undo_of_duplicate(
     page.toast.undo_requested.emit()
 
     assert "Velho (cópia)" in names(window)
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected", "notice"),
+    [
+        (True, ["Velho (cópia)", "Velho"], "com o progresso"),
+        (False, ["Velho (cópia)", "Velho"], "sem o progresso"),
+        (None, ["Velho"], ""),
+    ],
+)
+def test_duplicate_follows_the_answer(
+    qapp: QApplication,
+    services: Services,
+    answer: bool | None,
+    expected: list[str],
+    notice: str,
+) -> None:
+    services.projects.create("Velho")
+    window = make_window(services)
+    page = window.projects_page
+    asked: list[str] = []
+
+    def ask(name: str) -> bool | None:
+        asked.append(name)
+        return answer
+
+    page.ask_keep_progress = ask  # type: ignore[method-assign]
+
+    page.duplicate_requested.emit(card(window, "Velho").project_id)
+
+    assert asked == ["Velho"]
+    assert names(window) == expected
+    assert notice in page.toast.message.text()
 
 
 def test_trash_and_undo(qapp: QApplication, services: Services) -> None:

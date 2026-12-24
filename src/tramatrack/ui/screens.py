@@ -228,6 +228,33 @@ class ProjectsPage(_Page):
         self.toast = Toast(self)
         self.show_projects([], [], has_projects=False, has_folders=False)
 
+    def ask_keep_progress(self, name: str) -> bool | None:
+        """Ask whether a copy starts with the stitches already done.
+
+        Args:
+            name: Name of the project being duplicated.
+
+        Returns:
+            True to keep the progress, False to start over, or None to give up
+            duplicating.
+        """
+        box = QMessageBox(self)
+        box.setWindowTitle("Duplicar projeto")
+        box.setText(f"Duplicar “{name}”")
+        box.setInformativeText(
+            "A cópia deve manter o progresso atual? "
+            "O histórico de sessões não é copiado."
+        )
+        box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        over = box.addButton("Começar do zero", QMessageBox.ButtonRole.ActionRole)
+        keep = box.addButton("Manter progresso", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(keep)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is keep:
+            return True
+        return False if clicked is over else None
+
     def search_text(self) -> str:
         """Return what is typed in the search field."""
         return self.search_field.text()

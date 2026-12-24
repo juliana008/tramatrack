@@ -160,19 +160,26 @@ class SqliteProjectRepository:
             for folder_id, count in rows
         }
 
-    def duplicate(self, source_id: int, name: str, created_at: datetime) -> Project:
+    def duplicate(
+        self,
+        source_id: int,
+        name: str,
+        created_at: datetime,
+        keep_progress: bool = False,
+    ) -> Project:
         """Save a new project with a copy of the data of another one.
 
         The copy is never in the trash and is in the same folder as the
         source. Tables added for later requirements
         must copy their rows for the project here, in the same transaction.
-        The chart of the source, if it has one, is copied too, but not its
-        progress: the copy has no stitches done and no sessions.
+        The chart of the source, if it has one, is copied too. Its sessions
+        are not, and its stitches done only when asked for.
 
         Args:
             source_id: Identifier of the project to copy.
             name: Name of the copy.
             created_at: When the copy was created.
+            keep_progress: Whether the copy starts with the stitches done.
 
         Returns:
             The copy, with its own identifier.
@@ -193,6 +200,12 @@ class SqliteProjectRepository:
                 msg = f"no project with id {source_id}"
                 raise LookupError(msg)
             _copy_chart(conn, source_id, int(row[0]))
+            if keep_progress:
+                conn.execute(
+                    "INSERT INTO stitch_done SELECT ?, row, col "
+                    "FROM stitch_done WHERE project_id = ?",
+                    (int(row[0]), source_id),
+                )
         return _to_project(row)
 
     def move_to_trash(self, project_id: int, trashed_at: datetime) -> None:

@@ -137,13 +137,14 @@ class ManageProjects:
         self._repository.rename(project_id, cleaned)
         return replace(project, name=cleaned)
 
-    def duplicate(self, project_id: int) -> Project:
+    def duplicate(self, project_id: int, keep_progress: bool = False) -> Project:
         """Duplicate a project, with its data and chart files.
 
         The copy is named after the original, as in "Enfeite (cópia)".
 
         Args:
             project_id: Identifier of the project to copy.
+            keep_progress: Whether the copy starts with the stitches done.
 
         Returns:
             The copy.
@@ -154,7 +155,9 @@ class ManageProjects:
         """
         project = self._outside_trash(project_id)
         name = copy_name(project.name, self._repository.names_outside_trash())
-        copy = self._repository.duplicate(project_id, name, self._clock())
+        copy = self._repository.duplicate(
+            project_id, name, self._clock(), keep_progress
+        )
         try:
             self._files.copy(project_id, copy.id)
         except BaseException:
