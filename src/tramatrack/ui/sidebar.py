@@ -1,10 +1,20 @@
 """Sidebar with the app's fixed areas."""
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QButtonGroup, QFrame, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+)
 
+from tramatrack.ui.logo import MARK_SVG, logo_pixmap
 from tramatrack.ui.screens import Screen
 from tramatrack.ui.widgets import make_button, make_label
+
+LOGO_PX = 28
 
 TOP_AREAS = (
     (Screen.PROJECTS, "Projetos"),
@@ -28,12 +38,20 @@ class Sidebar(QFrame):
         super().__init__()
         self.setObjectName("sidebar")
         self.setAccessibleName("Áreas do app")
-        self.setFixedWidth(208)
+        self.setFixedWidth(216)
 
         layout = self._layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 24, 16, 24)
         layout.setSpacing(4)
-        layout.addWidget(make_label("TramaTrack", "brand"))
+        brand = QHBoxLayout()
+        brand.setContentsMargins(2, 0, 0, 20)
+        brand.setSpacing(6)
+        self.logo = QLabel()
+        self.logo.setObjectName("logo")
+        self.logo.setPixmap(logo_pixmap(MARK_SVG, LOGO_PX, ratio=2))
+        brand.addWidget(self.logo)
+        brand.addWidget(make_label("TramaTrack", "brand"), 1)
+        layout.addLayout(brand)
 
         self.buttons: dict[Screen, QPushButton] = {}
         self._group = QButtonGroup(self)
@@ -50,7 +68,7 @@ class Sidebar(QFrame):
         Args:
             narrow: Whether the window is small.
         """
-        self.setFixedWidth(188 if narrow else 208)
+        self.setFixedWidth(200 if narrow else 216)
         side = 8 if narrow else 16
         self._layout.setContentsMargins(side, 24, side, 24)
 
