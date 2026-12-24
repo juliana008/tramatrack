@@ -1,8 +1,13 @@
 """Chart files of each project in the user's data folder (ADR 002)."""
 
 import shutil
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import IO
 
+from tramatrack.application.ports import BackupFile
+from tramatrack.domain.backup import is_safe_file_name
 from tramatrack.infrastructure.data_folder import DataFolder
 
 
@@ -45,11 +50,7 @@ class ProjectChartFiles:
             Where the copy is.
         """
         folder = self._data_folder.project_chart_dir(project_id)
-        target = folder / source.name
-        number = 2
-        while target.exists():
-            target = folder / f"{source.stem} ({number}){source.suffix}"
-            number += 1
+        target = _free_path(folder, source.name)
         shutil.copy2(source, target)
         return target
 
@@ -62,3 +63,68 @@ class ProjectChartFiles:
         folder = self._data_folder.project_chart_path(project_id)
         if folder.is_dir():
             shutil.rmtree(folder)
+
+    def list(self, project_id: int) -> list[BackupFile]:
+        """Return the chart files of a project, by name.
+
+        Args:
+            project_id: Project that owns the files.
+
+        Returns:
+            The files; empty when the project has none.
+        """
+        folder = self._data_folder.project_chart_path(project_id)
+        if not folder.is_dir():
+            return []
+        return [
+            BackupFile(path.name, _opener(path))
+            for path in sorted(folder.iterdir())
+            if path.is_file()
+        ]
+
+    @contextmanager
+    def adding(self) -> Iterator[Callable[[int, Sequence[BackupFile]], None]]:
+        """Keep files of a backup only if the whole with block succeeds.
+
+        Yields:
+            A function that saves the files of a new project. Files already
+            there are neither replaced nor deleted.
+        """
+        created: list[Path] = []
+
+        def add(project_id: int, files: Sequence[BackupFile]) -> None:
+            for file in files:
+                if not is_safe_file_name(file.name):
+                    msg = f"unsafe file name: {file.name!r}"
+                    raise ValueError(msg)
+                folder = self._data_folder.project_chart_path(project_id)
+                if not folder.exists():
+                    folder.mkdir(parents=True)
+                    created.append(folder)
+                path = _free_path(folder, file.name)
+                with file.open() as source, path.open("xb") as target:
+                    created.append(path)
+                    shutil.copyfileobj(source, target)
+
+        try:
+            yield add
+        except BaseException:
+            for path in reversed(created):
+                with suppress(OSError):
+                    path.rmdir() if path.is_dir() else path.unlink()
+            raise
+
+
+def _opener(path: Path) -> Callable[[], IO[bytes]]:
+    return lambda: path.open("rb")
+
+
+def _free_path(folder: Path, name: str) -> Path:
+    """Return where to save a file, numbered as in "grafico (2).png" if taken."""
+    path = folder / name
+    stem, suffix = path.stem, path.suffix
+    number = 2
+    while path.exists():
+        path = folder / f"{stem} ({number}){suffix}"
+        number += 1
+    return path

@@ -1,8 +1,25 @@
 """Stitches done, saved in the SQLite database."""
 
+import sqlite3
 from collections.abc import Collection
 
 from tramatrack.infrastructure.sqlite_database import Database
+
+
+def write_done(
+    conn: sqlite3.Connection, project_id: int, marked: Collection[tuple[int, int]]
+) -> None:
+    """Save stitches as done, inside a transaction.
+
+    Args:
+        conn: Connection with an open transaction.
+        project_id: Identifier of the project.
+        marked: Stitches that are now done.
+    """
+    conn.executemany(
+        "INSERT OR IGNORE INTO stitch_done VALUES (?, ?, ?)",
+        [(project_id, row, col) for row, col in marked],
+    )
 
 
 class SqliteProgressRepository:
@@ -46,10 +63,7 @@ class SqliteProgressRepository:
             unmarked: Stitches that are no longer done.
         """
         with self._database.transaction() as conn:
-            conn.executemany(
-                "INSERT OR IGNORE INTO stitch_done VALUES (?, ?, ?)",
-                [(project_id, row, col) for row, col in marked],
-            )
+            write_done(conn, project_id, marked)
             conn.executemany(
                 "DELETE FROM stitch_done WHERE project_id = ? AND row = ? AND col = ?",
                 [(project_id, row, col) for row, col in unmarked],

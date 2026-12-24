@@ -8,6 +8,44 @@ from tramatrack.domain.session import EmbroiderySession
 from tramatrack.infrastructure.sqlite_database import Database
 
 
+def insert_session(
+    conn: sqlite3.Connection, project_id: int, session: EmbroiderySession
+) -> int:
+    """Save a new session, inside a transaction.
+
+    Args:
+        conn: Connection with an open transaction.
+        project_id: Identifier of the project.
+        session: The session to keep.
+
+    Returns:
+        The identifier of the session.
+    """
+    row = conn.execute(
+        "INSERT INTO session (project_id, started_at, ended_at, seconds) "
+        "VALUES (?, ?, ?, ?) RETURNING id",
+        (
+            project_id,
+            session.started_at.isoformat(),
+            session.ended_at.isoformat(),
+            session.counted.total_seconds(),
+        ),
+    ).fetchone()
+    _save_stitches(conn, int(row[0]), session)
+    return int(row[0])
+
+
+def _save_stitches(
+    conn: sqlite3.Connection, session_id: int, session: EmbroiderySession
+) -> None:
+    """Replace the stitches saved for a session, inside a transaction."""
+    conn.execute("DELETE FROM session_stitches WHERE session_id = ?", (session_id,))
+    conn.executemany(
+        "INSERT INTO session_stitches (session_id, color, stitches) VALUES (?, ?, ?)",
+        [(session_id, color, count) for color, count in session.stitches.items()],
+    )
+
+
 class SqliteSessionRepository:
     """SessionRepository on the application's SQLite database."""
 
@@ -30,18 +68,7 @@ class SqliteSessionRepository:
             The identifier of the session.
         """
         with self._database.transaction() as conn:
-            row = conn.execute(
-                "INSERT INTO session (project_id, started_at, ended_at, seconds) "
-                "VALUES (?, ?, ?, ?) RETURNING id",
-                (
-                    project_id,
-                    session.started_at.isoformat(),
-                    session.ended_at.isoformat(),
-                    session.counted.total_seconds(),
-                ),
-            ).fetchone()
-            self._save_stitches(conn, int(row[0]), session)
-        return int(row[0])
+            return insert_session(conn, project_id, session)
 
     def update(self, session_id: int, session: EmbroiderySession) -> None:
         """Save the time, the end and the stitches a session has reached.
@@ -59,7 +86,7 @@ class SqliteSessionRepository:
                     session_id,
                 ),
             )
-            self._save_stitches(conn, session_id, session)
+            _save_stitches(conn, session_id, session)
 
     def list(self, project_id: int) -> list[EmbroiderySession]:
         """Return the sessions of a project, oldest first.
@@ -92,14 +119,3 @@ class SqliteSessionRepository:
             )
             for session_id, started_at, ended_at, seconds in rows
         ]
-
-    def _save_stitches(
-        self, conn: sqlite3.Connection, session_id: int, session: EmbroiderySession
-    ) -> None:
-        """Replace the stitches saved for a session, inside a transaction."""
-        conn.execute("DELETE FROM session_stitches WHERE session_id = ?", (session_id,))
-        conn.executemany(
-            "INSERT INTO session_stitches (session_id, color, stitches) "
-            "VALUES (?, ?, ?)",
-            [(session_id, color, count) for color, count in session.stitches.items()],
-        )

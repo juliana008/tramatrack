@@ -113,6 +113,9 @@ class ProjectsPage(_Page):
     resume_requested = Signal(int)
     """Emitted with a project identifier to resume."""
 
+    backup_requested = Signal(int)
+    """Emitted with a project identifier to export a backup of it."""
+
     filters_changed = Signal(str, object)
     """Emitted with the search text and a ProjectStatus, or None for all."""
 
@@ -278,6 +281,7 @@ class ProjectsPage(_Page):
             card.trash_requested.connect(self.trash_requested)
             card.pause_requested.connect(self.pause_requested)
             card.resume_requested.connect(self.resume_requested)
+            card.backup_requested.connect(self.backup_requested)
             grid.addWidget(
                 card,
                 index // self.CARD_COLUMNS,

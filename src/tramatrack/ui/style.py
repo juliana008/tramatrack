@@ -566,6 +566,16 @@ QAbstractScrollArea#sessionChart QScrollBar::sub-page:horizontal {{
 QFrame#divider {{
     background: {BORDER};
 }}
+QFrame#settingsCard {{
+    background: #FFFFFF;
+    border: 1px solid {BORDER};
+    border-radius: 12px;
+}}
+QLabel[role="settings-title"] {{
+    font-family: Lora, Georgia;
+    font-size: 20px;
+    font-weight: 600;
+}}
 QFrame#trashTable {{
     background: #FFFFFF;
     border: 1px solid {BORDER};

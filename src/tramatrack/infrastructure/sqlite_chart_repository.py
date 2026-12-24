@@ -1,5 +1,7 @@
 """Charts saved in the SQLite database (ADR 003)."""
 
+import sqlite3
+
 import numpy as np
 
 from tramatrack.domain.colors import HalfStitch
@@ -9,6 +11,54 @@ from tramatrack.infrastructure.sqlite_database import Database
 
 CELL_TYPE = np.dtype("<u2")
 """One little-endian unsigned 16-bit color index per cell."""
+
+
+def write_chart(conn: sqlite3.Connection, project_id: int, chart: StitchChart) -> None:
+    """Save the chart of a project, replacing any, inside a transaction.
+
+    Args:
+        conn: Connection with an open transaction.
+        project_id: Identifier of the project.
+        chart: The chart to keep.
+    """
+    grid = chart.grid
+    cells = np.array(chart.cells, dtype=CELL_TYPE).tobytes()
+    conn.execute("DELETE FROM chart WHERE project_id = ?", (project_id,))
+    conn.execute("DELETE FROM chart_color WHERE project_id = ?", (project_id,))
+    conn.execute("DELETE FROM chart_half WHERE project_id = ?", (project_id,))
+    conn.execute(
+        "INSERT INTO chart VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            project_id,
+            grid.cols,
+            grid.rows,
+            *grid.top_left,
+            *grid.top_right,
+            *grid.bottom_right,
+            *grid.bottom_left,
+            cells,
+        ),
+    )
+    conn.executemany(
+        "INSERT INTO chart_color VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                project_id,
+                position,
+                color.name,
+                *color.rgb,
+                color.symbol,
+                color.brand,
+                color.code,
+                int(color.fabric),
+            )
+            for position, color in enumerate(chart.colors)
+        ],
+    )
+    conn.executemany(
+        "INSERT OR IGNORE INTO chart_half VALUES (?, ?, ?, ?)",
+        [(project_id, h.row, h.col, h.color) for h in chart.halves],
+    )
 
 
 class SqliteChartRepository:
@@ -29,45 +79,8 @@ class SqliteChartRepository:
             project_id: Identifier of the project.
             chart: The chart to keep.
         """
-        grid = chart.grid
-        cells = np.array(chart.cells, dtype=CELL_TYPE).tobytes()
         with self._database.transaction() as conn:
-            conn.execute("DELETE FROM chart WHERE project_id = ?", (project_id,))
-            conn.execute("DELETE FROM chart_color WHERE project_id = ?", (project_id,))
-            conn.execute("DELETE FROM chart_half WHERE project_id = ?", (project_id,))
-            conn.execute(
-                "INSERT INTO chart VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    project_id,
-                    grid.cols,
-                    grid.rows,
-                    *grid.top_left,
-                    *grid.top_right,
-                    *grid.bottom_right,
-                    *grid.bottom_left,
-                    cells,
-                ),
-            )
-            conn.executemany(
-                "INSERT INTO chart_color VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [
-                    (
-                        project_id,
-                        position,
-                        color.name,
-                        *color.rgb,
-                        color.symbol,
-                        color.brand,
-                        color.code,
-                        int(color.fabric),
-                    )
-                    for position, color in enumerate(chart.colors)
-                ],
-            )
-            conn.executemany(
-                "INSERT OR IGNORE INTO chart_half VALUES (?, ?, ?, ?)",
-                [(project_id, h.row, h.col, h.color) for h in chart.halves],
-            )
+            write_chart(conn, project_id, chart)
 
     def load(self, project_id: int) -> StitchChart | None:
         """Return the chart saved for a project.

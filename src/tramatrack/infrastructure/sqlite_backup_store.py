@@ -1,0 +1,66 @@
+"""Projects of a backup added to the SQLite database at once (RF49)."""
+
+from collections.abc import Callable, Sequence
+from datetime import datetime
+
+from tramatrack.application.ports import BackupFile, ProjectBackup
+from tramatrack.infrastructure.sqlite_chart_repository import write_chart
+from tramatrack.infrastructure.sqlite_database import Database
+from tramatrack.infrastructure.sqlite_progress_repository import write_done
+from tramatrack.infrastructure.sqlite_session_repository import insert_session
+from tramatrack.infrastructure.sqlite_view_state_repository import write_view_state
+
+
+class SqliteBackupStore:
+    """BackupStore on the application's SQLite database."""
+
+    def __init__(self, database: Database) -> None:
+        """Use an open database.
+
+        Args:
+            database: The application's database.
+        """
+        self._database = database
+
+    def add_all(
+        self,
+        projects: Sequence[ProjectBackup],
+        trashed_at: datetime,
+        add_files: Callable[[int, Sequence[BackupFile]], None],
+    ) -> None:
+        """Add the projects, in no folder, in a single transaction.
+
+        Args:
+            projects: The projects, with the names they must have.
+            trashed_at: When the projects in the trash went there.
+            add_files: Keeps the chart files of a new project. If it fails,
+                no project is added.
+        """
+        with self._database.transaction() as conn:
+            # Backwards, so that the first project gets the last identifier
+            # and ties in the list keep the order they had.
+            for project in reversed(projects):
+                accessed_at = project.last_accessed_at
+                row = conn.execute(
+                    "INSERT INTO project (name, created_at, trashed_at, "
+                    "last_accessed_at, status, designer_name, designer_source) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                    (
+                        project.name,
+                        project.created_at.isoformat(),
+                        trashed_at.isoformat() if project.in_trash else None,
+                        None if accessed_at is None else accessed_at.isoformat(),
+                        project.status.value,
+                        project.designer.name,
+                        project.designer.source,
+                    ),
+                ).fetchone()
+                project_id = int(row[0])
+                if project.chart is not None:
+                    write_chart(conn, project_id, project.chart)
+                write_done(conn, project_id, project.done)
+                for session in project.sessions:
+                    insert_session(conn, project_id, session)
+                if project.view is not None:
+                    write_view_state(conn, project_id, project.view)
+                add_files(project_id, project.files)

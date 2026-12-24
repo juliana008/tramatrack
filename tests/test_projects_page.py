@@ -77,6 +77,7 @@ def test_lists_cards_by_last_access(qapp: QApplication, services: Services) -> N
         "Duplicar",
         "Mover para pasta ›",
         "Pausar",
+        "Exportar backup",
     ]
     trash = first_card.build_menu().actions()[-1].defaultWidget()
     assert trash.text() == "Mover para a lixeira"

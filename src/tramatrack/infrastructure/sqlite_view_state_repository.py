@@ -1,7 +1,33 @@
 """View state of each project, saved in the SQLite database."""
 
+import sqlite3
+
 from tramatrack.domain.view_state import ViewState
 from tramatrack.infrastructure.sqlite_database import Database
+
+
+def write_view_state(
+    conn: sqlite3.Connection, project_id: int, state: ViewState
+) -> None:
+    """Save the view state of a project, replacing any, inside a transaction.
+
+    Args:
+        conn: Connection with an open transaction.
+        project_id: Identifier of the project.
+        state: The state to keep.
+    """
+    conn.execute(
+        "INSERT OR REPLACE INTO view_state VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            project_id,
+            state.mode,
+            int(state.fitted),
+            state.cell_size,
+            state.center_col,
+            state.center_row,
+            state.active_color,
+        ),
+    )
 
 
 class SqliteViewStateRepository:
@@ -50,15 +76,4 @@ class SqliteViewStateRepository:
             state: The state to keep.
         """
         with self._database.transaction() as conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO view_state VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    project_id,
-                    state.mode,
-                    int(state.fitted),
-                    state.cell_size,
-                    state.center_col,
-                    state.center_row,
-                    state.active_color,
-                ),
-            )
+            write_view_state(conn, project_id, state)
