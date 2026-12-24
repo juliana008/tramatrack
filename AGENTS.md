@@ -84,7 +84,7 @@ Stop only to ask Juliana something or when the MVP 4 queue is done. At the end, 
 
 | Issue | What | Interface source | Notes |
 | --- | --- | --- | --- |
-| #39 (opus) | Anchor and DMC catalogs | `Linhas.dc.html`; importing a catalog has no page | Juliana has a catalog file: ask for its path before starting, if she has not sent it. Read its format from the file, never guess it. |
+| #39 (opus) | Anchor and DMC catalogs | `Linhas.dc.html`; importing a catalog has no page | Juliana sent her catalog: a product catalog PDF where embroidery threads are only one section, the Anchor Mouliné chart shows codes without color names and no DMC colors were found, so ask her about DMC here and in #40. Ask for its path if you do not have it. Read its format from the file, never guess it. |
 | #20 | Link each color to a thread, with the nearest suggestion | `Importar-Cores.dc.html` (column "Linha") | Needs #39. |
 | #40 | Approximate Anchor and DMC equivalents | `Importar-Cores.dc.html`, `Linhas.dc.html`; card "Linhas" of `Configuracoes.dc.html` | Needs #39 and #20. Always shown as a suggestion, never as an official table. |
 | #55 | Fabric count and strands when creating a project | `Importar-Projeto.dc.html`; card "Novos projetos" of `Configuracoes.dc.html` | The card was left out of Configurações until now. |
