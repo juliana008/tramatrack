@@ -288,6 +288,15 @@ class SqliteProjectRepository:
             ).fetchall()
         return [_to_project(row) for row in rows]
 
+    def list_trashed(self) -> list[Project]:
+        """Return the projects in the trash, the last deleted first."""
+        with self._database.transaction() as conn:
+            rows = conn.execute(
+                f"SELECT {COLUMNS} FROM project WHERE trashed_at IS NOT NULL "
+                f"ORDER BY trashed_at DESC, id DESC"
+            ).fetchall()
+        return [_to_project(row) for row in rows]
+
     def remove(self, project_id: int) -> None:
         """Delete a project for good.
 

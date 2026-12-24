@@ -58,6 +58,8 @@ from tramatrack.ui.screens import (
 )
 from tramatrack.ui.sidebar import Sidebar
 from tramatrack.ui.style import STYLE_SHEET
+from tramatrack.ui.trash_page import TrashPage
+from tramatrack.ui.trash_presenter import TrashPresenter
 
 VIEW_SAVE_DELAY_MS = 500
 """How long the zoom and position must rest before they are saved."""
@@ -139,10 +141,11 @@ class MainWindow(QMainWindow):
         self.import_wizard = ImportWizard()
         self.project_page = ProjectPage()
         self.history_page = HistoryPage()
+        self.trash_page = TrashPage()
         self._pages: dict[Screen, QWidget] = {
             Screen.PROJECTS: self.projects_page,
             Screen.THREADS: self.threads_page,
-            Screen.TRASH: SimplePage("Lixeira"),
+            Screen.TRASH: self.trash_page,
             Screen.SETTINGS: SimplePage("ConfiguraÃ§Ãµes"),
             Screen.HELP: SimplePage("Ajuda"),
             Screen.IMPORT: self.import_wizard,
@@ -202,7 +205,9 @@ class MainWindow(QMainWindow):
         self.chart: StitchChart | None = None
         self._project: Project | None = None
         self._projects_presenter: ProjectsPresenter | None = None
+        self._trash_presenter: TrashPresenter | None = None
         if projects is not None and folders is not None:
+            self._trash_presenter = TrashPresenter(self.trash_page, projects, folders)
             self._projects_presenter = ProjectsPresenter(
                 self.projects_page, projects, folders, self._open_project
             )
@@ -278,6 +283,10 @@ class MainWindow(QMainWindow):
     def _open_area(self, screen: Screen) -> None:
         """Open an area from the sidebar, which leaves the open project."""
         self._end_session()
+        if screen == Screen.PROJECTS and self._projects_presenter is not None:
+            self._projects_presenter.refresh()
+        if screen == Screen.TRASH and self._trash_presenter is not None:
+            self._trash_presenter.open()
         self.show_screen(screen)
 
     def _start_session(self) -> None:
@@ -742,6 +751,9 @@ class MainWindow(QMainWindow):
 
     def _connect(self) -> None:
         self.sidebar.area_selected.connect(self._open_area)
+        self.trash_page.projects_requested.connect(
+            lambda: self._open_area(Screen.PROJECTS)
+        )
         self.projects_page.choose_file_button.clicked.connect(self._open_import)
         self.projects_page.import_button.clicked.connect(self._open_import)
         self.import_wizard.closed.connect(self._back_to_projects)

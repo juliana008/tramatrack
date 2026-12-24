@@ -53,6 +53,7 @@ def main() -> None:
             files,
             percent_of=MeasureProgress(chart_repository, progress_repository).percent,
         )
+        projects.purge_expired()
         folders = ManageFolders(SqliteFolderRepository(database), project_repository)
         window = MainWindow(
             projects,
