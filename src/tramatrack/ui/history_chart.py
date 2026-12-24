@@ -1,4 +1,4 @@
-"""The two charts of the history page, one value per session (RF36, RF37)."""
+"""The charts of the history page, one value per session (RF36, RF37)."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -77,7 +77,7 @@ class HistoryChart(QAbstractScrollArea):
     """One value for each session, oldest first, scrolled to the most recent.
 
     Subclasses draw the values; the axis, dates, scrolling and highlight are
-    here, so both charts line up.
+    here, so the charts line up.
     """
 
     hovered = Signal(int)
@@ -147,6 +147,10 @@ class HistoryChart(QAbstractScrollArea):
         """
         return BASE - value / self._top() * (BASE - TOP)
 
+    def _axis_text(self, value: int) -> str:
+        """What is written beside a line of the vertical axis."""
+        return str(value)
+
     def _top(self) -> int:
         return axis_top(max((v.stitches for v in self.values), default=0))
 
@@ -210,9 +214,9 @@ class HistoryChart(QAbstractScrollArea):
             painter.fillRect(QRectF(LEFT, y, end - LEFT, 1), QColor(color))
             painter.setPen(QColor(MUTED))
             painter.drawText(
-                QRectF(0, y - 9, 32, 18),
+                QRectF(0, y - 9, LEFT - 6, 18),
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                str(value),
+                self._axis_text(value),
             )
         painter.setClipRect(QRectF(LEFT, 0, end - LEFT, PLOT_HEIGHT))
         painter.save()
@@ -275,13 +279,16 @@ class SessionChart(HistoryChart):
 class ProgressChart(HistoryChart):
     """Chart "Progresso do projeto": stitches done up to each session."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, name: str = "Progresso do projeto"
+    ) -> None:
         """Build the empty chart.
 
         Args:
             parent: Widget that owns the chart.
+            name: Accessible name of the chart.
         """
-        super().__init__("Progresso do projeto", parent)
+        super().__init__(name, parent)
 
     def point(self, index: int) -> QPointF:
         """Return where a session is on the curve, as scrolled now.
@@ -319,3 +326,24 @@ class ProgressChart(HistoryChart):
             radius = (CURRENT_DOT_RADIUS if on else DOT_RADIUS) - 1
             painter.setBrush(QColor(ACCENT if on else SURFACE))
             painter.drawEllipse(point, radius, radius)
+
+
+class PercentChart(ProgressChart):
+    """Chart of the share of the project done up to each session, from 0 to 100.
+
+    Its values are whole percents rather than stitches.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Build the empty chart.
+
+        Args:
+            parent: Widget that owns the chart.
+        """
+        super().__init__(parent, "Porcentagem concluída")
+
+    def _axis_text(self, value: int) -> str:
+        return f"{value}%"
+
+    def _top(self) -> int:
+        return 100
