@@ -3,7 +3,11 @@
 from collections.abc import Callable
 from contextlib import suppress
 
-from tramatrack.application.folders import FolderNotFoundError, ManageFolders
+from tramatrack.application.folders import (
+    DeletedFolder,
+    FolderNotFoundError,
+    ManageFolders,
+)
 from tramatrack.application.projects import (
     ManageProjects,
     ProjectInTrashError,
@@ -60,13 +64,14 @@ class ProjectsPresenter:
         self._shown: dict[int, Project] = {}
         self._undo: Callable[[], object] | None = None
         self._undoable_copy: int | None = None
-        self.folder_presenter = FolderPresenter(page.column, folders)
+        self.folder_presenter = FolderPresenter(
+            page.column, folders, self._folder_deleted
+        )
 
         column = page.column
         column.folder_selected.connect(self._select)
         column.create_requested.connect(self._folders_changed)
         column.rename_requested.connect(self._folders_changed)
-        column.delete_requested.connect(self._folders_changed)
         page.open_requested.connect(self._open)
         page.rename_requested.connect(self._rename)
         page.duplicate_requested.connect(self._duplicate)
@@ -136,6 +141,12 @@ class ProjectsPresenter:
 
     def _folders_changed(self, *_: object) -> None:
         self._show_projects()
+
+    def _folder_deleted(self, deleted: DeletedFolder) -> None:
+        self._notify(
+            f"Pasta “{deleted.folder.name}” excluída.",
+            lambda: self._folders.restore(deleted),
+        )
 
     def _notify(self, text: str, undo: Callable[[], object]) -> None:
         self._undo = undo

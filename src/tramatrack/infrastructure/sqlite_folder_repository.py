@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from tramatrack.domain.folder import Folder
+from tramatrack.domain.folder import Folder, same_folder_name
 from tramatrack.infrastructure.sqlite_database import Database
 
 COLUMNS = "id, name, position"
@@ -76,7 +76,7 @@ class SqliteFolderRepository:
         with self._database.transaction() as conn:
             conn.execute("UPDATE folder SET name = ? WHERE id = ?", (name, folder_id))
 
-    def remove(self, folder_id: int) -> None:
+    def remove(self, folder_id: int) -> tuple[int, ...]:
         """Delete a folder. Its projects stay, in no folder.
 
         The foreign key of project.folder_id (ON DELETE SET NULL) takes the
@@ -84,6 +84,46 @@ class SqliteFolderRepository:
 
         Args:
             folder_id: Identifier of the folder.
+
+        Returns:
+            The identifiers of the projects that were in the folder, the ones
+            in the trash included.
         """
         with self._database.transaction() as conn:
+            rows = conn.execute(
+                "SELECT id FROM project WHERE folder_id = ? ORDER BY id", (folder_id,)
+            ).fetchall()
             conn.execute("DELETE FROM folder WHERE id = ?", (folder_id,))
+        return tuple(int(project_id) for (project_id,) in rows)
+
+    def restore(self, folder: Folder, project_ids: tuple[int, ...]) -> None:
+        """Save a removed folder again and put its projects back.
+
+        A project that no longer exists, or that has been moved to another
+        folder since, is left alone. When a folder with the same name was
+        created in the meantime, the projects go to that one.
+
+        Args:
+            folder: The folder as it was before being removed.
+            project_ids: The projects that were in it.
+        """
+        with self._database.transaction() as conn:
+            existing = [
+                int(folder_id)
+                for folder_id, name in conn.execute("SELECT id, name FROM folder")
+                if same_folder_name(str(name), folder.name)
+            ]
+            if existing:
+                target = existing[0]
+            else:
+                target = int(
+                    conn.execute(
+                        "INSERT INTO folder (name, position) VALUES (?, ?) "
+                        "RETURNING id",
+                        (folder.name, folder.position),
+                    ).fetchone()[0]
+                )
+            conn.executemany(
+                "UPDATE project SET folder_id = ? WHERE id = ? AND folder_id IS NULL",
+                [(target, project_id) for project_id in project_ids],
+            )

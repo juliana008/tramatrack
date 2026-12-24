@@ -354,6 +354,12 @@ class ColorStep(QWidget):
         zoom_row.addWidget(self.preview_zoom)
         zoom_row.addStretch(1)
         preview_column.addLayout(zoom_row)
+        self.all_colors_button = make_button("Mostrar todas as cores")
+        self.all_colors_button.setEnabled(False)
+        self.all_colors_button.clicked.connect(self.show_all_colors)
+        preview_column.addWidget(
+            self.all_colors_button, alignment=Qt.AlignmentFlag.AlignLeft
+        )
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.addWidget(self.table)
@@ -369,6 +375,7 @@ class ColorStep(QWidget):
         self._preview_side = preview_side
         self._list: ColorList | None = None
         self._clicked_row: int | None = None
+        self._showing_all = False
         self.picker: SymbolPicker | None = None
         self.table.cellClicked.connect(self._cell_clicked)
         self.toast = Toast(self)
@@ -396,7 +403,9 @@ class ColorStep(QWidget):
         """
         self._list = colors
         self._clicked_row = None
+        self._showing_all = False
         self.preview.highlight(frozenset())
+        self.all_colors_button.setEnabled(False)
         self._show_exact(exact)
         self.slider.blockSignals(True)
         self.slider.setValue(sensitivity.level)
@@ -408,6 +417,7 @@ class ColorStep(QWidget):
             hex_code = "#{:02X}{:02X}{:02X}".format(*group.rgb)
             select = QCheckBox()
             select.setAccessibleName(f"Selecionar {group.name} para juntar")
+            select.toggled.connect(self._ticked)
             select.toggled.connect(self._selection_changed)
             self.table.setCellWidget(row, COL_SELECT, _centered(select))
             color_item = QTableWidgetItem(swatch_icon(group.rgb), "")
@@ -501,7 +511,9 @@ class ColorStep(QWidget):
         self.similar_notice.hide()
         self._list = None
         self._clicked_row = None
+        self._showing_all = False
         self.preview.highlight(frozenset())
+        self.all_colors_button.setEnabled(False)
         self.toast.hide()
         self._selection_changed()
 
@@ -669,10 +681,12 @@ class ColorStep(QWidget):
             row = self._row_of(watched)
             if row >= 0:
                 self._clicked_row = row
+                self._showing_all = False
                 self._highlight()
         return False
 
     def _cell_clicked(self, row: int, col: int) -> None:
+        self._showing_all = False
         if col == COL_SYMBOL:
             self._clicked_row = row
             self._highlight()
@@ -682,12 +696,24 @@ class ColorStep(QWidget):
         self._clicked_row = None if row == self._clicked_row else row
         self._highlight()
 
+    def show_all_colors(self) -> None:
+        """Stop highlighting, keeping the colors ticked to be joined."""
+        self._clicked_row = None
+        self._showing_all = True
+        self._highlight()
+
+    def _ticked(self) -> None:
+        self._showing_all = False
+
     def _highlight(self) -> None:
         """Make the clicked and the ticked colors stand out."""
-        rows = set(self.selected_rows())
-        if self._clicked_row is not None:
-            rows.add(self._clicked_row)
+        rows: set[int] = set()
+        if not self._showing_all:
+            rows.update(self.selected_rows())
+            if self._clicked_row is not None:
+                rows.add(self._clicked_row)
         self.preview.highlight(frozenset(rows))
+        self.all_colors_button.setEnabled(bool(rows))
         for row in range(self.table.rowCount()):
             brush = HIGHLIGHT_ROW if row in rows else QColor(0, 0, 0, 0)
             for col in range(self.table.columnCount()):

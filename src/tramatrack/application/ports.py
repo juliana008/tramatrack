@@ -256,11 +256,28 @@ class FolderRepository(Protocol):
         """
         ...
 
-    def remove(self, folder_id: int) -> None:
+    def remove(self, folder_id: int) -> tuple[int, ...]:
         """Delete a folder. Its projects stay, in no folder.
 
         Args:
             folder_id: Identifier of the folder.
+
+        Returns:
+            The identifiers of the projects that were in the folder, the ones
+            in the trash included.
+        """
+        ...
+
+    def restore(self, folder: Folder, project_ids: tuple[int, ...]) -> None:
+        """Save a removed folder again and put its projects back.
+
+        A project that no longer exists, or that has been moved to another
+        folder since, is left alone. When a folder with the same name was
+        created in the meantime, the projects go to that one.
+
+        Args:
+            folder: The folder as it was before being removed.
+            project_ids: The projects that were in it.
         """
         ...
 

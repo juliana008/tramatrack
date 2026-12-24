@@ -1,6 +1,8 @@
 """Connects the "Pastas" column to the folder use cases (RF02)."""
 
-from tramatrack.application.folders import ManageFolders
+from collections.abc import Callable
+
+from tramatrack.application.folders import DeletedFolder, ManageFolders
 from tramatrack.domain.folder import DuplicateFolderNameError, InvalidFolderNameError
 from tramatrack.ui.folder_column import FolderColumn
 
@@ -14,13 +16,20 @@ class FolderPresenter:
     for as long as the column is shown.
     """
 
-    def __init__(self, column: FolderColumn, folders: ManageFolders) -> None:
+    def __init__(
+        self,
+        column: FolderColumn,
+        folders: ManageFolders,
+        deleted: Callable[[DeletedFolder], None] | None = None,
+    ) -> None:
         """Connect the column and show the current folders.
 
         Args:
             column: The "Pastas" column.
             folders: Use cases for folders.
+            deleted: Called after a folder is deleted, to offer "Desfazer".
         """
+        self._deleted = deleted
         self._column = column
         self._folders = folders
         column.create_requested.connect(self._create)
@@ -53,5 +62,7 @@ class FolderPresenter:
         self.refresh()
 
     def _delete(self, folder_id: int) -> None:
-        self._folders.delete(folder_id)
+        gone = self._folders.delete(folder_id)
         self.refresh()
+        if self._deleted is not None:
+            self._deleted(gone)

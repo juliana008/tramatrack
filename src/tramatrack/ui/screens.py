@@ -1160,7 +1160,9 @@ class ProjectPage(QWidget):
         box.setText(f"Parabéns! Você concluiu “{name}”.")
         box.setInformativeText(f"Os {total} pontos do gráfico foram marcados.")
         stay = box.addButton("Continuar no projeto", QMessageBox.ButtonRole.RejectRole)
-        leave = box.addButton("Voltar para Projetos", QMessageBox.ButtonRole.AcceptRole)
+        leave = box.addButton(
+            "Voltar para a tela principal", QMessageBox.ButtonRole.AcceptRole
+        )
         box.setDefaultButton(leave)
         box.setEscapeButton(stay)
         box.exec()

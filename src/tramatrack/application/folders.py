@@ -43,6 +43,19 @@ class FolderOverview:
     folders: tuple[FolderCount, ...]
 
 
+@dataclass(frozen=True)
+class DeletedFolder:
+    """What is needed to bring a deleted folder back.
+
+    Attributes:
+        folder: The folder as it was.
+        project_ids: The projects that were in it.
+    """
+
+    folder: Folder
+    project_ids: tuple[int, ...]
+
+
 class ManageFolders:
     """Create, rename and delete folders and move projects between them."""
 
@@ -95,7 +108,7 @@ class ManageFolders:
         self._folders.rename(folder_id, cleaned)
         return replace(folder, name=cleaned)
 
-    def delete(self, folder_id: int) -> None:
+    def delete(self, folder_id: int) -> DeletedFolder:
         """Delete a folder. Its projects go to no folder ("Sem pasta").
 
         Projects in the trash that were in the folder also lose it.
@@ -103,11 +116,22 @@ class ManageFolders:
         Args:
             folder_id: Identifier of the folder.
 
+        Returns:
+            What "Desfazer" needs to bring the folder back.
+
         Raises:
             FolderNotFoundError: If the folder does not exist.
         """
-        self._existing(folder_id)
-        self._folders.remove(folder_id)
+        folder = self._existing(folder_id)
+        return DeletedFolder(folder, self._folders.remove(folder_id))
+
+    def restore(self, deleted: DeletedFolder) -> None:
+        """Bring back a deleted folder, with its projects (undo of delete).
+
+        Args:
+            deleted: What delete returned.
+        """
+        self._folders.restore(deleted.folder, deleted.project_ids)
 
     def overview(self) -> FolderOverview:
         """Return the folders in order, each with its number of projects.

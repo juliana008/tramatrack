@@ -52,3 +52,24 @@ def test_ticked_colors_are_highlighted(qapp: QApplication) -> None:
     box.setChecked(True)
 
     assert step.preview.highlighted == {0}
+
+
+def test_all_colors_can_be_shown_again(qapp: QApplication) -> None:
+    step = ColorStep()
+    step.show_colors(ColorList.of(COLORS), Sensitivity(3))
+    assert not step.all_colors_button.isEnabled()
+    holder = step.table.cellWidget(0, COL_SELECT)
+    assert holder is not None
+    box = holder.findChild(QCheckBox)
+    assert box is not None
+    box.setChecked(True)
+    step.table.cellClicked.emit(1, COL_COLOR)
+
+    step.all_colors_button.click()
+
+    assert step.preview.highlighted == frozenset()
+    assert not step.all_colors_button.isEnabled()
+    assert box.isChecked()
+
+    step.table.cellClicked.emit(1, COL_COLOR)
+    assert step.preview.highlighted == {0, 1}
