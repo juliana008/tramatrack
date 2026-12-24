@@ -1,5 +1,7 @@
 """The "Lixeira" screen (RF50), as in the approved prototype."""
 
+from collections.abc import Mapping
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
@@ -12,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from tramatrack.application.projects import TrashedProject
-from tramatrack.ui.project_card import Thumbnail
+from tramatrack.ui.chart_preview import ChartPreview, Thumbnail
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
 
@@ -55,12 +57,18 @@ def deadline_text(days_left: int) -> str:
 class TrashRow(QFrame):
     """One deleted project, with "Restaurar" and "Apagar agora"."""
 
-    def __init__(self, item: TrashedProject, folder: str | None) -> None:
+    def __init__(
+        self,
+        item: TrashedProject,
+        folder: str | None,
+        preview: ChartPreview | None = None,
+    ) -> None:
         """Build the row.
 
         Args:
             item: The deleted project.
             folder: Name of its folder, or None when it is in no folder.
+            preview: Picture of the chart, or None without one.
         """
         super().__init__()
         self.setObjectName("trashRow")
@@ -68,12 +76,12 @@ class TrashRow(QFrame):
         name = item.project.name
         where = "sem pasta" if folder is None else f"pasta {folder}"
 
-        preview = Thumbnail()
-        preview.setFixedSize(64, 40)
+        self.thumbnail = Thumbnail(preview)
+        self.thumbnail.setFixedSize(64, 40)
         thumbnail = QWidget()
         thumbnail_layout = QHBoxLayout(thumbnail)
         thumbnail_layout.setContentsMargins(0, 0, 0, 0)
-        thumbnail_layout.addWidget(preview)
+        thumbnail_layout.addWidget(self.thumbnail)
         thumbnail_layout.addStretch(1)
         self.name_label = make_label(name, "trash-name")
         self.meta_label = make_label(
@@ -198,13 +206,17 @@ class TrashPage(QWidget):
         self.show_items([], {})
 
     def show_items(
-        self, items: list[TrashedProject], folder_names: dict[int, str]
+        self,
+        items: list[TrashedProject],
+        folder_names: dict[int, str],
+        previews: Mapping[int, ChartPreview] | None = None,
     ) -> None:
         """Show the deleted projects, or the empty state when there are none.
 
         Args:
             items: Deleted projects, in order.
             folder_names: Name of each folder by identifier.
+            previews: Picture of the chart by project identifier.
         """
         self.rows = {}
         host = QWidget()
@@ -215,7 +227,9 @@ class TrashPage(QWidget):
             project_id = item.project.id
             folder_id = item.project.folder_id
             row = TrashRow(
-                item, None if folder_id is None else folder_names.get(folder_id)
+                item,
+                None if folder_id is None else folder_names.get(folder_id),
+                (previews or {}).get(project_id),
             )
             row.restore_button.clicked.connect(
                 lambda _=False, i=project_id: self.restore_requested.emit(i)

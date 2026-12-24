@@ -45,6 +45,7 @@ from tramatrack.domain.history import SessionHistory
 from tramatrack.domain.project import InvalidProjectNameError, Project
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.ui.backup_presenter import BackupPresenter
+from tramatrack.ui.chart_preview import ChartPreview, ChartPreviews
 from tramatrack.ui.credit_dialog import CreditDialog
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
@@ -219,10 +220,13 @@ class MainWindow(QMainWindow):
         self._project: Project | None = None
         self._projects_presenter: ProjectsPresenter | None = None
         self._trash_presenter: TrashPresenter | None = None
+        previews = None if chart_opener is None else ChartPreviews(chart_opener.run)
         if projects is not None and folders is not None:
-            self._trash_presenter = TrashPresenter(self.trash_page, projects, folders)
+            self._trash_presenter = TrashPresenter(
+                self.trash_page, projects, folders, previews
+            )
             self._projects_presenter = ProjectsPresenter(
-                self.projects_page, projects, folders, self._open_project
+                self.projects_page, projects, folders, self._open_project, previews
             )
         self._backup_presenter = (
             None
@@ -439,6 +443,12 @@ class MainWindow(QMainWindow):
             ] + folders
         name = self.imported_path.stem if self.imported_path is not None else ""
         self.import_wizard.show_project_details(name, folders, None)
+        grid, colors = self._read_grid, self.color_list
+        self.import_wizard.details_preview.set_preview(
+            None
+            if grid is None or colors is None
+            else ChartPreview(StitchChart.from_color_list(grid, colors))
+        )
 
     def _create_project(self) -> None:
         """Create the project with the chart the person confirmed."""

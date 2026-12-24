@@ -2,8 +2,8 @@
 
 from datetime import datetime
 
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QPaintEvent
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -12,20 +12,17 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QVBoxLayout,
-    QWidget,
     QWidgetAction,
 )
 
 from tramatrack.application.projects import ProjectSummary
 from tramatrack.domain.project import ProjectStatus
+from tramatrack.ui.chart_preview import ChartPreview, Thumbnail
 from tramatrack.ui.folder_column import RENAME_HINT, NameEditor
-from tramatrack.ui.style import BORDER, SIDEBAR
 from tramatrack.ui.widgets import make_button, make_label
 
 NO_FOLDER = "Sem pasta"
 MOVE_TO_FOLDER = "Mover para pasta"
-THUMBNAIL_COLUMNS = 16
-THUMBNAIL_ROWS = 10
 
 
 def describe_last_access(
@@ -50,56 +47,6 @@ def describe_last_access(
     if days == 1:
         return f"{verb} ontem"
     return f"há {days} dias" if opened else f"criado há {days} dias"
-
-
-class Thumbnail(QWidget):
-    """Neutral stand-in for the chart preview: an empty stitching grid."""
-
-    def __init__(self) -> None:
-        """Build the placeholder."""
-        super().__init__()
-        self.setAccessibleName("")
-        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        policy.setHeightForWidth(True)
-        self.setSizePolicy(policy)
-
-    def hasHeightForWidth(self) -> bool:  # noqa: N802 (Qt name)
-        """Keep the 16 by 10 proportion of the prototype."""
-        return True
-
-    def heightForWidth(self, width: int) -> int:  # noqa: N802 (Qt name)
-        """Return the height for a width.
-
-        Args:
-            width: Width of the thumbnail.
-
-        Returns:
-            Height that keeps the 16 by 10 proportion.
-        """
-        return width * THUMBNAIL_ROWS // THUMBNAIL_COLUMNS
-
-    def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
-        """Return a small default size."""
-        return QSize(160, 100)
-
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt name)
-        """Draw a pale fabric with grid lines.
-
-        Args:
-            event: The paint event.
-        """
-        painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(SIDEBAR))
-        painter.setPen(QColor(BORDER))
-        width, height = self.width(), self.height()
-        for column in range(1, THUMBNAIL_COLUMNS):
-            x = column * width // THUMBNAIL_COLUMNS
-            painter.drawLine(x, 0, x, height)
-        for row in range(1, THUMBNAIL_ROWS):
-            y = row * height // THUMBNAIL_ROWS
-            painter.drawLine(0, y, width, y)
-        painter.end()
-        del event
 
 
 class ProjectCard(QFrame):
@@ -133,12 +80,18 @@ class ProjectCard(QFrame):
     backup_requested = Signal(int)
     """Emitted with the project identifier to export a backup of it."""
 
-    def __init__(self, summary: ProjectSummary, folders: list[tuple[int, str]]) -> None:
+    def __init__(
+        self,
+        summary: ProjectSummary,
+        folders: list[tuple[int, str]],
+        preview: ChartPreview | None = None,
+    ) -> None:
         """Build the card.
 
         Args:
             summary: The project and its progress.
             folders: Identifier and name of every folder, in order.
+            preview: Picture of the chart, or None without one.
         """
         super().__init__()
         project = summary.project
@@ -155,7 +108,8 @@ class ProjectCard(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(10)
-        layout.addWidget(Thumbnail())
+        self.thumbnail = Thumbnail(preview)
+        layout.addWidget(self.thumbnail)
 
         self._title = QHBoxLayout()
         self._title.setSpacing(8)
