@@ -29,6 +29,30 @@ class SessionHistory:
         """The sessions with stitches done, oldest first."""
         return tuple(s for s in self.sessions if s.stitch_count > 0)
 
+    def done_after(self, done: int) -> tuple[int, ...]:
+        """Stitches done on the chart when each session with stitches ended.
+
+        Counted back from the stitches done now, so the last value is that
+        number and stitches marked before the sessions were counted are
+        where the first one starts. Stitches unmarked in a session without
+        stitches done are taken from the next value.
+
+        Args:
+            done: Stitches done on the chart now.
+
+        Returns:
+            One value for each session of :attr:`with_stitches`, oldest first.
+        """
+        values: list[int] = []
+        value = done
+        for session in reversed(self.sessions):
+            if session.stitch_count > 0:
+                values.append(max(value, 0))
+            # What happened after the last of them is already in ``done``.
+            if values:
+                value -= session.stitch_count
+        return tuple(reversed(values))
+
     @property
     def average_stitches(self) -> int:
         """Stitches per session, among the sessions with stitches done."""
