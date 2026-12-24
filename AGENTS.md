@@ -54,7 +54,7 @@ For one issue: when Juliana runs /proxima-issue, and for each issue of a queue r
 - `gh issue comment <n> --edit-last` edits your last comment, so use it only when that comment is your own `**Progresso:**` one.
 
 ### Stop and ask Juliana before
-- any UI or UX choice the approved prototype does not cover. For the MVP 2 issues the interface source is `docs/ui/embroider-screen.md` (prototype 1.2, approved), the embroider screen, the one with the chart, side panel and footer. For the MVP 3 issues it is the same file for the embroider screen, plus the approved prototype https://claude.ai/artifact/R9LeM3FusketqvYKo28Kd6 (pages `Historico.dc.html` for #34 to #37 and `Lixeira.dc.html` for #50 and #54; #49 has no page there). Read them with `read_file` of the claude-artifacts tools. If a page does not cover a choice, ask;
+- any UI or UX choice the approved prototype does not cover. The interface source of the MVP 4 issues is the approved prototype https://claude.ai/artifact/R9LeM3FusketqvYKo28Kd6 (read its pages with `read_file` of the claude-artifacts tools; the queue below says which page each issue uses) and, for the embroider screen, `docs/ui/embroider-screen.md`. If a page does not cover a choice, ask;
 - adding a dependency (check that its license is compatible with AGPL-3.0);
 - changing an ADR or anything outside the issue's scope;
 - anything about where user data or charts are stored;
@@ -71,13 +71,30 @@ When Juliana runs /fila, work through the queue in order without waiting for her
 4. Only then take the next open issue.
 
 ### For each issue
-1. Run the issue workflow in the `issue-worker` subagent (`.claude/agents/issue-worker.md`, model sonnet). Use the opus model for #34 and #49. Give it the issue number and any decisions already made. It returns the PR link and its choices, or a question.
+1. Run the issue workflow in the `issue-worker` subagent (`.claude/agents/issue-worker.md`, model sonnet). Use the opus model for the issues marked (opus) in the queue. Give it the issue number and any decisions already made. It returns the PR link and its choices, or a question.
 2. If a question comes back, ask Juliana, post the `**Decisão:**` comment and resume the same issue in a new subagent.
 3. Wait for CI without printing its output: `gh pr checks <n> --watch --fail-fast > /dev/null 2>&1; echo $?` (PowerShell: `gh pr checks <n> --watch --fail-fast | Out-Null; $LASTEXITCODE`). Read details only if it fails, and fix it on the same branch. Then confirm the merge with `gh pr view <n> --json state`.
 4. `git switch main` and `git pull`, then the next issue.
 
-Stop only to ask Juliana something or when the MVP 3 queue is done. At the end, send her a summary of everything that was merged and how to test the app.
+Stop only to ask Juliana something or when the MVP 4 queue is done. At the end, send her a summary of everything that was merged and how to test the app.
 
-### Queue (MVP 3, in order)
+### Queue (MVP 4, in order)
 
-#34, #35, #36, #37, #50, #54, #49
+#39, #20, #40, #55, #41, #42, #43, #44, #45, #56
+
+| Issue | What | Interface source | Notes |
+| --- | --- | --- | --- |
+| #39 (opus) | Anchor and DMC catalogs | `Linhas.dc.html`; importing a catalog has no page | Juliana sent her catalog: a product catalog PDF where embroidery threads are only one section, the Anchor Mouliné chart shows codes without color names and no DMC colors were found, so ask her about DMC here and in #40. Ask for its path if you do not have it. Read its format from the file, never guess it. |
+| #20 | Link each color to a thread, with the nearest suggestion | `Importar-Cores.dc.html` (column "Linha") | Needs #39. |
+| #40 | Approximate Anchor and DMC equivalents | `Importar-Cores.dc.html`, `Linhas.dc.html`; card "Linhas" of `Configuracoes.dc.html` | Needs #39 and #20. Always shown as a suggestion, never as an official table. |
+| #55 | Fabric count and strands when creating a project | `Importar-Projeto.dc.html`; card "Novos projetos" of `Configuracoes.dc.html` | The card was left out of Configurações until now. |
+| #41 | Skeins in the stash | `Linhas.dc.html` and `Linhas-Bordar.dc.html` | Organized by Anchor. Needs #39. |
+| #42 | Started skeins | no page | Ask how to show the fraction. |
+| #43 (opus) | Skeins needed per project | `Linhas.dc.html` ("Projetos pedem"), the estimate of `Importar-Projeto.dc.html` | Needs #55 and #20. Domain rule with tests; ask before fixing a formula the issue does not give. |
+| #44 | Does the stash cover the project | `Linhas.dc.html` ("Situação", filter "Falta comprar") | Needs #41 and #43. |
+| #45 | Shopping list from one or more projects | no page | Needs #44. Ask where it appears and whether it can be saved or printed. |
+| #56 | Skeins spent when a project is completed | no page | Needs #43. It adjusts the estimate of #43. |
+
+### Catalogs and copyright
+
+Juliana's catalog file and everything read from it stay in her data folder (ADR 004). Never copy it into the repository, a commit, an issue, a pull request or a test. Tests use small invented catalogs generated by test code.
