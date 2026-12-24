@@ -219,6 +219,7 @@ class MainWindow(QMainWindow):
         self._session_refresh_timer.setInterval(SESSION_REFRESH_INTERVAL_MS)
         self._session_refresh_timer.timeout.connect(self._show_session)
         self.chart: StitchChart | None = None
+        self._complete = False
         self._project: Project | None = None
         self._projects_presenter: ProjectsPresenter | None = None
         self._trash_presenter: TrashPresenter | None = None
@@ -302,6 +303,8 @@ class MainWindow(QMainWindow):
             self.project_page.show_chart(self.chart, progress, view)
         finally:
             self._view_loading = False
+        # A chart opened already finished is not announced again.
+        self._complete = self._is_complete()
         self._start_session()
 
     def _open_history(self) -> None:
@@ -433,6 +436,35 @@ class MainWindow(QMainWindow):
         self._end_session()
         super().closeEvent(event)
 
+    def _is_complete(self) -> bool:
+        """Whether every stitch of the open chart is done."""
+        progress = self.project_page.chart_view.progress
+        if progress is None:
+            return False
+        total = progress.count_all()
+        return total.total > 0 and total.done == total.total
+
+    def _check_completion(self) -> None:
+        """Announce a chart that has just been finished."""
+        was_complete, self._complete = self._complete, self._is_complete()
+        if self._complete and not was_complete:
+            QTimer.singleShot(0, self._announce_completion)
+
+    def _announce_completion(self) -> None:
+        """Congratulate the person and offer to go back to Projetos."""
+        if QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+            # A dialog in the middle of a drag would swallow its release.
+            QTimer.singleShot(100, self._announce_completion)
+            return
+        progress = self.project_page.chart_view.progress
+        if progress is None or not self._is_complete():
+            return
+        if self._current != Screen.PROJECT:
+            return
+        name = self.project_page.title_label.text()
+        if self.project_page.ask_leave_completed(name, progress.count_all().total):
+            self._back_to_projects()
+
     def _save_progress(self) -> None:
         """Save the stitches just marked, and tell when."""
         progress = self.project_page.chart_view.progress
@@ -485,6 +517,7 @@ class MainWindow(QMainWindow):
             self._projects_presenter.refresh()
         self.show_screen(Screen.PROJECT)
         self.project_page.show_chart(chart)
+        self._complete = self._is_complete()
         self._start_session()
 
     def _edit_credit(self) -> None:
@@ -822,6 +855,7 @@ class MainWindow(QMainWindow):
         self.project_page.chart_view.marked.connect(self._save_progress)
         self.project_page.chart_view.marked.connect(self._resume_session)
         self.project_page.chart_view.marked.connect(self._count_stitches)
+        self.project_page.chart_view.marked.connect(self._check_completion)
         self.project_page.pause_button.clicked.connect(self._toggle_pause)
         self.project_page.chart_view.view_changed.connect(self._view_changed)
         self.project_page.credit_button.clicked.connect(self._edit_credit)
