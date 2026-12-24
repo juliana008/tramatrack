@@ -185,9 +185,7 @@ class TrashPage(QWidget):
         self.back_button.clicked.connect(self.projects_requested)
         for widget in (
             make_label("A lixeira está vazia", "heading"),
-            make_label(
-                "Projetos e pastas apagados aparecem aqui por 30 dias.", "muted"
-            ),
+            make_label("Projetos apagados aparecem aqui por 30 dias.", "muted"),
             self.back_button,
         ):
             nothing_layout.addWidget(widget, alignment=Qt.AlignmentFlag.AlignHCenter)
