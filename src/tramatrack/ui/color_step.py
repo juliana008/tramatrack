@@ -3,8 +3,26 @@
 A notice leads to the cells whose color is not sure (RF53).
 """
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QResizeEvent
+from PySide6.QtCore import (
+    QEvent,
+    QModelIndex,
+    QObject,
+    QPersistentModelIndex,
+    QRectF,
+    QSize,
+    Qt,
+    Signal,
+)
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QIcon,
+    QPainter,
+    QPen,
+    QPixmap,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QBoxLayout,
@@ -15,6 +33,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QSlider,
     QSplitter,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -57,6 +77,8 @@ SYMBOL_FONT.setPixelSize(18)
 MERGE_HINT = "Marque as cores que são a mesma linha."
 EXACT_NOTE = "Cores lidas direto do arquivo"
 SWATCH_BORDER = QColor(46, 42, 38, 51)
+HIGHLIGHT_ROW = QColor(160, 74, 40, 38)
+"""Background of the rows whose colors stand out in the preview."""
 
 
 def swatch_icon(rgb: Rgb) -> QIcon:
@@ -122,6 +144,21 @@ def _centered(widget: QWidget) -> QWidget:
     row.addWidget(widget)
     row.addStretch(1)
     return holder
+
+
+class _RowBackground(QStyledItemDelegate):
+    """Paint the background of a cell, which the style sheet would leave out."""
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        brush = index.data(Qt.ItemDataRole.BackgroundRole)
+        if isinstance(brush, QBrush):
+            painter.fillRect(option.rect, brush)
+        super().paint(painter, option, index)
 
 
 class ColorStep(QWidget):
@@ -294,6 +331,7 @@ class ColorStep(QWidget):
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
         self.table.setIconSize(QSize(SWATCH_PX, SWATCH_PX))
+        self.table.setItemDelegate(_RowBackground(self.table))
         self.table.setShowGrid(False)
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -304,7 +342,9 @@ class ColorStep(QWidget):
         preview_column.setContentsMargins(12, 0, 0, 0)
         preview_column.addWidget(make_label("Prévia com estas cores", "summary"))
         hint = make_label(
-            "Cada quadrado tem a cor da lista. Compare com o gráfico.", "hint"
+            "Cada quadrado tem a cor da lista. Clique em uma cor da lista "
+            "para destacá-la aqui.",
+            "hint",
         )
         hint.setWordWrap(True)
         preview_column.addWidget(hint)
@@ -328,6 +368,7 @@ class ColorStep(QWidget):
 
         self._preview_side = preview_side
         self._list: ColorList | None = None
+        self._clicked_row: int | None = None
         self.picker: SymbolPicker | None = None
         self.table.cellClicked.connect(self._cell_clicked)
         self.toast = Toast(self)
@@ -354,6 +395,8 @@ class ColorStep(QWidget):
                 of the slider (RF16).
         """
         self._list = colors
+        self._clicked_row = None
+        self.preview.highlight(frozenset())
         self._show_exact(exact)
         self.slider.blockSignals(True)
         self.slider.setValue(sensitivity.level)
@@ -384,6 +427,7 @@ class ColorStep(QWidget):
             name.setObjectName("colorName")
             name.setAccessibleName(f"Nome da cor {group.name}")
             name.editingFinished.connect(self._renamed)
+            name.installEventFilter(self)
             self.table.setCellWidget(row, COL_NAME, name)
             line = f"{group.brand} {group.code}" if group.code else NO_LINE
             line_item = QTableWidgetItem(line)
@@ -456,6 +500,8 @@ class ColorStep(QWidget):
         self._similar_kept = set()
         self.similar_notice.hide()
         self._list = None
+        self._clicked_row = None
+        self.preview.highlight(frozenset())
         self.toast.hide()
         self._selection_changed()
 
@@ -609,9 +655,47 @@ class ColorStep(QWidget):
             picker.popup_at(self.table.viewport().mapToGlobal(cell.bottomLeft()))
         return picker
 
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        """Highlight a color when the person goes to its name.
+
+        Args:
+            watched: The name field.
+            event: The event.
+
+        Returns:
+            False, so the field handles the event as usual.
+        """
+        if event.type() == QEvent.Type.FocusIn and isinstance(watched, QWidget):
+            row = self._row_of(watched)
+            if row >= 0:
+                self._clicked_row = row
+                self._highlight()
+        return False
+
     def _cell_clicked(self, row: int, col: int) -> None:
         if col == COL_SYMBOL:
+            self._clicked_row = row
+            self._highlight()
             self.open_symbol_picker(row)
+            return
+        # A second click on the same color shows all of them again.
+        self._clicked_row = None if row == self._clicked_row else row
+        self._highlight()
+
+    def _highlight(self) -> None:
+        """Make the clicked and the ticked colors stand out."""
+        rows = set(self.selected_rows())
+        if self._clicked_row is not None:
+            rows.add(self._clicked_row)
+        self.preview.highlight(frozenset(rows))
+        for row in range(self.table.rowCount()):
+            brush = HIGHLIGHT_ROW if row in rows else QColor(0, 0, 0, 0)
+            for col in range(self.table.columnCount()):
+                item = self.table.item(row, col)
+                if item is None:
+                    item = QTableWidgetItem()
+                    self.table.setItem(row, col, item)
+                item.setBackground(brush)
 
     def _fabric_box(self, row: int) -> QCheckBox:
         holder = self.table.cellWidget(row, COL_FABRIC)
@@ -646,6 +730,8 @@ class ColorStep(QWidget):
 
     def _selection_changed(self) -> None:
         chosen = self.selected_rows()
+        if self._list is not None:
+            self._highlight()
         count = len(chosen)
         self.merge_button.setEnabled(count >= 2)
         if count >= 2 and self._list is not None:
