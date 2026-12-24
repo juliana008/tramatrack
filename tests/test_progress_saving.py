@@ -64,14 +64,15 @@ def test_a_failed_save_keeps_the_changes_pending(database: Database) -> None:
     assert progress.pending_changes() == ({(0, 1)}, frozenset())
 
 
-def test_duplicate_and_delete_follow_the_project(database: Database) -> None:
+def test_a_duplicate_has_no_stitches_done(database: Database) -> None:
     projects = SqliteProjectRepository(database)
     repository = SqliteProgressRepository(database)
     source = projects.add("A", NOW)
     repository.apply(source.id, [(0, 1)], [])
 
     copy = projects.duplicate(source.id, "B", NOW)
-    repository.apply(copy.id, [(1, 1)], [(0, 1)])
+    assert repository.load(copy.id) == frozenset()
+    repository.apply(copy.id, [(1, 1)], [])
 
     assert repository.load(source.id) == {(0, 1)}
     assert repository.load(copy.id) == {(1, 1)}

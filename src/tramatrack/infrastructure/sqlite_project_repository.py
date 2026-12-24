@@ -64,11 +64,6 @@ def _copy_chart(conn: sqlite3.Connection, source_id: int, target_id: int) -> Non
         "FROM chart_half WHERE project_id = ?",
         (target_id, source_id),
     )
-    conn.execute(
-        "INSERT INTO stitch_done SELECT ?, row, col "
-        "FROM stitch_done WHERE project_id = ?",
-        (target_id, source_id),
-    )
 
 
 class SqliteProjectRepository:
@@ -171,7 +166,8 @@ class SqliteProjectRepository:
         The copy is never in the trash and is in the same folder as the
         source. Tables added for later requirements
         must copy their rows for the project here, in the same transaction.
-        The chart of the source, if it has one, is copied too.
+        The chart of the source, if it has one, is copied too, but not its
+        progress: the copy has no stitches done and no sessions.
 
         Args:
             source_id: Identifier of the project to copy.
