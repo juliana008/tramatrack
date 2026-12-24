@@ -193,6 +193,9 @@ class DoubtReviewDialog(QDialog):
     cell_confirmed = Signal(int, int, int)
     """Emitted with the row and column of a cell and the position of its color."""
 
+    all_accepted = Signal()
+    """Emitted when the person accepts the color found for every cell left."""
+
     def __init__(
         self,
         chart: ChartImage,
@@ -295,6 +298,13 @@ class DoubtReviewDialog(QDialog):
         heading.addWidget(self.progress)
         column.addLayout(heading)
 
+        self.accept_all_button = make_button("Aceitar todos")
+        self.accept_all_button.setToolTip(
+            "Confirma de uma vez a cor sugerida em todos os pontos que faltam."
+        )
+        self.accept_all_button.clicked.connect(self._accept_all)
+        column.addWidget(self.accept_all_button)
+
         self.points = QListWidget()
         self.points.setObjectName("doubtPoints")
         self.points.setAccessibleName("Escolher o ponto a conferir")
@@ -386,6 +396,7 @@ class DoubtReviewDialog(QDialog):
         self.points.blockSignals(False)
 
         cell = self._cell()
+        self.accept_all_button.setVisible(cell is not None)
         self.card.setVisible(cell is not None)
         self.done_box.setVisible(cell is None)
         fills = {
@@ -486,6 +497,11 @@ class DoubtReviewDialog(QDialog):
         self._tests.pop((cell.row, cell.col), None)
         self._advance = True
         self.cell_confirmed.emit(cell.row, cell.col, tested)
+
+    def _accept_all(self) -> None:
+        self._tests.clear()
+        self._advance = True
+        self.all_accepted.emit()
 
     def _restart(self) -> None:
         if self._colors.doubtful_cells:

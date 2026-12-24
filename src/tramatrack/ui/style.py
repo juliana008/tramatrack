@@ -394,7 +394,8 @@ QLabel[role="card-title"] {{
     font-weight: 700;
 }}
 QPushButton#colorCard {{
-    min-height: 0;
+    min-height: 64px;
+    max-height: 64px;
     padding: 0;
     text-align: left;
     background: {BACKGROUND};
@@ -412,6 +413,7 @@ QPushButton#colorCard:checked QProgressBar[role="card-bar"]::chunk {{
     background: {FOCUS};
 }}
 QPushButton[role="all-colors"] {{
+    min-width: 128px;
     min-height: 30px;
     max-height: 30px;
     padding: 0 12px;

@@ -18,6 +18,8 @@ from tramatrack.ui.chart_view import ink_for
 from tramatrack.ui.widgets import make_button, make_label
 
 SWATCH = 32
+CARD_HEIGHT = 64
+"""Height of a color card; the list scrolls instead of squeezing the cards."""
 
 
 def card_title(color: ChartColor) -> str:
@@ -100,6 +102,7 @@ class ColorCard(QPushButton):
         super().__init__()
         self.setObjectName("colorCard")
         self.setCheckable(True)
+        self.setFixedHeight(CARD_HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         outer = QHBoxLayout(self)
         outer.setContentsMargins(10, 8, 10, 8)

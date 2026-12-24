@@ -574,6 +574,7 @@ class MainWindow(QMainWindow):
         dialog = DoubtReviewDialog(chart, grid, colors, self)
         dialog.setStyleSheet(STYLE_SHEET)
         dialog.cell_confirmed.connect(self._choose_cell_color)
+        dialog.all_accepted.connect(self._accept_all_doubts)
         dialog.finished.connect(self._review_closed)
         self.doubt_dialog = dialog
         dialog.open()
@@ -588,6 +589,16 @@ class MainWindow(QMainWindow):
             return
         self.color_list = self.color_list.choose(row, col, index)
         # The notice of an earlier merge would undo this choice too.
+        self._colors_before = None
+        self.import_wizard.color_step.toast.hide()
+        self._show_colors()
+        if self.doubt_dialog is not None:
+            self.doubt_dialog.show_colors(self.color_list)
+
+    def _accept_all_doubts(self) -> None:
+        if self.color_list is None:
+            return
+        self.color_list = self.color_list.accept_doubts()
         self._colors_before = None
         self.import_wizard.color_step.toast.hide()
         self._show_colors()

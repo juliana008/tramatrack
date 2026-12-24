@@ -104,7 +104,7 @@ def test_hover_text_names_the_cell() -> None:
 
     assert hover_text(chart, None) == "Passe o mouse sobre o gráfico"
     assert hover_text(None, (0, 0)) == "Passe o mouse sobre o gráfico"
-    assert hover_text(chart, (0, 0)) == "Linha 1 · Coluna 1 · tecido"
+    assert hover_text(chart, (0, 0)) == "Linha 1 · Coluna 1 · tecido (bloqueado)"
     assert hover_text(chart, (0, 2)) == "Linha 1 · Coluna 3 · ♥ Vermelho"
 
 
