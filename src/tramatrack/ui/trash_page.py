@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QFrame,
     QHBoxLayout,
     QMessageBox,
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from tramatrack.application.projects import TrashedProject
 from tramatrack.ui.chart_preview import ChartPreview, Thumbnail
+from tramatrack.ui.responsive import NARROW_PAGE
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
 
@@ -23,6 +25,8 @@ SOON_DAYS = 3
 
 HEADER_HEIGHT = 40
 ROW_HEIGHT = 76
+COMPACT_ROW_HEIGHT = 128
+COMPACT_BUTTONS_WIDTH = 128
 
 COLUMN_WIDTHS = (84, 0, 170, 190, 280)
 """Widths of thumbnail, name (0 takes the rest), date, deadline and buttons."""
@@ -109,13 +113,37 @@ class TrashRow(QFrame):
         buttons.addWidget(self.restore_button)
         buttons.addWidget(self.delete_button)
 
-        _fill_columns(
+        self._meta = self.meta_label.text()
+        self._dates = (
+            f"Apagado {self.when_label.text()} · some {self.deadline_label.text()}"
+        )
+        self._buttons = buttons
+        self.cells = _fill_columns(
             self,
             thumbnail,
             _wrap(title),
             self.when_label,
             self.deadline_label,
             _wrap(buttons),
+        )
+
+    def set_compact(self, compact: bool) -> None:
+        """Drop the date columns in a small window and write them in the row.
+
+        Args:
+            compact: Whether there is little room.
+        """
+        _compact_columns(self.cells, compact)
+        self.meta_label.setWordWrap(compact)
+        self.name_label.setMinimumWidth(1 if compact else 0)
+        self.meta_label.setText(
+            f"{self._meta}\n{self._dates}" if compact else self._meta
+        )
+        self.setFixedHeight(COMPACT_ROW_HEIGHT if compact else ROW_HEIGHT)
+        self._buttons.setDirection(
+            QBoxLayout.Direction.TopToBottom
+            if compact
+            else QBoxLayout.Direction.LeftToRight
         )
 
 
@@ -141,23 +169,21 @@ class TrashPage(QWidget):
     def __init__(self) -> None:
         """Build the page showing the empty state."""
         super().__init__()
-        layout = QVBoxLayout(self)
+        layout = self._layout = QVBoxLayout(self)
         layout.setContentsMargins(40, 32, 40, 32)
         layout.setSpacing(20)
 
         titles = QVBoxLayout()
         titles.setSpacing(6)
         titles.addWidget(make_label("Lixeira", "heading"))
-        titles.addWidget(
-            make_label(
-                "Itens apagados ficam aqui por 30 dias. "
-                "Depois disso, somem do computador.",
-                "muted",
-            )
+        explanation = make_label(
+            "Itens apagados ficam aqui por 30 dias. Depois disso, somem do computador.",
+            "muted",
         )
+        explanation.setWordWrap(True)
+        titles.addWidget(explanation)
         header = QHBoxLayout()
-        header.addLayout(titles)
-        header.addStretch(1)
+        header.addLayout(titles, 1)
         self.empty_button = make_button("Esvaziar lixeira")
         self.empty_button.clicked.connect(self.empty_requested)
         header.addWidget(self.empty_button, alignment=Qt.AlignmentFlag.AlignBottom)
@@ -171,10 +197,11 @@ class TrashPage(QWidget):
         columns = QFrame()
         columns.setObjectName("trashHeader")
         columns.setFixedHeight(HEADER_HEIGHT)
-        _fill_columns(
+        self._header_cells = _fill_columns(
             columns,
             *(make_label(text) for text in ("", "NOME", "APAGADO", "SOME EM", "")),
         )
+        self.compact = False
         table_layout.addWidget(columns)
         self._scroll = QScrollArea()
         self._scroll.setObjectName("trashScroll")
@@ -241,7 +268,7 @@ class TrashPage(QWidget):
             self.rows[project_id] = row
         rows.addStretch(1)
         self._scroll.setWidget(host)
-        self.table.setMaximumHeight(HEADER_HEIGHT + ROW_HEIGHT * len(items) + 4)
+        self._arrange()
         self.table.setVisible(bool(items))
         self.empty_button.setVisible(bool(items))
         self.nothing.setVisible(not items)
@@ -281,13 +308,26 @@ class TrashPage(QWidget):
         )
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
-        """Keep the notice at the bottom.
+        """Fit the table to a small window and keep the notice at the bottom.
 
         Args:
             event: The resize event.
         """
         super().resizeEvent(event)
+        compact = self.width() < NARROW_PAGE
+        if compact != self.compact:
+            self.compact = compact
+            self._arrange()
         self.toast.reposition()
+
+    def _arrange(self) -> None:
+        side = 20 if self.compact else 40
+        self._layout.setContentsMargins(side, 32, side, 32)
+        _compact_columns(self._header_cells, self.compact)
+        for row in self.rows.values():
+            row.set_compact(self.compact)
+        height = COMPACT_ROW_HEIGHT if self.compact else ROW_HEIGHT
+        self.table.setMaximumHeight(HEADER_HEIGHT + height * len(self.rows) + 4)
 
     def _confirm(self, title: str, text: str, action: str) -> bool:
         box = QMessageBox(self)
@@ -309,7 +349,20 @@ def _wrap(layout: QHBoxLayout | QVBoxLayout) -> QWidget:
     return widget
 
 
-def _fill_columns(frame: QFrame, *cells: QWidget) -> None:
+def _compact_columns(cells: tuple[QWidget, ...], compact: bool) -> None:
+    """Hide the date columns and narrow the buttons when there is little room."""
+    _, _, when, deadline, buttons = cells
+    when.setVisible(not compact)
+    deadline.setVisible(not compact)
+    buttons.setFixedWidth(COMPACT_BUTTONS_WIDTH if compact else COLUMN_WIDTHS[-1])
+    row = cells[0].parentWidget()
+    layout = None if row is None else row.layout()
+    if layout is not None:
+        side = 8 if compact else 20
+        layout.setContentsMargins(side, 0, side, 0)
+
+
+def _fill_columns(frame: QFrame, *cells: QWidget) -> tuple[QWidget, ...]:
     """Lay the cells out with the widths shared by the header and the rows."""
     layout = QHBoxLayout(frame)
     layout.setContentsMargins(20, 0, 20, 0)
@@ -318,3 +371,4 @@ def _fill_columns(frame: QFrame, *cells: QWidget) -> None:
         if width:
             cell.setFixedWidth(width)
         layout.addWidget(cell, 0 if width else 1)
+    return cells

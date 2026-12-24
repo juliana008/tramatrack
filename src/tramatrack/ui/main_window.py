@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QCloseEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -51,6 +51,7 @@ from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
 from tramatrack.ui.history_page import HistoryPage
 from tramatrack.ui.projects_presenter import ProjectsPresenter
+from tramatrack.ui.responsive import MINIMUM_WINDOW, NARROW_PAGE
 from tramatrack.ui.screens import (
     ImportWizard,
     ProjectPage,
@@ -147,6 +148,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("TramaTrack")
         self.setStyleSheet(STYLE_SHEET)
         self.resize(1366, 768)
+        self.setMinimumSize(MINIMUM_WINDOW)
 
         self.sidebar = Sidebar()
         self.projects_page = ProjectsPage()
@@ -241,6 +243,15 @@ class MainWindow(QMainWindow):
         )
         self._connect()
         self.show_screen(Screen.PROJECTS)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
+        """Narrow the sidebar in a small window.
+
+        Args:
+            event: The resize event.
+        """
+        super().resizeEvent(event)
+        self.sidebar.set_narrow(self.width() < NARROW_PAGE)
 
     @property
     def current_screen(self) -> Screen:

@@ -6,7 +6,7 @@ from datetime import datetime
 
 import numpy as np
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPaintEvent
+from PySide6.QtGui import QColor, QImage, QPainter, QPaintEvent, QResizeEvent
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from tramatrack.domain.project import Project
@@ -15,6 +15,8 @@ from tramatrack.ui.style import BORDER, SIDEBAR
 
 THUMBNAIL_COLUMNS = 16
 THUMBNAIL_ROWS = 10
+TALLEST = 220
+"""A thumbnail stops growing here, however wide its card is."""
 
 
 def preview_image(chart: StitchChart) -> QImage:
@@ -152,6 +154,18 @@ class Thumbnail(QWidget):
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
         """Return a small default size."""
         return QSize(160, 100)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
+        """Follow the width with the height, unless the size was fixed.
+
+        Args:
+            event: The resize event.
+        """
+        super().resizeEvent(event)
+        if self.minimumWidth() != self.maximumWidth():
+            height = min(self.heightForWidth(self.width()), TALLEST)
+            if height != self.height():
+                self.setFixedHeight(height)
 
     def image_rect(self) -> QRectF:
         """Return where the chart is drawn: centered, with its proportion."""

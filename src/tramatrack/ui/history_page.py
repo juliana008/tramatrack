@@ -3,11 +3,14 @@
 from datetime import date, tzinfo
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
     QProgressBar,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -22,8 +25,12 @@ from tramatrack.ui.history_chart import (
     SessionChart,
     SessionValue,
 )
+from tramatrack.ui.responsive import NARROW_PAGE
 from tramatrack.ui.session_popup import stitches_text, time_text
 from tramatrack.ui.widgets import make_button, make_label
+
+QWIDGETSIZE_MAX = 16_777_215
+"""Qt's \"no maximum\" for a widget size."""
 
 RECENT_SESSIONS = 4
 """How many sessions the "Sessões recentes" list shows."""
@@ -39,17 +46,44 @@ class HistoryPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self._build_header())
-        body = QHBoxLayout()
-        body.setSpacing(0)
-        body.addLayout(self._build_charts(), 1)
+        content = QWidget()
+        self._body = QBoxLayout(QBoxLayout.Direction.LeftToRight, content)
+        self._body.setContentsMargins(0, 0, 0, 0)
+        self._body.setSpacing(0)
+        self._body.addLayout(self._build_charts(), 1)
         # Takes what is left once the chart reaches its full width.
-        body.addStretch(0)
-        body.addWidget(self._build_summary())
-        layout.addLayout(body, 1)
+        self._body.addStretch(0)
+        self._summary = self._build_summary()
+        self._body.addWidget(self._summary)
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setObjectName("historyScroll")
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.scroll_area.setWidget(content)
+        layout.addWidget(self.scroll_area, 1)
         self._hover_texts: list[str] = []
         self._progress_texts: list[str] = []
         self._link_charts()
         self.show_history("", SessionHistory(), date.today())
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
+        """Put the summary below the charts in a small window.
+
+        Args:
+            event: The resize event.
+        """
+        super().resizeEvent(event)
+        narrow = self.width() < NARROW_PAGE
+        self._body.setDirection(
+            QBoxLayout.Direction.TopToBottom
+            if narrow
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self._summary.setMinimumWidth(0 if narrow else 360)
+        self._summary.setMaximumWidth(QWIDGETSIZE_MAX if narrow else 360)
 
     def _build_header(self) -> QFrame:
         header = QFrame()
@@ -103,7 +137,8 @@ class HistoryPage(QWidget):
         panel = QFrame()
         panel.setObjectName("sidePanel")
         panel.setAccessibleName("Resumo do projeto")
-        panel.setFixedWidth(360)
+        panel.setMinimumWidth(360)
+        panel.setMaximumWidth(360)
         column = QVBoxLayout(panel)
         column.setContentsMargins(28, 26, 28, 26)
         column.setSpacing(18)

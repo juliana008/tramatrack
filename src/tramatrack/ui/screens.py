@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QKeyEvent, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -40,6 +40,7 @@ from tramatrack.ui.color_step import ColorStep
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
 from tramatrack.ui.project_card import ProjectCard
+from tramatrack.ui.responsive import NARROW_PAGE, WrappingRow
 from tramatrack.ui.session_popup import SessionPopup, session_text
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
@@ -91,7 +92,10 @@ class ProjectsPage(_Page):
     state, with the button to choose a file.
     """
 
-    CARD_COLUMNS = 3
+    CARD_MIN_WIDTH = 260
+    """A card is never narrower than this, unless only one fits."""
+
+    CARD_SPACING = 24
 
     open_requested = Signal(int)
     """Emitted with a project identifier when a card is opened."""
@@ -130,7 +134,7 @@ class ProjectsPage(_Page):
         header.addWidget(self.import_button)
         self.page_layout.addLayout(header)
 
-        body = QHBoxLayout()
+        body = self._body = QHBoxLayout()
         body.setSpacing(32)
         self.column = FolderColumn()
         body.addWidget(self.column)
@@ -146,7 +150,8 @@ class ProjectsPage(_Page):
         self.search_field.setClearButtonEnabled(True)
         self.search_field.setProperty("role", "search")
         filter_layout.addWidget(self.search_field, 1)
-        filter_layout.addWidget(make_label("Situação", "muted"))
+        self.status_label = make_label("Situação", "muted")
+        filter_layout.addWidget(self.status_label)
         self.status_filter = QComboBox()
         self.status_filter.setAccessibleName("Situação")
         self.status_filter.setProperty("role", "status-filter")
@@ -216,6 +221,10 @@ class ProjectsPage(_Page):
         self.cards_scroll.setObjectName("cardsScroll")
         self.views.addWidget(self.cards_scroll)
         self.cards: list[ProjectCard] = []
+        self._grid: QGridLayout | None = None
+        self.columns = 0
+        """How many cards are side by side now."""
+        self.cards_scroll.viewport().installEventFilter(self)
         self.toast = Toast(self)
         self.show_projects([], [], has_projects=False, has_folders=False)
 
@@ -236,13 +245,54 @@ class ProjectsPage(_Page):
         self.filters_changed.emit(self.search_text(), self.selected_status())
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
-        """Keep the notice at the bottom.
+        """Narrow the margins in a small window and keep the notice at the bottom.
 
         Args:
             event: The resize event.
         """
         super().resizeEvent(event)
+        narrow = self.width() < NARROW_PAGE
+        side = 20 if narrow else 40
+        self.page_layout.setContentsMargins(side, 32, side, 32)
+        self.column.setFixedWidth(172 if narrow else 200)
+        self.status_label.setVisible(not narrow)
+        self._body.setSpacing(16 if narrow else 32)
         self.toast.reposition()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        """Rearrange the cards when the room for them changes.
+
+        Args:
+            watched: The widget the event is for.
+            event: The event.
+
+        Returns:
+            False, so the event is handled as usual.
+        """
+        if event.type() == QEvent.Type.Resize:
+            self._place_cards()
+        return False
+
+    def _place_cards(self) -> None:
+        """Put the cards in as many columns as fit."""
+        grid = self._grid
+        if grid is None:
+            return
+        room = self.cards_scroll.viewport().width() + self.CARD_SPACING
+        columns = max(1, room // (self.CARD_MIN_WIDTH + self.CARD_SPACING))
+        if columns == self.columns:
+            return
+        self.columns = columns
+        for card in self.cards:
+            grid.removeWidget(card)
+        for column in range(max(grid.columnCount(), columns)):
+            grid.setColumnStretch(column, 1 if column < columns else 0)
+        for row in range(grid.rowCount()):
+            grid.setRowStretch(row, 0)
+        for index, card in enumerate(self.cards):
+            row, column = divmod(index, columns)
+            grid.addWidget(card, row, column, Qt.AlignmentFlag.AlignTop)
+        grid.setRowStretch(len(self.cards) // columns + 1, 1)
 
     def show_projects(
         self,
@@ -271,11 +321,9 @@ class ProjectsPage(_Page):
         grid_host = QWidget()
         grid = QGridLayout(grid_host)
         grid.setContentsMargins(0, 0, 8, 0)
-        grid.setHorizontalSpacing(24)
-        grid.setVerticalSpacing(24)
-        for column in range(self.CARD_COLUMNS):
-            grid.setColumnStretch(column, 1)
-        for index, summary in enumerate(summaries):
+        grid.setHorizontalSpacing(self.CARD_SPACING)
+        grid.setVerticalSpacing(self.CARD_SPACING)
+        for summary in summaries:
             preview = (previews or {}).get(summary.project.id)
             card = ProjectCard(summary, folders, preview)
             card.open_requested.connect(self.open_requested)
@@ -286,14 +334,10 @@ class ProjectsPage(_Page):
             card.pause_requested.connect(self.pause_requested)
             card.resume_requested.connect(self.resume_requested)
             card.backup_requested.connect(self.backup_requested)
-            grid.addWidget(
-                card,
-                index // self.CARD_COLUMNS,
-                index % self.CARD_COLUMNS,
-                Qt.AlignmentFlag.AlignTop,
-            )
             self.cards.append(card)
-        grid.setRowStretch(len(summaries) // self.CARD_COLUMNS + 1, 1)
+        self._grid = grid
+        self.columns = 0
+        self._place_cards()
         self.cards_scroll.setWidget(grid_host)
 
         first_run = not has_projects and not has_folders
@@ -407,8 +451,10 @@ class ImportWizard(QWidget):
         layout.setContentsMargins(40, 24, 40, 24)
         layout.setSpacing(24)
 
+        self._layout = layout
         header = QHBoxLayout()
-        header.addWidget(make_label("Importar gráfico", "heading"))
+        self.wizard_title = make_label("Importar gráfico", "heading")
+        header.addWidget(self.wizard_title)
         header.addSpacing(32)
         self.step_labels: list[QLabel] = []
         for index, name in enumerate(self.STEPS, start=1):
@@ -438,7 +484,13 @@ class ImportWizard(QWidget):
         self._body = QStackedWidget()
         self._body.addWidget(self.pages)
         self._body.addWidget(self.error_page)
-        layout.addWidget(self._body, 1)
+        # What still does not fit in a small window is reached by scrolling.
+        scroll = QScrollArea()
+        scroll.setObjectName("importScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(self._body)
+        layout.addWidget(scroll, 1)
 
         self.footer = QWidget()
         footer = QHBoxLayout(self.footer)
@@ -454,6 +506,18 @@ class ImportWizard(QWidget):
         self.next_button.clicked.connect(self._go_next)
         self.cancel_button.clicked.connect(self._cancel)
         self.restart()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
+        """Drop the title and the wide margins in a small window.
+
+        Args:
+            event: The resize event.
+        """
+        super().resizeEvent(event)
+        narrow = self.width() < NARROW_PAGE
+        self.wizard_title.setVisible(not narrow)
+        side = 16 if narrow else 40
+        self._layout.setContentsMargins(side, 16 if narrow else 24, side, 16)
 
     @property
     def step(self) -> int:
@@ -828,11 +892,9 @@ class ProjectPage(QWidget):
         return shortcut
 
     def _build_header(self) -> QFrame:
-        header = QFrame()
-        header.setObjectName("projectHeader")
-        header.setFixedHeight(60)
-        row = QHBoxLayout(header)
-        row.setContentsMargins(20, 0, 20, 0)
+        left = QWidget()
+        row = QHBoxLayout(left)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
         self.projects_button = make_button("‹ Projetos", "back")
         row.addWidget(self.projects_button)
@@ -847,17 +909,31 @@ class ProjectPage(QWidget):
         title.addStretch(1)
         row.addLayout(title)
         row.addWidget(self._build_view_modes())
-        row.addStretch(1)
+        right = QWidget()
+        actions = QHBoxLayout(right)
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setSpacing(8)
         self.credit_button = make_button("Dados do gráfico", "header")
         self.history_button = make_button("Histórico", "header")
         self.threads_button = make_button("Linhas", "header")
         for button in (self.credit_button, self.history_button, self.threads_button):
-            row.addWidget(button)
+            actions.addWidget(button)
         self.undo_button = _icon_button("↶", "Desfazer", "Ctrl+Z")
         self.redo_button = _icon_button("↷", "Refazer", "Ctrl+Y")
-        row.addWidget(self.undo_button)
-        row.addWidget(self.redo_button)
-        return header
+        actions.addWidget(self.undo_button)
+        actions.addWidget(self.redo_button)
+        self.header = WrappingRow(left, right)
+        self.header.setObjectName("projectHeader")
+        return self.header
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
+        """Give the chart more room in a small window.
+
+        Args:
+            event: The resize event.
+        """
+        super().resizeEvent(event)
+        self.side_panel.setFixedWidth(264 if self.width() < NARROW_PAGE else 320)
 
     def _update_undo_buttons(self) -> None:
         """Enable "Desfazer" and "Refazer" only when there is a step for them."""
@@ -900,7 +976,7 @@ class ProjectPage(QWidget):
         self.mode_buttons[mode].setChecked(True)
 
     def _build_side_panel(self) -> QFrame:
-        panel = QFrame()
+        panel = self.side_panel = QFrame()
         panel.setObjectName("sidePanel")
         panel.setFixedWidth(320)
         column = QVBoxLayout(panel)
@@ -915,7 +991,7 @@ class ProjectPage(QWidget):
     def _build_footer(self) -> QFrame:
         footer = QFrame()
         footer.setObjectName("projectFooter")
-        footer.setFixedHeight(64)
+        footer.setMinimumHeight(64)
         column = QVBoxLayout(footer)
         column.setContentsMargins(20, 8, 20, 8)
         column.setSpacing(4)
@@ -931,12 +1007,14 @@ class ProjectPage(QWidget):
         self.saved_label.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
+        self.hover_label.setWordWrap(True)
         line.addLayout(self._build_session(), 1)
         line.addWidget(self.hover_label, 3)
         line.addWidget(self.percent_label, 1)
         line.addWidget(self.saved_label, 1)
         column.addLayout(line)
         hints = make_label(self.HINTS, "hint")
+        hints.setWordWrap(True)
         hints.setAlignment(Qt.AlignmentFlag.AlignCenter)
         column.addWidget(hints)
         return footer
