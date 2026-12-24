@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -14,6 +14,7 @@ from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.history import SessionHistory
+from tramatrack.domain.progress import StitchCount
 from tramatrack.domain.session import EmbroiderySession
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.infrastructure.data_folder import DataFolder
@@ -27,7 +28,7 @@ from tramatrack.infrastructure.sqlite_project_repository import (
 from tramatrack.infrastructure.sqlite_session_repository import (
     SqliteSessionRepository,
 )
-from tramatrack.ui.history_chart import axis_top
+from tramatrack.ui.history_chart import HistoryChart, axis_top
 from tramatrack.ui.history_page import HistoryPage
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import Screen
@@ -426,7 +427,7 @@ def test_the_history_page_shows_only_sessions_with_stitches(
 
     days = [f"{NOW + timedelta(days=day):%d/%m}" for day in range(6)]
     assert page.title_label.text() == "Flor · Histórico"
-    assert [bar.stitches for bar in page.chart.bars] == [3, 6, 8, 5, 1]
+    assert [bar.stitches for bar in page.chart.values] == [3, 6, 8, 5, 1]
     assert page.recent_rows == [
         (f"{days[5]} (hoje)", "20 min", "1 ponto"),
         (days[4], "20 min", "5 pontos"),
@@ -471,14 +472,80 @@ def test_the_session_chart_scrolls_and_describes_the_session_under_the_pointer(
     assert not chart.grab().isNull()
 
 
+def test_the_progress_curve_ends_at_the_stitches_done_now() -> None:
+    history = SessionHistory(
+        tuple(
+            EmbroiderySession(NOW, NOW, stitches={0: count})
+            for count in (3, -1, 4, 0, 5, -2)
+        )
+    )
+
+    assert history.done_after(20) == (12, 15, 20)
+    assert history.done_after(2) == (0, 0, 2)
+    assert SessionHistory().done_after(20) == ()
+
+
+def _move_to(chart: HistoryChart, point: QPointF) -> None:
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        point,
+        chart.viewport().mapToGlobal(point),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(chart.viewport(), move)
+
+
+def test_both_charts_scroll_and_highlight_the_same_session(
+    qapp: QApplication,
+) -> None:
+    sessions = tuple(
+        EmbroiderySession(NOW, NOW, counted=minutes(1), stitches={0: 2})
+        for _ in range(30)
+    )
+    page = HistoryPage()
+    page.resize(1366, 768)
+    page.show()
+    page.show_history(
+        "Flor", SessionHistory(sessions), NOW.date(), UTC, StitchCount(68, 420)
+    )
+    bars, curve = (
+        page.chart.horizontalScrollBar(),
+        (page.progress_chart.horizontalScrollBar()),
+    )
+    day = f"{NOW:%d/%m}"
+
+    assert curve.value() == bars.value() == bars.maximum() > 0
+    assert page.total_label.text() == f"Até {day}: 68 de 420 pontos (16%)"
+
+    bars.setValue(0)
+    assert curve.value() == 0
+    _move_to(page.progress_chart, page.progress_chart.point(1))
+
+    assert page.chart.current == page.progress_chart.current == 1
+    assert page.total_label.text() == f"Até {day}: 12 de 420 pontos (2%)"
+    assert page.session_label.text() == f"{day}: 2 pontos em 1 min"
+    assert not page.progress_chart.grab().isNull()
+
+    curve.setValue(curve.maximum())
+    assert bars.value() == bars.maximum()
+    page.resize(1100, 768)
+    QApplication.processEvents()
+    assert curve.value() == bars.value() == bars.maximum()
+
+
 def test_an_empty_history_has_no_bars(qapp: QApplication) -> None:
     page = HistoryPage()
 
-    assert page.chart.bars == ()
+    assert page.chart.values == ()
     assert page.recent_rows == []
     assert page.session_label.text() == ""
     assert page.average_label.text() == "0 pontos"
     assert not page.chart.grab().isNull()
+    page.show_history("Flor", SessionHistory(), NOW.date(), UTC, StitchCount(1, 4))
+    assert page.total_label.text() == ""
+    assert not page.progress_chart.grab().isNull()
 
 
 def test_the_history_button_shows_the_open_session(window: MainWindow) -> None:
@@ -487,8 +554,35 @@ def test_the_history_button_shows_the_open_session(window: MainWindow) -> None:
     window.project_page.history_button.click()
 
     assert window.current_screen is Screen.HISTORY
-    assert [bar.stitches for bar in window.history_page.chart.bars] == [1]
+    assert [bar.stitches for bar in window.history_page.chart.values] == [1]
     assert window.history_page.time_label.text() == "7 min"
+    progress = window.project_page.chart_view.progress
+    assert progress is not None
+    total = progress.count_all().total
+    assert window.history_page.done_label.text() == f"1 de {total} pontos"
+
+
+def test_the_summary_shows_the_stitches_of_the_chart_and_the_missing_ones(
+    qapp: QApplication,
+) -> None:
+    page = HistoryPage()
+
+    page.show_history("Flor", SessionHistory(), NOW.date(), UTC, StitchCount(68, 420))
+
+    assert page.percent_label.text() == "16%"
+    assert page.progress_bar.value() == 16
+    assert page.done_label.text() == "68 de 420 pontos"
+    assert page.missing_label.text() == "352 pontos"
+    assert not page.progress_block.isHidden()
+    assert not page.missing_row.isHidden()
+
+
+def test_the_summary_has_no_progress_without_a_chart(qapp: QApplication) -> None:
+    page = HistoryPage()
+
+    assert page.progress_block.isHidden()
+    assert page.missing_row.isHidden()
+    assert page.progress_section.isHidden()
 
 
 @pytest.mark.parametrize(

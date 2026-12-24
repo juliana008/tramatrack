@@ -1,11 +1,27 @@
-"""History page of one project, from the approved prototype (RF36)."""
+"""History page of one project, from the approved prototype (RF36, RF37)."""
 
 from datetime import date, tzinfo
 
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QVBoxLayout,
+    QWidget,
+)
 
 from tramatrack.domain.history import SessionHistory
-from tramatrack.ui.history_chart import WIDTH, SessionBar, SessionChart
+from tramatrack.domain.progress import StitchCount
+from tramatrack.ui.history_chart import (
+    PLOT_HEIGHT,
+    WIDTH,
+    HistoryChart,
+    ProgressChart,
+    SessionChart,
+    SessionValue,
+)
 from tramatrack.ui.session_popup import stitches_text, time_text
 from tramatrack.ui.widgets import make_button, make_label
 
@@ -14,7 +30,7 @@ RECENT_SESSIONS = 4
 
 
 class HistoryPage(QWidget):
-    """Stitches of each session, their average and the time embroidering."""
+    """Progress of the project and what was done in each session."""
 
     def __init__(self) -> None:
         """Build the empty page."""
@@ -25,13 +41,14 @@ class HistoryPage(QWidget):
         layout.addWidget(self._build_header())
         body = QHBoxLayout()
         body.setSpacing(0)
-        body.addLayout(self._build_chart(), 1)
+        body.addLayout(self._build_charts(), 1)
         # Takes what is left once the chart reaches its full width.
         body.addStretch(0)
         body.addWidget(self._build_summary())
         layout.addLayout(body, 1)
         self._hover_texts: list[str] = []
-        self.chart.hovered.connect(self._describe)
+        self._progress_texts: list[str] = []
+        self._link_charts()
         self.show_history("", SessionHistory(), date.today())
 
     def _build_header(self) -> QFrame:
@@ -48,23 +65,39 @@ class HistoryPage(QWidget):
         row.addStretch(1)
         return header
 
-    def _build_chart(self) -> QVBoxLayout:
+    def _build_charts(self) -> QVBoxLayout:
         column = QVBoxLayout()
-        column.setContentsMargins(36, 28, 36, 28)
+        column.setContentsMargins(36, 28, 36, 0)
         column.setSpacing(10)
-        title = QWidget()
-        title.setMaximumWidth(WIDTH)
-        row = QHBoxLayout(title)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(make_label("Pontos por sessão", "panel-heading"))
-        row.addStretch(1)
-        self.session_label = make_label("", "muted")
-        row.addWidget(self.session_label)
-        column.addWidget(title)
         self.chart = SessionChart()
+        self.session_label = make_label("", "muted")
+        column.addWidget(_title("Pontos por sessão", self.session_label))
         column.addWidget(self.chart)
+        self.progress_section = QWidget()
+        section = QVBoxLayout(self.progress_section)
+        section.setContentsMargins(0, 0, 0, 0)
+        section.setSpacing(10)
+        self.progress_chart = ProgressChart()
+        # It scrolls with the chart above, whose scroll bar serves both.
+        self.progress_chart.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.progress_chart.setFixedHeight(PLOT_HEIGHT)
+        self.total_label = make_label("", "muted")
+        section.addWidget(_title("Progresso do projeto", self.total_label))
+        section.addWidget(self.progress_chart)
+        column.addWidget(self.progress_section)
         column.addStretch(1)
         return column
+
+    def _link_charts(self) -> None:
+        """Make both charts scroll and highlight the same session together."""
+        charts: tuple[HistoryChart, HistoryChart] = (self.chart, self.progress_chart)
+        for chart, other in (charts, charts[::-1]):
+            chart.horizontalScrollBar().valueChanged.connect(
+                other.horizontalScrollBar().setValue
+            )
+            chart.hovered.connect(self._show_session)
 
     def _build_summary(self) -> QFrame:
         panel = QFrame()
@@ -74,21 +107,25 @@ class HistoryPage(QWidget):
         column = QVBoxLayout(panel)
         column.setContentsMargins(28, 26, 28, 26)
         column.setSpacing(18)
+        column.addWidget(self._build_progress())
         facts = QVBoxLayout()
         facts.setSpacing(0)
         facts.addWidget(_line())
+        self.missing_row = QWidget()
+        missing = QVBoxLayout(self.missing_row)
+        missing.setContentsMargins(0, 0, 0, 0)
+        missing.setSpacing(0)
+        self.missing_label = make_label("", "fact")
+        missing.addLayout(_fact("Faltam", self.missing_label))
+        missing.addWidget(_line())
+        facts.addWidget(self.missing_row)
         self.average_label = make_label("", "fact")
         self.time_label = make_label("", "fact")
         for name, value in (
             ("Média por sessão", self.average_label),
             ("Tempo bordando", self.time_label),
         ):
-            row = QHBoxLayout()
-            row.setContentsMargins(0, 11, 0, 11)
-            row.addWidget(make_label(name, "muted"))
-            row.addStretch(1)
-            row.addWidget(value)
-            facts.addLayout(row)
+            facts.addLayout(_fact(name, value))
             facts.addWidget(_line())
         column.addLayout(facts)
         recent = QVBoxLayout()
@@ -104,12 +141,38 @@ class HistoryPage(QWidget):
         self._recent_widgets: list[QWidget] = []
         return panel
 
+    def _build_progress(self) -> QWidget:
+        """Block "Progresso": percent, bar and stitches done."""
+        self.progress_block = QWidget()
+        column = QVBoxLayout(self.progress_block)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        column.addWidget(make_label("PROGRESSO", "key"))
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.percent_label = make_label("", "big")
+        row.addWidget(self.percent_label, 0, Qt.AlignmentFlag.AlignBottom)
+        done = make_label("concluído", "muted")
+        done.setContentsMargins(0, 0, 0, 8)
+        row.addWidget(done, 0, Qt.AlignmentFlag.AlignBottom)
+        row.addStretch(1)
+        column.addLayout(row)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(8)
+        self.progress_bar.setRange(0, 100)
+        column.addWidget(self.progress_bar)
+        self.done_label = make_label("")
+        column.addWidget(self.done_label)
+        return self.progress_block
+
     def show_history(
         self,
         name: str,
         history: SessionHistory,
         today: date,
         zone: tzinfo | None = None,
+        progress: StitchCount | None = None,
     ) -> None:
         """Show the history of a project.
 
@@ -118,20 +181,27 @@ class HistoryPage(QWidget):
             history: Sessions of the project.
             today: The current date, to mark the sessions of today.
             zone: Time zone of the dates; the one of the computer by default.
+            progress: Stitches done on the chart; None without a chart, which
+                hides "Progresso", "Faltam" and the progress curve.
         """
+        self._show_progress(progress)
         self.title_label.setText(f"{name} · Histórico")
         sessions = history.with_stitches
         days = [session.started_at.astimezone(zone).date() for session in sessions]
         bars = [
-            SessionBar(f"{day:%d/%m}", session.stitch_count)
+            SessionValue(f"{day:%d/%m}", session.stitch_count)
             for day, session in zip(days, sessions, strict=True)
         ]
         self._hover_texts = [
             f"{bar.day}: {stitches_text(bar.stitches)} em {time_text(session.counted)}"
             for bar, session in zip(bars, sessions, strict=True)
         ]
+        self._set_progress_curve(history, [bar.day for bar in bars], progress)
+        self.chart.set_values(bars)
         self.session_label.setText("")
-        self.chart.set_bars(bars)
+        self.total_label.setText("")
+        if bars:
+            self._show_session(len(bars) - 1)
         self.average_label.setText(stitches_text(history.average_stitches))
         self.time_label.setText(time_text(history.time))
         self._show_recent(
@@ -144,6 +214,43 @@ class HistoryPage(QWidget):
                 for day, bar, session in zip(days, bars, sessions, strict=True)
             ][-RECENT_SESSIONS:][::-1]
         )
+
+    def _set_progress_curve(
+        self,
+        history: SessionHistory,
+        days: list[str],
+        progress: StitchCount | None,
+    ) -> None:
+        self.progress_section.setVisible(progress is not None)
+        if progress is None:
+            self._progress_texts = []
+            self.progress_chart.set_values(())
+            return
+        totals = [
+            StitchCount(done, progress.total)
+            for done in history.done_after(progress.done)
+        ]
+        self._progress_texts = [
+            f"Até {day}: {count.done} de {stitches_text(count.total)} "
+            f"({count.percent}%)"
+            for day, count in zip(days, totals, strict=True)
+        ]
+        self.progress_chart.set_values(
+            [
+                SessionValue(day, count.done)
+                for day, count in zip(days, totals, strict=True)
+            ]
+        )
+
+    def _show_progress(self, progress: StitchCount | None) -> None:
+        self.progress_block.setVisible(progress is not None)
+        self.missing_row.setVisible(progress is not None)
+        if progress is None:
+            return
+        self.percent_label.setText(f"{progress.percent}%")
+        self.progress_bar.setValue(progress.percent)
+        self.done_label.setText(f"{progress.done} de {stitches_text(progress.total)}")
+        self.missing_label.setText(stitches_text(progress.missing))
 
     def _show_recent(self, rows: list[tuple[str, str, str]]) -> None:
         for widget in self._recent_widgets:
@@ -163,8 +270,35 @@ class HistoryPage(QWidget):
             self._recent_layout.addWidget(widget)
             self._recent_widgets.append(widget)
 
-    def _describe(self, index: int) -> None:
+    def _show_session(self, index: int) -> None:
+        """Highlight a session on both charts and describe it above them."""
+        self.chart.highlight(index)
         self.session_label.setText(self._hover_texts[index])
+        if self._progress_texts:
+            self.progress_chart.highlight(index)
+            self.total_label.setText(self._progress_texts[index])
+
+
+def _title(heading: str, detail: QLabel) -> QWidget:
+    """Heading of a chart with, on the right, the highlighted session."""
+    title = QWidget()
+    title.setMaximumWidth(WIDTH)
+    row = QHBoxLayout(title)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.addWidget(make_label(heading, "panel-heading"))
+    row.addStretch(1)
+    row.addWidget(detail)
+    return title
+
+
+def _fact(name: str, value: QLabel) -> QHBoxLayout:
+    """One line of the summary: the name and, on the right, the value."""
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 11, 0, 11)
+    row.addWidget(make_label(name, "muted"))
+    row.addStretch(1)
+    row.addWidget(value)
+    return row
 
 
 def _line() -> QFrame:
