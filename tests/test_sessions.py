@@ -12,6 +12,7 @@ from tramatrack.application.folders import ManageFolders
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.domain.grid import Grid
+from tramatrack.domain.history import SessionHistory
 from tramatrack.domain.session import EmbroiderySession
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.infrastructure.data_folder import DataFolder
@@ -175,6 +176,33 @@ def test_stitches_are_counted_by_color_since_the_session_started(
     timer.end()
 
     assert repository.list(project_id)[0].stitches == {}
+
+
+def test_the_history_has_every_session_with_the_open_one_up_to_now(
+    repository: SqliteSessionRepository, project_id: int, clock: Clock
+) -> None:
+    timer = TimeSession(repository, clock)
+    timer.start(project_id)
+    timer.count({0: 2})
+    clock.advance(10)
+    timer.start(project_id)
+    clock.advance(5)
+
+    history = timer.history(project_id)
+
+    assert [s.counted for s in history.sessions] == [minutes(10), minutes(5)]
+    assert [s.stitch_count for s in history.sessions] == [2, 0]
+    assert history.time == minutes(15)
+
+
+def test_the_average_skips_sessions_without_stitches_and_rounds_halves_up() -> None:
+    sessions = tuple(
+        EmbroiderySession(NOW, NOW, stitches={0: count}) for count in (2, 3, -4, 0)
+    )
+
+    assert SessionHistory(sessions).average_stitches == 3
+    assert SessionHistory().average_stitches == 0
+    assert SessionHistory().time == timedelta()
 
 
 def test_removing_the_project_removes_its_sessions(

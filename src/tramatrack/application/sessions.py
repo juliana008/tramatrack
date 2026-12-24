@@ -1,10 +1,11 @@
-"""Use case to time the embroidery sessions of the projects (RF34, RF35)."""
+"""Use case to time the embroidery sessions of the projects (RF34 to RF36)."""
 
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 
 from tramatrack.application.ports import SessionRepository
 from tramatrack.application.projects import utc_now
+from tramatrack.domain.history import SessionHistory
 from tramatrack.domain.session import EmbroiderySession
 
 
@@ -77,6 +78,18 @@ class TimeSession:
         """Save the time so far, so a crash loses little of the session."""
         if self._session is not None:
             self._keep(self._session.reach(self._clock()))
+
+    def history(self, project_id: int) -> SessionHistory:
+        """Return the sessions of a project, the open one up to this moment.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Returns:
+            The session history of the project.
+        """
+        self.save()
+        return SessionHistory(tuple(self._repository.list(project_id)))
 
     def end(self) -> None:
         """End the current session, if there is one, when its project closes."""
