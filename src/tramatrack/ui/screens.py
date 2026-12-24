@@ -917,7 +917,7 @@ class ProjectPage(QWidget):
         self.saved_label.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
-        line.addStretch(1)
+        line.addLayout(self._build_session(), 1)
         line.addWidget(self.hover_label, 3)
         line.addWidget(self.percent_label, 1)
         line.addWidget(self.saved_label, 1)
@@ -926,6 +926,29 @@ class ProjectPage(QWidget):
         hints.setAlignment(Qt.AlignmentFlag.AlignCenter)
         column.addWidget(hints)
         return footer
+
+    def _build_session(self) -> QHBoxLayout:
+        """Pause button of the session, on the left of the footer (RF34)."""
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.pause_button = make_button("Pausar", "session")
+        self.paused_label = make_label("Sessão pausada", "footer")
+        row.addWidget(self.pause_button)
+        row.addWidget(self.paused_label)
+        row.addStretch(1)
+        self.show_session(None)
+        return row
+
+    def show_session(self, running: bool | None) -> None:
+        """Show whether the session is running or paused.
+
+        Args:
+            running: Whether the time is running, or None without a session,
+                which hides the button.
+        """
+        self.pause_button.setVisible(running is not None)
+        self.pause_button.setText("Retomar" if running is False else "Pausar")
+        self.paused_label.setVisible(running is False)
 
     def show_chart(
         self,

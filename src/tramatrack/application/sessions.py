@@ -49,8 +49,8 @@ class TimeSession:
             self._keep(self._session.pause(self._clock()))
 
     def resume(self) -> None:
-        """Resume the current session, if there is one."""
-        if self._session is not None:
+        """Resume the current session, if there is one and it is paused."""
+        if self._session is not None and not self._session.running:
             self._keep(self._session.resume(self._clock()))
 
     def save(self) -> None:

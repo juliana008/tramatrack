@@ -3,6 +3,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from tramatrack.application.charts import OpenChart
@@ -228,3 +230,80 @@ def test_the_open_session_is_saved_from_time_to_time(
     window._session_save_timer.timeout.emit()  # noqa: SLF001
 
     assert repository.list(project_id)[0].counted == minutes(7)
+
+
+def _click_first_stitch(window: MainWindow) -> None:
+    view = window.project_page.chart_view
+    QTest.mouseClick(
+        view.viewport(),
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        view.cell_rect(0, 0).center().toPoint(),
+    )
+
+
+def test_the_footer_button_pauses_and_resumes(
+    window: MainWindow,
+    repository: SqliteSessionRepository,
+    project_id: int,
+    clock: Clock,
+) -> None:
+    page = window.project_page
+    assert not page.pause_button.isHidden()
+    assert page.pause_button.text() == "Pausar"
+    assert page.paused_label.isHidden()
+
+    page.pause_button.click()
+    assert page.pause_button.text() == "Retomar"
+    assert page.paused_label.text() == "Sessão pausada"
+    assert not page.paused_label.isHidden()
+
+    clock.advance(30)
+    page.pause_button.click()
+    assert page.pause_button.text() == "Pausar"
+    assert page.paused_label.isHidden()
+
+    clock.advance(2)
+    page.projects_button.click()
+    assert repository.list(project_id)[0].counted == minutes(9)
+
+
+def test_marking_a_stitch_resumes_a_paused_session(
+    window: MainWindow,
+    repository: SqliteSessionRepository,
+    project_id: int,
+    clock: Clock,
+) -> None:
+    page = window.project_page
+    page.pause_button.click()
+    clock.advance(30)
+    _click_first_stitch(window)
+
+    progress = page.chart_view.progress
+    assert progress is not None
+    assert progress.is_done(0, 0)
+    assert page.pause_button.text() == "Pausar"
+    assert page.paused_label.isHidden()
+
+    clock.advance(1)
+    page.projects_button.click()
+    assert repository.list(project_id)[0].counted == minutes(8)
+
+
+def test_a_project_opened_again_is_not_paused(
+    window: MainWindow, project_id: int
+) -> None:
+    page = window.project_page
+    page.pause_button.click()
+    page.projects_button.click()
+    window._open_project(project_id)  # noqa: SLF001
+
+    assert page.pause_button.text() == "Pausar"
+    assert page.paused_label.isHidden()
+
+
+def test_without_a_session_there_is_no_pause_button(qapp: QApplication) -> None:
+    window = MainWindow()
+
+    assert window.project_page.pause_button.isHidden()
+    assert window.project_page.paused_label.isHidden()

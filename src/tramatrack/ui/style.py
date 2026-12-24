@@ -463,6 +463,14 @@ QPushButton[role="header"] {{
     padding: 0 14px;
     border: 1px solid {CONTROL_BORDER};
 }}
+QPushButton[role="session"] {{
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0 12px;
+    border: 1px solid {CONTROL_BORDER};
+    border-radius: 6px;
+    font-size: 13px;
+}}
 QPushButton[role="icon"] {{
     min-height: 40px;
     max-height: 40px;

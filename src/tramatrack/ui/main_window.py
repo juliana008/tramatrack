@@ -267,6 +267,31 @@ class MainWindow(QMainWindow):
         except sqlite3.Error:
             return
         self._session_save_timer.start()
+        self._show_session()
+
+    def _show_session(self) -> None:
+        """Show in the footer whether the session is running or paused."""
+        session = None if self._session_timer is None else self._session_timer.current
+        self.project_page.show_session(None if session is None else session.running)
+
+    def _toggle_pause(self) -> None:
+        """Pause the session, or resume it when it is already paused."""
+        if self._session_timer is None or self._session_timer.current is None:
+            return
+        with suppress(sqlite3.Error):
+            if self._session_timer.current.running:
+                self._session_timer.pause()
+            else:
+                self._session_timer.resume()
+        self._show_session()
+
+    def _resume_session(self) -> None:
+        """Resume a paused session when a stitch is marked."""
+        if self._session_timer is None:
+            return
+        with suppress(sqlite3.Error):
+            self._session_timer.resume()
+        self._show_session()
 
     def _save_session(self) -> None:
         """Save the time so far; a failure is tried again a minute later."""
@@ -282,6 +307,7 @@ class MainWindow(QMainWindow):
             return
         with suppress(sqlite3.Error):
             self._session_timer.end()
+        self._show_session()
 
     def _view_changed(self) -> None:
         """Save the view soon, once the zoom or scrolling settles."""
@@ -692,6 +718,8 @@ class MainWindow(QMainWindow):
         self.import_wizard.finished.connect(self._create_project)
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.chart_view.marked.connect(self._save_progress)
+        self.project_page.chart_view.marked.connect(self._resume_session)
+        self.project_page.pause_button.clicked.connect(self._toggle_pause)
         self.project_page.chart_view.view_changed.connect(self._view_changed)
         self.project_page.credit_button.clicked.connect(self._edit_credit)
         self.project_page.history_button.clicked.connect(
