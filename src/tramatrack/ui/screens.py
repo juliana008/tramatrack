@@ -1145,6 +1145,27 @@ class ProjectPage(QWidget):
             view.fitted, view.cell_size, view.center_col, view.center_row
         )
 
+    def ask_leave_completed(self, name: str, total: int) -> bool:
+        """Tell that the project is finished and ask where to go.
+
+        Args:
+            name: Project name.
+            total: Number of stitches of the chart.
+
+        Returns:
+            True to go back to Projetos, False to stay on the chart.
+        """
+        box = QMessageBox(self)
+        box.setWindowTitle("Projeto concluído")
+        box.setText(f"Parabéns! Você concluiu “{name}”.")
+        box.setInformativeText(f"Os {total} pontos do gráfico foram marcados.")
+        stay = box.addButton("Continuar no projeto", QMessageBox.ButtonRole.RejectRole)
+        leave = box.addButton("Voltar para Projetos", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(leave)
+        box.setEscapeButton(stay)
+        box.exec()
+        return box.clickedButton() is leave
+
     def show_saved(self, saved_at: datetime | None) -> None:
         """Tell when the last change was saved, or that it could not be.
 
