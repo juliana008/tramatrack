@@ -59,7 +59,7 @@ OLD = NOW - timedelta(days=200)
 CHART = StitchChart(
     Grid(3, 2, (0.5, 0), (30, 1), (30, 20), (0, 20)),
     (
-        ChartColor("Vermelho", (179, 38, 46), "♥", "Anchor", "00046"),
+        ChartColor("Vermelho", (179, 38, 46), "♥", "Anchor", "00046", suggested=True),
         ChartColor("Tecido", (255, 255, 255), "★", fabric=True),
     ),
     ((0, 0, 1), (1, 0, 0)),

@@ -3,7 +3,7 @@
 import sqlite3
 from collections.abc import Callable
 from contextlib import suppress
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -28,7 +28,11 @@ from tramatrack.application.chart_import import (
     PagesNotJoinedError,
     UnsupportedFormatError,
 )
-from tramatrack.application.charts import CreateProjectFromChart, OpenChart
+from tramatrack.application.charts import (
+    ChangeChartThread,
+    CreateProjectFromChart,
+    OpenChart,
+)
 from tramatrack.application.color_identification import (
     ColorReading,
     IdentifyColors,
@@ -42,7 +46,7 @@ from tramatrack.application.settings import ManageSettings, TextSize
 from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
-from tramatrack.domain.colors import Sensitivity
+from tramatrack.domain.colors import Rgb, Sensitivity
 from tramatrack.domain.folder import (
     DuplicateFolderNameError,
     InvalidFolderNameError,
@@ -52,6 +56,7 @@ from tramatrack.domain.grid import Grid
 from tramatrack.domain.history import SessionHistory
 from tramatrack.domain.project import InvalidProjectNameError, Project
 from tramatrack.domain.stitch_chart import StitchChart
+from tramatrack.domain.threads import Thread, find_thread
 from tramatrack.ui.backup_presenter import BackupPresenter
 from tramatrack.ui.chart_preview import ChartPreview, ChartPreviews
 from tramatrack.ui.credit_dialog import CreditDialog
@@ -72,6 +77,7 @@ from tramatrack.ui.settings_page import SettingsPage
 from tramatrack.ui.sidebar import Sidebar
 from tramatrack.ui.style import style_sheet
 from tramatrack.ui.theme import apply_light_theme
+from tramatrack.ui.thread_picker import ThreadPicker
 from tramatrack.ui.threads_page import ThreadsPage
 from tramatrack.ui.threads_presenter import ThreadsPresenter
 from tramatrack.ui.trash_page import TrashPage
@@ -124,6 +130,7 @@ class MainWindow(QMainWindow):
         data_folder: Path | None = None,
         thread_catalog: ManageThreadCatalog | None = None,
         choose_catalog: Callable[[], Path | None] | None = None,
+        thread_changer: ChangeChartThread | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -173,6 +180,8 @@ class MainWindow(QMainWindow):
                 the Linhas screen only shows its empty state.
             choose_catalog: Asks for the catalog to import. Defaults to the
                 system file dialog.
+            thread_changer: Use case that changes the thread of a color of a
+                saved project. Without it nothing changes.
         """
         super().__init__()
         self._ask_folder_name = ask_folder_name or self._folder_name_dialog
@@ -284,6 +293,9 @@ class MainWindow(QMainWindow):
                 choose_backup,
             )
         )
+        self._thread_catalog = thread_catalog
+        self._thread_changer = thread_changer
+        self.thread_picker: ThreadPicker | None = None
         self._threads_presenter = (
             None
             if thread_catalog is None
@@ -787,11 +799,14 @@ class MainWindow(QMainWindow):
         """Start the color list, with the legend of the file filling the lines."""
         assert self.color_reading is not None
         legend = self.imported_chart.legend if self.imported_chart else ()
-        return ColorList.of(
+        colors = ColorList.of(
             self.color_reading.colors,
             legend,
             self.color_reading.sensitivity.tolerance,
         )
+        if self._thread_catalog is None:
+            return colors
+        return colors.with_threads(self._thread_catalog.threads())
 
     def _regroup_colors(self, level: int) -> None:
         if self._color_identifier is None or self.color_reading is None:
@@ -865,6 +880,74 @@ class MainWindow(QMainWindow):
         except ValueError:
             return
         self.import_wizard.color_step.keep_colors(self.color_list)
+
+    def _pick_import_thread(self, row: int) -> None:
+        if self.color_list is None:
+            return
+        group = self.color_list.groups[row]
+        self._open_thread_picker(
+            group.rgb,
+            group.brand,
+            group.code,
+            lambda thread: self._set_import_thread(row, thread),
+        )
+
+    def _set_import_thread(self, row: int, thread: Thread | None) -> None:
+        if self.color_list is None:
+            return
+        self.color_list = self.color_list.set_thread(row, thread)
+        # The notice of an earlier merge would undo this choice too.
+        self._colors_before = None
+        self.import_wizard.color_step.toast.hide()
+        self.import_wizard.color_step.keep_colors(self.color_list)
+
+    def _pick_project_thread(self, index: int) -> None:
+        chart = self.project_page.chart_view.chart
+        if chart is None:
+            return
+        color = chart.colors[index]
+        self._open_thread_picker(
+            color.rgb,
+            color.brand,
+            color.code,
+            lambda thread: self._set_project_thread(index, thread),
+        )
+
+    def _set_project_thread(self, index: int, thread: Thread | None) -> None:
+        if self._thread_changer is None or self._project is None:
+            return
+        try:
+            chart = self._thread_changer.run(self._project.id, index, thread)
+        except sqlite3.Error:
+            self.project_page.show_saved(None)
+            return
+        if chart is None:
+            return
+        self.chart = chart
+        self.project_page.show_thread(chart, index)
+        self.project_page.show_saved(datetime.now(UTC))
+
+    def _open_thread_picker(
+        self,
+        rgb: Rgb,
+        brand: str,
+        code: str,
+        on_chosen: Callable[[Thread | None], None],
+    ) -> None:
+        """Open the window with the threads nearest to a color first."""
+        catalog = self._thread_catalog
+        if catalog is None:
+            return
+        picker = ThreadPicker(
+            lambda text: catalog.nearest(rgb, text),
+            find_thread(catalog.threads(), brand, code),
+            self,
+        )
+        picker.setStyleSheet(self.styleSheet())
+        picker.chosen.connect(on_chosen)
+        picker.finished.connect(picker.deleteLater)
+        self.thread_picker = picker
+        picker.open()
 
     def _review_doubts(self) -> None:
         chart, grid, colors = self.imported_chart, self._read_grid, self.color_list
@@ -945,6 +1028,8 @@ class MainWindow(QMainWindow):
         self.import_wizard.symbol_requested.connect(self._change_symbol)
         self.import_wizard.colors_undo_requested.connect(self._undo_colors)
         self.import_wizard.review_requested.connect(self._review_doubts)
+        self.import_wizard.line_requested.connect(self._pick_import_thread)
+        self.project_page.color_cards.line_requested.connect(self._pick_project_thread)
         self.import_wizard.details_requested.connect(self._show_details)
         self.import_wizard.new_folder_requested.connect(self._new_folder_in_import)
         self.import_wizard.finished.connect(self._create_project)

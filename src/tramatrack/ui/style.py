@@ -429,6 +429,10 @@ QPushButton#colorCard {{
     border: 1px solid {BORDER};
     border-radius: 10px;
 }}
+QPushButton#colorCard[tall="true"] {{
+    min-height: 92px;
+    max-height: 92px;
+}}
 QPushButton#colorCard:hover {{
     border-color: #C9BBA4;
 }}
@@ -438,6 +442,15 @@ QPushButton#colorCard:checked {{
 }}
 QPushButton#colorCard:checked QProgressBar[role="card-bar"]::chunk {{
     background: {FOCUS};
+}}
+QPushButton[role="card-line"] {{
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0 10px;
+    border: 1px solid {CONTROL_BORDER};
+    border-radius: 6px;
+    background: #FFFFFF;
+    font-size: 13px;
 }}
 QPushButton[role="all-colors"] {{
     min-width: 128px;

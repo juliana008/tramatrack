@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from tramatrack.domain.colors import Rgb
+from tramatrack.domain.legend import color_distance
 
 ANCHOR = "Anchor"
 
@@ -62,3 +63,45 @@ def search_threads(threads: Iterable[Thread], text: str) -> list[Thread]:
         for thread in threads
         if all(word in thread.name.casefold() for word in words)
     ]
+
+
+def find_thread(threads: Iterable[Thread], brand: str, code: str) -> Thread | None:
+    """Return the thread of a brand and code, however the code is written.
+
+    Legends often leave out the leading zeros a catalog prints, so "46" finds
+    "00046".
+
+    Args:
+        threads: Threads to look in.
+        brand: Brand, in any case.
+        code: Code of the color.
+
+    Returns:
+        The thread, or None when there is none.
+    """
+    wanted = (brand.casefold(), _code_key(code))
+    return next(
+        (
+            thread
+            for thread in threads
+            if (thread.brand.casefold(), _code_key(thread.code)) == wanted
+        ),
+        None,
+    )
+
+
+def nearest_threads(threads: Iterable[Thread], rgb: Rgb) -> list[Thread]:
+    """Order threads by how alike they look to a color (CIELAB Delta E).
+
+    Args:
+        threads: Threads to order.
+        rgb: The color to compare them with.
+
+    Returns:
+        The threads, the most alike first.
+    """
+    return sorted(threads, key=lambda thread: color_distance(thread.rgb, rgb))
+
+
+def _code_key(code: str) -> str:
+    return code.casefold().lstrip("0") or "0"

@@ -446,6 +446,9 @@ class ImportWizard(QWidget):
     symbol_requested = Signal(int, str)
     """Emitted with the position of a color and its new symbol (RF19)."""
 
+    line_requested = Signal(int)
+    """Emitted with the position of a color whose thread is to change (RF20)."""
+
     colors_undo_requested = Signal()
     """Emitted when the person undoes a merge or a split (RF11)."""
 
@@ -492,6 +495,7 @@ class ImportWizard(QWidget):
         self.color_step.rename_requested.connect(self.rename_requested)
         self.color_step.fabric_requested.connect(self.fabric_requested)
         self.color_step.symbol_requested.connect(self.symbol_requested)
+        self.color_step.line_requested.connect(self.line_requested)
         self.color_step.undo_requested.connect(self.colors_undo_requested)
         self.color_step.review_requested.connect(self.review_requested)
         self.pages.addWidget(self.color_step)
@@ -1136,6 +1140,16 @@ class ProjectPage(QWidget):
         self._show_percent()
         self._update_undo_buttons()
         self.chart_view.setFocus()
+
+    def show_thread(self, chart: StitchChart, index: int) -> None:
+        """Show the new thread of a color, keeping zoom and marking as they are.
+
+        Args:
+            chart: The chart with the thread changed.
+            index: Index of the color.
+        """
+        self.chart_view.replace_chart(chart)
+        self.color_cards.show_color(index, chart.colors[index])
 
     def view_state(self) -> ViewState:
         """Return how the chart is shown now, to reopen it the same way."""

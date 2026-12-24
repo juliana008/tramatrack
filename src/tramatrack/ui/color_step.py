@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QSlider,
     QSplitter,
+    QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTableWidget,
@@ -51,6 +52,7 @@ from tramatrack.domain.colors import (
 )
 from tramatrack.ui.color_preview import ColorGridPreview
 from tramatrack.ui.responsive import NARROW_PAGE
+from tramatrack.ui.style import MUTED, TEXT
 from tramatrack.ui.symbol_picker import SymbolPicker
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
@@ -70,6 +72,9 @@ ROW_PX = 54
     COL_POINTS,
 ) = range(8)
 NO_LINE = "—"
+SUGGESTION = "sugestão"
+NOTE_ROLE = Qt.ItemDataRole.UserRole
+"""The small word written under the thread of a color."""
 
 SYMBOL_FONT = QFont()
 SYMBOL_FONT.setFamilies(["Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2"])
@@ -161,6 +166,55 @@ class _RowBackground(QStyledItemDelegate):
         super().paint(painter, option, index)
 
 
+class _LineDelegate(_RowBackground):
+    """Write the thread of a color and, under it, the note that it has one."""
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        note = index.data(NOTE_ROLE)
+        if not note:
+            super().paint(painter, option, index)
+            return
+        painter.save()
+        brush = index.data(Qt.ItemDataRole.BackgroundRole)
+        if isinstance(brush, QBrush):
+            painter.fillRect(option.rect, brush)
+        # The table draws the cell without text, so it keeps the row line.
+        empty = QStyleOptionViewItem(option)
+        self.initStyleOption(empty, index)
+        empty.text = ""
+        table = self.parent()
+        assert isinstance(table, QTableWidget)
+        table.style().drawControl(
+            QStyle.ControlElement.CE_ItemViewItem, empty, painter, table
+        )
+        area = option.rect.adjusted(16, 0, -16, 0)
+        half = area.height() // 2
+        left = Qt.AlignmentFlag.AlignLeft
+        font = QFont(option.font)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor(TEXT))
+        painter.drawText(
+            area.adjusted(0, 0, 0, -half),
+            left | Qt.AlignmentFlag.AlignBottom,
+            index.data(Qt.ItemDataRole.DisplayRole),
+        )
+        font = QFont(option.font)
+        if font.pixelSize() > 0:
+            font.setPixelSize(round(font.pixelSize() * 13 / 15))
+        painter.setFont(font)
+        painter.setPen(QColor(MUTED))
+        painter.drawText(
+            area.adjusted(0, half + 2, 0, 0), left | Qt.AlignmentFlag.AlignTop, note
+        )
+        painter.restore()
+
+
 class ColorStep(QWidget):
     """The colors found on the chart, with the slider to find more or fewer."""
 
@@ -187,6 +241,10 @@ class ColorStep(QWidget):
 
     review_requested = Signal()
     """Emitted when the person asks to check the cells in doubt (RF53)."""
+
+    line_requested = Signal(int)
+    """Emitted with the position of a color whose thread the person wants to
+    change (RF20)."""
 
     def __init__(self) -> None:
         """Build the heading, the sensitivity slider and the color list."""
@@ -332,6 +390,7 @@ class ColorStep(QWidget):
             )
         self.table.setIconSize(QSize(SWATCH_PX, SWATCH_PX))
         self.table.setItemDelegate(_RowBackground(self.table))
+        self.table.setItemDelegateForColumn(COL_LINE, _LineDelegate(self.table))
         self.table.setShowGrid(False)
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -439,13 +498,8 @@ class ColorStep(QWidget):
             name.editingFinished.connect(self._renamed)
             name.installEventFilter(self)
             self.table.setCellWidget(row, COL_NAME, name)
-            line = f"{group.brand} {group.code}" if group.code else NO_LINE
-            line_item = QTableWidgetItem(line)
-            line_item.setData(
-                Qt.ItemDataRole.AccessibleTextRole,
-                f"Linha {line}" if group.code else "Linha não informada",
-            )
-            self.table.setItem(row, COL_LINE, line_item)
+            self.table.setItem(row, COL_LINE, QTableWidgetItem())
+            self._show_line(row, group)
             fabric = QCheckBox("Tecido")
             fabric.setChecked(group.fabric)
             fabric.setAccessibleName(f"Marcar {group.name} como tecido")
@@ -467,17 +521,33 @@ class ColorStep(QWidget):
         self.preview.show_colors(colors.chart_colors)
 
     def keep_colors(self, colors: ColorList) -> None:
-        """Take a list that differs only by names, without redrawing the rows.
+        """Take a list with the same colors, without redrawing the rows.
 
         Args:
-            colors: The list with the new names.
+            colors: The list with new names, symbols, fabric marks or threads.
         """
         self._list = colors
         for row, group in enumerate(colors.groups):
             item = self.table.item(row, COL_SYMBOL)
             if item is not None:
                 item.setText(group.symbol)
+            self._show_line(row, group)
         self._refresh()
+
+    def _show_line(self, row: int, group: ColorGroup) -> None:
+        """Write the thread of a color in its row."""
+        item = self.table.item(row, COL_LINE)
+        if item is None:
+            return
+        line = f"{group.brand} {group.code}" if group.code else NO_LINE
+        note = SUGGESTION if group.suggested else ""
+        item.setText(line)
+        item.setData(NOTE_ROLE, note)
+        spoken = f"Linha {line}" if group.code else "Linha não informada"
+        if note:
+            spoken = f"{spoken}, {note}"
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, spoken)
+        item.setToolTip("Clique para trocar a linha")
 
     def show_notice(self, text: str) -> None:
         """Tell the person what a merge or split did, with "Desfazer".
@@ -691,6 +761,11 @@ class ColorStep(QWidget):
             self._clicked_row = row
             self._highlight()
             self.open_symbol_picker(row)
+            return
+        if col == COL_LINE:
+            self._clicked_row = row
+            self._highlight()
+            self.line_requested.emit(row)
             return
         # A second click on the same color shows all of them again.
         self._clicked_row = None if row == self._clicked_row else row

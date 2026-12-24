@@ -56,7 +56,8 @@ def _copy_chart(conn: sqlite3.Connection, source_id: int, target_id: int) -> Non
     )
     conn.execute(
         "INSERT INTO chart_color SELECT ?, position, name, red, green, blue, "
-        "symbol, brand, code, fabric FROM chart_color WHERE project_id = ?",
+        "symbol, brand, code, fabric, suggested "
+        "FROM chart_color WHERE project_id = ?",
         (target_id, source_id),
     )
     conn.execute(

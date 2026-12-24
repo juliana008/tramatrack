@@ -468,6 +468,14 @@ class ChartView(QAbstractScrollArea):
         self._set_hovered(None)
         self.fit()
 
+    def replace_chart(self, chart: StitchChart) -> None:
+        """Take the same chart with other threads, keeping the view as it is.
+
+        Args:
+            chart: The chart; only brands and codes of its colors differ.
+        """
+        self._chart = chart
+
     def set_view_mode(self, mode: ViewMode) -> None:
         """Draw the cells in another mode, keeping zoom and position.
 
