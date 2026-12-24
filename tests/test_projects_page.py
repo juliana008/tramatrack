@@ -144,6 +144,25 @@ def test_duplicate_goes_on_top_and_undo_removes_it(
     assert names(window) == ["Novo", "Velho"]
 
 
+def test_opening_the_copy_drops_the_undo_of_duplicate(
+    qapp: QApplication, services: Services
+) -> None:
+    services.projects.create("Velho")
+    services.projects.create("Novo")
+    window = make_window(services)
+    page = window.projects_page
+    page.duplicate_requested.emit(card(window, "Velho").project_id)
+
+    page.open_requested.emit(card(window, "Novo").project_id)
+    assert not page.toast.isHidden()
+
+    QTest.mouseClick(card(window, "Velho (cópia)"), Qt.MouseButton.LeftButton)
+    assert page.toast.isHidden()
+    page.toast.undo_requested.emit()
+
+    assert "Velho (cópia)" in names(window)
+
+
 def test_trash_and_undo(qapp: QApplication, services: Services) -> None:
     services.projects.create("Some")
     window = make_window(services)
