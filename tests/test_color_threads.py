@@ -110,21 +110,26 @@ def test_the_thread_of_a_saved_chart_is_changed_and_copied(tmp_path: Path) -> No
 
 def test_charts_saved_before_keep_their_codes(tmp_path: Path) -> None:
     path = tmp_path / "t.db"
-    with Database.open(path, MIGRATIONS[:12]) as database:
-        project = SqliteProjectRepository(database).add("A", _now())
-        with database.transaction() as conn:
-            conn.execute(
-                "INSERT INTO chart VALUES (?, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, ?)",
-                (project.id, b"\0\0"),
-            )
-            conn.execute(
-                "INSERT INTO chart_color VALUES "
-                "(?, 0, 'Cor 1', 1, 2, 3, 'a', 'DMC', '310', 0)",
-                (project.id,),
-            )
+    with (
+        Database.open(path, MIGRATIONS[:12]) as database,
+        database.transaction() as conn,
+    ):
+        conn.execute(
+            "INSERT INTO project (id, name, created_at) VALUES (1, 'A', ?)",
+            (_now().isoformat(),),
+        )
+        conn.execute(
+            "INSERT INTO chart VALUES (?, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, ?)",
+            (1, b"\0\0"),
+        )
+        conn.execute(
+            "INSERT INTO chart_color VALUES "
+            "(?, 0, 'Cor 1', 1, 2, 3, 'a', 'DMC', '310', 0)",
+            (1,),
+        )
 
     with Database.open(path) as database:
-        chart = SqliteChartRepository(database).load(project.id)
+        chart = SqliteChartRepository(database).load(1)
 
     assert chart is not None
     assert (chart.colors[0].code, chart.colors[0].suggested) == ("310", False)

@@ -13,6 +13,7 @@ from tramatrack.application.projects import (
     ProjectInTrashError,
     ProjectNotFoundError,
 )
+from tramatrack.domain.fabric_setup import DEFAULT_FABRIC_SETUP, FabricSetup
 from tramatrack.domain.project import (
     InvalidProjectNameError,
     Project,
@@ -43,6 +44,7 @@ class ProjectsPresenter:
         folders: ManageFolders,
         open_project: Callable[[int], None],
         previews: ChartPreviews | None = None,
+        default_fabric_setup: Callable[[], FabricSetup] = lambda: DEFAULT_FABRIC_SETUP,
     ) -> None:
         """Connect the page and show the current projects.
 
@@ -52,8 +54,11 @@ class ProjectsPresenter:
             folders: Use cases for folders.
             open_project: Called with the identifier of a project to open it.
             previews: Pictures of the charts; None shows empty grids.
+            default_fabric_setup: Gives the fabric and strands of the projects
+                that never had them.
         """
         self._previews = previews
+        self._default_fabric_setup = default_fabric_setup
         self._page = page
         self._projects = projects
         self._folders = folders
@@ -79,6 +84,7 @@ class ProjectsPresenter:
         page.trash_requested.connect(self._trash)
         page.pause_requested.connect(self._pause)
         page.resume_requested.connect(self._resume)
+        page.fabric_requested.connect(self._change_fabric)
         page.filters_changed.connect(self._filter)
         page.toast.undo_requested.connect(self._undo_last)
         self.refresh()
@@ -208,6 +214,24 @@ class ProjectsPresenter:
             lambda: self._projects.discard_duplicate(copy.id),
         )
         self._undoable_copy = copy.id
+
+    def _change_fabric(self, project_id: int) -> None:
+        old = self._shown.get(project_id)
+        if old is None:
+            return
+        current = old.fabric_setup or self._default_fabric_setup()
+        chosen = self._page.ask_fabric_setup(current)
+        if chosen is None or chosen == current:
+            return
+        try:
+            self._projects.set_fabric_setup(project_id, chosen)
+        except STALE:
+            self.refresh()
+            return
+        self._notify(
+            f"Tecido e fios de “{old.name}” atualizados.",
+            lambda: self._projects.set_fabric_setup(project_id, old.fabric_setup),
+        )
 
     def _move(self, project_id: int, folder_id: object) -> None:
         target = folder_id if isinstance(folder_id, int) else None

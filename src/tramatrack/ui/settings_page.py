@@ -15,7 +15,9 @@ from PySide6.QtWidgets import (
 )
 
 from tramatrack.application.settings import TextSize
+from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.ui.cards import add_text, make_card, make_scroll
+from tramatrack.ui.fabric_chooser import FabricChooser
 from tramatrack.ui.responsive import NARROW_PAGE
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
@@ -58,6 +60,9 @@ class SettingsPage(QWidget):
     text_size_chosen = Signal(TextSize)
     """Emitted when the person picks a text size."""
 
+    fabric_setup_chosen = Signal(object)
+    """Emitted with the FabricSetup the person picks for new projects."""
+
     def __init__(self) -> None:
         """Build the page."""
         super().__init__()
@@ -79,8 +84,8 @@ class SettingsPage(QWidget):
         self._columns = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self._columns.setSpacing(20)
         for cards in (
-            (self._build_reading_card(), self._build_backup_card()),
-            (self._build_files_card(),),
+            (self._build_new_projects_card(), self._build_reading_card()),
+            (self._build_files_card(), self._build_backup_card()),
         ):
             column = QVBoxLayout()
             column.setSpacing(20)
@@ -111,9 +116,30 @@ class SettingsPage(QWidget):
         """
         self.size_buttons[size].setChecked(True)
 
+    def show_fabric_setup(self, setup: FabricSetup) -> None:
+        """Mark the fabric and strands of new projects.
+
+        Args:
+            setup: Setup in use.
+        """
+        self.fabric_chooser.set_setup(setup)
+
+    def _fabric_changed(self) -> None:
+        setup = self.fabric_chooser.setup()
+        if setup is not None:
+            self.fabric_setup_chosen.emit(setup)
+
     def _open_folder(self) -> None:
         if self._folder is not None:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._folder)))
+
+    def _build_new_projects_card(self) -> QFrame:
+        card, layout = make_card("Novos projetos")
+        self.fabric_chooser = FabricChooser("Tecido padrão", allow_other=False)
+        self.fabric_chooser.changed.connect(self._fabric_changed)
+        layout.addWidget(self.fabric_chooser)
+        add_text(layout, "Dá para mudar em cada projeto na hora de importar.", "muted")
+        return card
 
     def _build_reading_card(self) -> QFrame:
         card, layout = make_card("Leitura")

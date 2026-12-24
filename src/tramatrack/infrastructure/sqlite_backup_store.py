@@ -41,10 +41,12 @@ class SqliteBackupStore:
             # and ties in the list keep the order they had.
             for project in reversed(projects):
                 accessed_at = project.last_accessed_at
+                setup = project.fabric_setup
                 row = conn.execute(
                     "INSERT INTO project (name, created_at, trashed_at, "
-                    "last_accessed_at, status, designer_name, designer_source) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                    "last_accessed_at, status, designer_name, designer_source, "
+                    "fabric_count, strands) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                     (
                         project.name,
                         project.created_at.isoformat(),
@@ -53,6 +55,8 @@ class SqliteBackupStore:
                         project.status.value,
                         project.designer.name,
                         project.designer.source,
+                        None if setup is None else setup.count,
+                        None if setup is None else setup.strands,
                     ),
                 ).fetchone()
                 project_id = int(row[0])

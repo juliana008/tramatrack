@@ -180,6 +180,7 @@ class ManageBackups:
                 sessions=tuple(self._sessions.list(project.id)),
                 view=self._views.load(project.id),
                 files=tuple(self._files.list(project.id)),
+                fabric_setup=project.fabric_setup,
             )
 
     def _outside(self, project_id: int) -> Project:

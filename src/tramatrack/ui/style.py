@@ -647,6 +647,19 @@ QPushButton[role="choice"]:checked {{
     color: #FFFFFF;
     font-weight: 700;
 }}
+QLineEdit[role="strands"] {{
+    min-height: 40px;
+    padding: 0 10px;
+    border: 2px solid {FOCUS};
+    border-radius: 8px;
+    background: #FFFFFF;
+    font-weight: 700;
+}}
+QLabel[role="error"] {{
+    color: #9B2C2C;
+    font-size: 14px;
+    font-weight: 700;
+}}
 QFrame#settingsCard {{
     background: #FFFFFF;
     border: 1px solid {BORDER};

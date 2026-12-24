@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Protocol
 
+from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.folder import Folder
 from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
 from tramatrack.domain.session import EmbroiderySession
@@ -45,6 +46,7 @@ class ProjectBackup:
         sessions: Embroidery sessions, oldest first.
         view: Where the person left the chart, or None.
         files: Original chart files.
+        fabric_setup: Fabric and strands, or None when never chosen.
     """
 
     name: str
@@ -59,6 +61,7 @@ class ProjectBackup:
     sessions: tuple[EmbroiderySession, ...]
     view: ViewState | None
     files: tuple[BackupFile, ...]
+    fabric_setup: FabricSetup | None = None
 
 
 class InvalidBackupError(Exception):
@@ -180,6 +183,15 @@ class ProjectRepository(Protocol):
         Args:
             project_id: Identifier of the project.
             status: New situation.
+        """
+        ...
+
+    def set_fabric_setup(self, project_id: int, setup: FabricSetup | None) -> None:
+        """Save the fabric and strands of a project.
+
+        Args:
+            project_id: Identifier of the project.
+            setup: New setup, or None to follow the default again.
         """
         ...
 

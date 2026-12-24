@@ -32,6 +32,7 @@ from tramatrack.application.ports import (
 )
 from tramatrack.domain.backup import is_safe_file_name, safe_file_name
 from tramatrack.domain.colors import HalfStitch
+from tramatrack.domain.fabric_setup import MAX_STRANDS, MIN_STRANDS, FabricSetup
 from tramatrack.domain.grid import Grid, Point
 from tramatrack.domain.project import DesignerCredit, ProjectStatus, clean_name
 from tramatrack.domain.session import EmbroiderySession
@@ -199,6 +200,7 @@ def _free_name(name: str, used: set[str]) -> str:
 def _project_data(project: ProjectBackup, files: list[str]) -> dict[str, object]:
     accessed_at = project.last_accessed_at
     chart, view = project.chart, project.view
+    setup = project.fabric_setup
     return {
         "name": project.name,
         "created_at": project.created_at.isoformat(),
@@ -207,6 +209,9 @@ def _project_data(project: ProjectBackup, files: list[str]) -> dict[str, object]
         "status": project.status.value,
         "designer": {"name": project.designer.name, "source": project.designer.source},
         "folder": project.folder,
+        "fabric_setup": None
+        if setup is None
+        else {"count": setup.count, "strands": setup.strands},
         "chart": None if chart is None else _chart_data(chart, project.done),
         "sessions": [
             {
@@ -346,6 +351,17 @@ def _project(data: Mapping[str, Any], files: tuple[BackupFile, ...]) -> ProjectB
         sessions=tuple(_session(_dict(item)) for item in _list(data["sessions"])),
         view=None if data["view"] is None else _view(_dict(data["view"]), colors),
         files=files,
+        # Backups made before RF55 do not have it.
+        fabric_setup=_fabric_setup(data.get("fabric_setup")),
+    )
+
+
+def _fabric_setup(value: object) -> FabricSetup | None:
+    if value is None:
+        return None
+    data = _dict(value)
+    return FabricSetup(
+        _int(data["count"], 0), _int(data["strands"], MIN_STRANDS, MAX_STRANDS)
     )
 
 

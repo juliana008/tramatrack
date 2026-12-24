@@ -47,6 +47,7 @@ from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Rgb, Sensitivity
+from tramatrack.domain.fabric_setup import DEFAULT_FABRIC_SETUP, FabricSetup
 from tramatrack.domain.folder import (
     DuplicateFolderNameError,
     InvalidFolderNameError,
@@ -206,6 +207,7 @@ class MainWindow(QMainWindow):
         self.trash_page = TrashPage()
         self.settings_page = SettingsPage()
         self.settings_page.show_text_size(size)
+        self.settings_page.show_fabric_setup(self._default_fabric_setup())
         if data_folder is not None:
             self.settings_page.show_data_folder(data_folder)
         self.help_page = HelpPage()
@@ -280,7 +282,12 @@ class MainWindow(QMainWindow):
                 self.trash_page, projects, folders, previews
             )
             self._projects_presenter = ProjectsPresenter(
-                self.projects_page, projects, folders, self._open_project, previews
+                self.projects_page,
+                projects,
+                folders,
+                self._open_project,
+                previews,
+                self._default_fabric_setup,
             )
         self._backup_presenter = (
             None
@@ -321,6 +328,15 @@ class MainWindow(QMainWindow):
             self._settings.set_text_size(size)
         self.setStyleSheet(style_sheet(TEXT_SCALES[size]))
         self.sidebar.set_text_scale(TEXT_SCALES[size])
+
+    def _default_fabric_setup(self) -> FabricSetup:
+        if self._settings is None:
+            return DEFAULT_FABRIC_SETUP
+        return self._settings.default_fabric_setup()
+
+    def _change_default_fabric_setup(self, setup: object) -> None:
+        if self._settings is not None and isinstance(setup, FabricSetup):
+            self._settings.set_default_fabric_setup(setup)
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
         """Narrow the sidebar in a small window.
@@ -556,7 +572,9 @@ class MainWindow(QMainWindow):
     def _show_details(self) -> None:
         """Fill the last import step with a name and the folders to choose."""
         name = self.imported_path.stem if self.imported_path is not None else ""
-        self.import_wizard.show_project_details(name, self._folder_choices(), None)
+        self.import_wizard.show_project_details(
+            name, self._folder_choices(), None, self._default_fabric_setup()
+        )
         grid, colors = self._read_grid, self.color_list
         self.import_wizard.details_preview.set_preview(
             None
@@ -613,6 +631,7 @@ class MainWindow(QMainWindow):
                 wizard.project_folder_id,
                 self.imported_path,
                 chart,
+                wizard.fabric_chooser.setup(),
             )
         except InvalidProjectNameError:
             return
@@ -1009,6 +1028,9 @@ class MainWindow(QMainWindow):
     def _connect(self) -> None:
         self.sidebar.area_selected.connect(self._open_area)
         self.settings_page.text_size_chosen.connect(self._change_text_size)
+        self.settings_page.fabric_setup_chosen.connect(
+            self._change_default_fabric_setup
+        )
         self.help_page.welcome_requested.connect(self.show_welcome)
         self.trash_page.projects_requested.connect(
             lambda: self._open_area(Screen.PROJECTS)

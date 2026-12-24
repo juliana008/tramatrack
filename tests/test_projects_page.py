@@ -76,6 +76,7 @@ def test_lists_cards_by_last_access(qapp: QApplication, services: Services) -> N
         "Renomear",
         "Duplicar",
         "Mover para pasta ›",
+        "Tecido e fios",
         "Pausar",
         "Exportar backup",
     ]
