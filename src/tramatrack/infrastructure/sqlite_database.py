@@ -108,6 +108,16 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX session_project_id ON session (project_id);
     """,
+    # 10: stitches done in each session, by color (RF35). Negative when more
+    # were unmarked than marked.
+    """
+    CREATE TABLE session_stitches (
+        session_id INTEGER NOT NULL REFERENCES session (id) ON DELETE CASCADE,
+        color INTEGER NOT NULL,
+        stitches INTEGER NOT NULL,
+        PRIMARY KEY (session_id, color)
+    ) WITHOUT ROWID;
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

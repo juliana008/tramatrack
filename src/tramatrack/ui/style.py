@@ -217,6 +217,23 @@ QPushButton[role="link"] {{
 QPushButton[role="link"]:hover {{
     color: {ACCENT_HOVER};
 }}
+QPushButton[role="session-text"] {{
+    min-height: 26px;
+    padding: 0 4px;
+    border: none;
+    background: transparent;
+    color: {MUTED};
+    font-size: 13px;
+    text-decoration: underline;
+}}
+QPushButton[role="session-text"]:hover {{
+    color: {TEXT};
+}}
+QFrame#sessionPopup {{
+    background: {SURFACE};
+    border: 1px solid {CONTROL_BORDER};
+    border-radius: 10px;
+}}
 QScrollArea#cardsScroll, QScrollArea#cardsScroll > QWidget > QWidget {{
     background: transparent;
 }}

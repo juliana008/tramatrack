@@ -86,6 +86,10 @@ class StitchProgress:
         """
         return StitchCount(self._done_by_color[color], self._totals[color])
 
+    def done_by_color(self) -> dict[int, int]:
+        """Return how many stitches of each color index are done."""
+        return dict(self._done_by_color)
+
     def count_all(self) -> StitchCount:
         """Count the stitches of the whole chart.
 

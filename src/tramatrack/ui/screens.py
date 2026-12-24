@@ -1,6 +1,7 @@
 """Screens of the approved prototype, still without functionality."""
 
-from datetime import datetime
+from collections.abc import Mapping
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from PySide6.QtCore import Qt, Signal
@@ -38,6 +39,7 @@ from tramatrack.ui.color_step import ColorStep
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
 from tramatrack.ui.project_card import ProjectCard
+from tramatrack.ui.session_popup import SessionPopup, session_text
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
 
@@ -928,27 +930,55 @@ class ProjectPage(QWidget):
         return footer
 
     def _build_session(self) -> QHBoxLayout:
-        """Pause button of the session, on the left of the footer (RF34)."""
+        """Pause button and current session, on the left of the footer."""
         row = QHBoxLayout()
         row.setSpacing(10)
         self.pause_button = make_button("Pausar", "session")
+        self.session_button = make_button("", "session-text")
+        self.session_button.setToolTip("Ver os pontos de cada cor")
+        self.session_button.clicked.connect(self._show_session_stitches)
+        self.session_popup: SessionPopup | None = None
+        self._session_stitches: Mapping[int, int] = {}
         self.paused_label = make_label("Sessão pausada", "footer")
         row.addWidget(self.pause_button)
+        row.addWidget(self.session_button)
         row.addWidget(self.paused_label)
         row.addStretch(1)
         self.show_session(None)
         return row
 
-    def show_session(self, running: bool | None) -> None:
-        """Show whether the session is running or paused.
+    def show_session(
+        self,
+        running: bool | None,
+        duration: timedelta = timedelta(),
+        stitches: Mapping[int, int] | None = None,
+    ) -> None:
+        """Show the current session and whether it is running or paused.
 
         Args:
             running: Whether the time is running, or None without a session,
-                which hides the button.
+                which hides everything.
+            duration: Time embroidering, without the pauses.
+            stitches: Stitches of the session by color index.
         """
+        self._session_stitches = dict(stitches or {})
+        self.session_button.setVisible(running is not None)
+        self.session_button.setText(
+            session_text(duration, sum(self._session_stitches.values()))
+        )
         self.pause_button.setVisible(running is not None)
         self.pause_button.setText("Retomar" if running is False else "Pausar")
         self.paused_label.setVisible(running is False)
+
+    def _show_session_stitches(self) -> None:
+        """Open the list of the stitches of each color above the footer text."""
+        chart = self.chart_view.chart
+        if chart is None:
+            return
+        if self.session_popup is not None:
+            self.session_popup.deleteLater()
+        self.session_popup = SessionPopup(chart.colors, self._session_stitches, self)
+        self.session_popup.popup_above(self.session_button)
 
     def show_chart(
         self,

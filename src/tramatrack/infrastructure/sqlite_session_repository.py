@@ -1,5 +1,7 @@
 """Embroidery sessions of each project, saved in the SQLite database."""
 
+import sqlite3
+from collections import defaultdict
 from datetime import datetime, timedelta
 
 from tramatrack.domain.session import EmbroiderySession
@@ -38,10 +40,11 @@ class SqliteSessionRepository:
                     session.counted.total_seconds(),
                 ),
             ).fetchone()
+            self._save_stitches(conn, int(row[0]), session)
         return int(row[0])
 
     def update(self, session_id: int, session: EmbroiderySession) -> None:
-        """Save the time and the end a session has reached.
+        """Save the time, the end and the stitches a session has reached.
 
         Args:
             session_id: Identifier of the session.
@@ -56,6 +59,7 @@ class SqliteSessionRepository:
                     session_id,
                 ),
             )
+            self._save_stitches(conn, session_id, session)
 
     def list(self, project_id: int) -> list[EmbroiderySession]:
         """Return the sessions of a project, oldest first.
@@ -68,15 +72,34 @@ class SqliteSessionRepository:
         """
         with self._database.transaction() as conn:
             rows = conn.execute(
-                "SELECT started_at, ended_at, seconds FROM session "
+                "SELECT id, started_at, ended_at, seconds FROM session "
                 "WHERE project_id = ? ORDER BY id",
                 (project_id,),
             ).fetchall()
+            stitches: defaultdict[int, dict[int, int]] = defaultdict(dict)
+            for session_id, color, count in conn.execute(
+                "SELECT session_id, color, stitches FROM session_stitches "
+                "JOIN session ON session.id = session_id WHERE project_id = ?",
+                (project_id,),
+            ):
+                stitches[session_id][color] = count
         return [
             EmbroiderySession(
                 datetime.fromisoformat(started_at),
                 datetime.fromisoformat(ended_at),
                 timedelta(seconds=seconds),
+                stitches=stitches[session_id],
             )
-            for started_at, ended_at, seconds in rows
+            for session_id, started_at, ended_at, seconds in rows
         ]
+
+    def _save_stitches(
+        self, conn: sqlite3.Connection, session_id: int, session: EmbroiderySession
+    ) -> None:
+        """Replace the stitches saved for a session, inside a transaction."""
+        conn.execute("DELETE FROM session_stitches WHERE session_id = ?", (session_id,))
+        conn.executemany(
+            "INSERT INTO session_stitches (session_id, color, stitches) "
+            "VALUES (?, ?, ?)",
+            [(session_id, color, count) for color, count in session.stitches.items()],
+        )

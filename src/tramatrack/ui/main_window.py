@@ -63,6 +63,9 @@ VIEW_SAVE_DELAY_MS = 500
 SESSION_SAVE_INTERVAL_MS = 60_000
 """How often the time of the open session is saved, in case of a crash."""
 
+SESSION_REFRESH_INTERVAL_MS = 1_000
+"""How often the session time in the footer is brought up to date."""
+
 SIDEBAR_SCREENS = frozenset(
     {Screen.PROJECTS, Screen.THREADS, Screen.TRASH, Screen.SETTINGS, Screen.HELP}
 )
@@ -191,6 +194,9 @@ class MainWindow(QMainWindow):
         self._session_save_timer = QTimer(self)
         self._session_save_timer.setInterval(SESSION_SAVE_INTERVAL_MS)
         self._session_save_timer.timeout.connect(self._save_session)
+        self._session_refresh_timer = QTimer(self)
+        self._session_refresh_timer.setInterval(SESSION_REFRESH_INTERVAL_MS)
+        self._session_refresh_timer.timeout.connect(self._show_session)
         self.chart: StitchChart | None = None
         self._project: Project | None = None
         self._projects_presenter: ProjectsPresenter | None = None
@@ -262,17 +268,27 @@ class MainWindow(QMainWindow):
         self._end_session()
         if self._session_timer is None or self._project is None or self.chart is None:
             return
+        progress = self.project_page.chart_view.progress
         try:
-            self._session_timer.start(self._project.id)
+            self._session_timer.start(
+                self._project.id,
+                None if progress is None else progress.done_by_color(),
+            )
         except sqlite3.Error:
             return
         self._session_save_timer.start()
+        self._session_refresh_timer.start()
         self._show_session()
 
     def _show_session(self) -> None:
-        """Show in the footer whether the session is running or paused."""
-        session = None if self._session_timer is None else self._session_timer.current
-        self.project_page.show_session(None if session is None else session.running)
+        """Show the current session in the footer."""
+        timer = self._session_timer
+        if timer is None or timer.current is None:
+            self.project_page.show_session(None)
+            return
+        self.project_page.show_session(
+            timer.current.running, timer.duration(), timer.current.stitches
+        )
 
     def _toggle_pause(self) -> None:
         """Pause the session, or resume it when it is already paused."""
@@ -293,6 +309,15 @@ class MainWindow(QMainWindow):
             self._session_timer.resume()
         self._show_session()
 
+    def _count_stitches(self) -> None:
+        """Count in the session the stitches just marked or unmarked."""
+        progress = self.project_page.chart_view.progress
+        if self._session_timer is None or progress is None:
+            return
+        with suppress(sqlite3.Error):
+            self._session_timer.count(progress.done_by_color())
+        self._show_session()
+
     def _save_session(self) -> None:
         """Save the time so far; a failure is tried again a minute later."""
         if self._session_timer is None:
@@ -303,6 +328,7 @@ class MainWindow(QMainWindow):
     def _end_session(self) -> None:
         """End the session of the project being left, if there is one."""
         self._session_save_timer.stop()
+        self._session_refresh_timer.stop()
         if self._session_timer is None:
             return
         with suppress(sqlite3.Error):
@@ -719,6 +745,7 @@ class MainWindow(QMainWindow):
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.chart_view.marked.connect(self._save_progress)
         self.project_page.chart_view.marked.connect(self._resume_session)
+        self.project_page.chart_view.marked.connect(self._count_stitches)
         self.project_page.pause_button.clicked.connect(self._toggle_pause)
         self.project_page.chart_view.view_changed.connect(self._view_changed)
         self.project_page.credit_button.clicked.connect(self._edit_credit)

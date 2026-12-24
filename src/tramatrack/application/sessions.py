@@ -1,7 +1,7 @@
-"""Use case to time the embroidery sessions of the projects (RF34)."""
+"""Use case to time the embroidery sessions of the projects (RF34, RF35)."""
 
-from collections.abc import Callable
-from datetime import datetime
+from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta
 
 from tramatrack.application.ports import SessionRepository
 from tramatrack.application.projects import utc_now
@@ -26,22 +26,42 @@ class TimeSession:
         self._clock = clock
         self._id: int | None = None
         self._session: EmbroiderySession | None = None
+        self._done_at_start: dict[int, int] = {}
 
     @property
     def current(self) -> EmbroiderySession | None:
         """The session of the open project, or None when no project is open."""
         return self._session
 
-    def start(self, project_id: int) -> None:
+    def duration(self) -> timedelta:
+        """Time embroidering in the current session; zero without one."""
+        if self._session is None:
+            return timedelta()
+        return self._session.duration(self._clock())
+
+    def start(
+        self, project_id: int, done_by_color: Mapping[int, int] | None = None
+    ) -> None:
         """Start a session when a project opens, ending any earlier one.
 
         Args:
             project_id: Identifier of the project.
+            done_by_color: Stitches of each color already done; None for none.
         """
         self.end()
         session = EmbroiderySession.start(self._clock())
         self._id = self._repository.add(project_id, session)
         self._session = session
+        self._done_at_start = dict(done_by_color or {})
+
+    def count(self, done_by_color: Mapping[int, int]) -> None:
+        """Count the stitches of the current session, if there is one.
+
+        Args:
+            done_by_color: Stitches of each color done at this moment.
+        """
+        if self._session is not None:
+            self._keep(self._session.count(self._done_at_start, done_by_color))
 
     def pause(self) -> None:
         """Pause the current session, if there is one."""

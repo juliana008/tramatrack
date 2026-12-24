@@ -1,6 +1,7 @@
 """Embroidery session: the time a project is open, without the pauses (RF34)."""
 
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Self
 
@@ -15,12 +16,16 @@ class EmbroiderySession:
             moment the session is known to have reached.
         counted: Time embroidering up to counted_at, without the pauses.
         counted_at: Since when the time runs, or None while it does not.
+        stitches: Stitches done in the session, by color index of the chart
+            (RF35). Negative when more were unmarked than marked; colors with
+            no change are left out.
     """
 
     started_at: datetime
     ended_at: datetime
     counted: timedelta = timedelta()
     counted_at: datetime | None = None
+    stitches: Mapping[int, int] = field(default_factory=dict)
 
     @classmethod
     def start(cls, at: datetime) -> Self:
@@ -33,6 +38,27 @@ class EmbroiderySession:
             The new session.
         """
         return cls(at, at, counted_at=at)
+
+    @property
+    def stitch_count(self) -> int:
+        """Stitches done in the session, in all colors."""
+        return sum(self.stitches.values())
+
+    def count(self, before: Mapping[int, int], now: Mapping[int, int]) -> Self:
+        """Count the stitches from how many of each color were and are done.
+
+        Args:
+            before: Stitches done of each color when the session started.
+            now: Stitches done of each color at this moment.
+
+        Returns:
+            The session with its stitches updated.
+        """
+        changes = {
+            color: now.get(color, 0) - before.get(color, 0)
+            for color in before.keys() | now.keys()
+        }
+        return replace(self, stitches={c: n for c, n in changes.items() if n})
 
     @property
     def running(self) -> bool:

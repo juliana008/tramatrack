@@ -27,6 +27,7 @@ from tramatrack.infrastructure.sqlite_session_repository import (
 )
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import Screen
+from tramatrack.ui.session_popup import session_text
 
 NOW = datetime(2026, 12, 24, 14, 5, tzinfo=UTC)
 CHART = StitchChart(
@@ -158,10 +159,28 @@ def test_without_a_session_nothing_happens(
     assert repository.list(project_id) == []
 
 
+def test_stitches_are_counted_by_color_since_the_session_started(
+    repository: SqliteSessionRepository, project_id: int, clock: Clock
+) -> None:
+    timer = TimeSession(repository, clock)
+    timer.start(project_id, {0: 5, 1: 2})
+    timer.count({0: 8, 1: 1, 2: 4})
+
+    assert timer.current is not None
+    assert timer.current.stitches == {0: 3, 1: -1, 2: 4}
+    assert timer.current.stitch_count == 6
+    assert repository.list(project_id)[0].stitches == {0: 3, 1: -1, 2: 4}
+
+    timer.count({0: 5, 1: 2})
+    timer.end()
+
+    assert repository.list(project_id)[0].stitches == {}
+
+
 def test_removing_the_project_removes_its_sessions(
     database: Database, repository: SqliteSessionRepository, project_id: int
 ) -> None:
-    repository.add(project_id, EmbroiderySession.start(NOW))
+    repository.add(project_id, EmbroiderySession.start(NOW).count({}, {0: 1}))
     SqliteProjectRepository(database).remove(project_id)
 
     assert repository.list(project_id) == []
@@ -307,3 +326,50 @@ def test_without_a_session_there_is_no_pause_button(qapp: QApplication) -> None:
 
     assert window.project_page.pause_button.isHidden()
     assert window.project_page.paused_label.isHidden()
+
+
+def test_marking_and_undoing_count_in_the_session(
+    window: MainWindow, repository: SqliteSessionRepository, project_id: int
+) -> None:
+    _click_first_stitch(window)
+    assert repository.list(project_id)[0].stitches == {0: 1}
+
+    window.project_page.undo_button.click()
+    assert repository.list(project_id)[0].stitches == {}
+
+
+def test_the_session_text_shows_hours_and_never_negative_stitches() -> None:
+    assert session_text(minutes(0.9), 1) == "Sessão atual: 0 min · 1 ponto"
+    assert session_text(minutes(65), -3) == "Sessão atual: 1 h 5 min · 0 pontos"
+
+
+def test_the_footer_shows_the_time_and_stitches_of_the_session(
+    window: MainWindow,
+) -> None:
+    page = window.project_page
+    window._session_refresh_timer.timeout.emit()  # noqa: SLF001
+    assert page.session_button.text() == "Sessão atual: 7 min · 0 pontos"
+
+    _click_first_stitch(window)
+    assert page.session_button.text() == "Sessão atual: 7 min · 1 ponto"
+
+    page.projects_button.click()
+    assert page.session_button.isHidden()
+    assert not window._session_refresh_timer.isActive()  # noqa: SLF001
+
+
+def test_clicking_the_session_text_lists_the_stitches_of_each_color(
+    window: MainWindow,
+) -> None:
+    page = window.project_page
+    page.session_button.click()
+    assert page.session_popup is not None
+    assert page.session_popup.rows == []
+    page.session_popup.close()
+
+    _click_first_stitch(window)
+    page.session_button.click()
+
+    assert page.session_popup.rows == [("Vermelho", "1 ponto")]
+    assert page.session_popup.isVisible()
+    page.session_popup.close()
