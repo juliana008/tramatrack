@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from tramatrack.application.backup import ManageBackups
 from tramatrack.application.chart_import import (
     ChartFileError,
     ChartImage,
@@ -43,6 +44,7 @@ from tramatrack.domain.grid import Grid
 from tramatrack.domain.history import SessionHistory
 from tramatrack.domain.project import InvalidProjectNameError, Project
 from tramatrack.domain.stitch_chart import StitchChart
+from tramatrack.ui.backup_presenter import BackupPresenter
 from tramatrack.ui.credit_dialog import CreditDialog
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
@@ -56,6 +58,7 @@ from tramatrack.ui.screens import (
     SimplePage,
     ThreadsPage,
 )
+from tramatrack.ui.settings_page import SettingsPage
 from tramatrack.ui.sidebar import Sidebar
 from tramatrack.ui.style import STYLE_SHEET
 from tramatrack.ui.trash_page import TrashPage
@@ -97,6 +100,9 @@ class MainWindow(QMainWindow):
         progress_keeper: KeepProgress | None = None,
         view_keeper: KeepViewState | None = None,
         session_timer: TimeSession | None = None,
+        backups: ManageBackups | None = None,
+        choose_backup_target: Callable[[str], Path | None] | None = None,
+        choose_backup: Callable[[], Path | None] | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -129,6 +135,12 @@ class MainWindow(QMainWindow):
                 view is not restored.
             session_timer: Use case that times the embroidery session while a
                 project is open. Without it no session is recorded.
+            backups: Use cases to export and import backups. Without them the
+                backup buttons do nothing.
+            choose_backup_target: Asks where to save a backup, given the
+                suggested name. Defaults to the system file dialog.
+            choose_backup: Asks for the backup to import. Defaults to the
+                system file dialog.
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
@@ -142,11 +154,12 @@ class MainWindow(QMainWindow):
         self.project_page = ProjectPage()
         self.history_page = HistoryPage()
         self.trash_page = TrashPage()
+        self.settings_page = SettingsPage()
         self._pages: dict[Screen, QWidget] = {
             Screen.PROJECTS: self.projects_page,
             Screen.THREADS: self.threads_page,
             Screen.TRASH: self.trash_page,
-            Screen.SETTINGS: SimplePage("ConfiguraÃ§Ãµes"),
+            Screen.SETTINGS: self.settings_page,
             Screen.HELP: SimplePage("Ajuda"),
             Screen.IMPORT: self.import_wizard,
             Screen.PROJECT: self.project_page,
@@ -211,6 +224,17 @@ class MainWindow(QMainWindow):
             self._projects_presenter = ProjectsPresenter(
                 self.projects_page, projects, folders, self._open_project
             )
+        self._backup_presenter = (
+            None
+            if backups is None
+            else BackupPresenter(
+                self.settings_page,
+                self.projects_page,
+                backups,
+                choose_backup_target,
+                choose_backup,
+            )
+        )
         self._connect()
         self.show_screen(Screen.PROJECTS)
 
@@ -287,6 +311,8 @@ class MainWindow(QMainWindow):
             self._projects_presenter.refresh()
         if screen == Screen.TRASH and self._trash_presenter is not None:
             self._trash_presenter.open()
+        if screen == Screen.SETTINGS:
+            self.settings_page.toast.hide()
         self.show_screen(screen)
 
     def _start_session(self) -> None:

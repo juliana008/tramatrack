@@ -1,15 +1,71 @@
 """Ports: what the use cases need from the outside world (ADR 001)."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import IO, Protocol
 
 from tramatrack.domain.folder import Folder
 from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
 from tramatrack.domain.session import EmbroiderySession
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.domain.view_state import ViewState
+
+
+@dataclass(frozen=True)
+class BackupFile:
+    """An original chart file, in the data folder or in a backup.
+
+    Attributes:
+        name: Name of the file, without folders.
+        open: Opens the file to read its bytes.
+    """
+
+    name: str
+    open: Callable[[], IO[bytes]]
+
+
+@dataclass(frozen=True)
+class ProjectBackup:
+    """Everything a backup keeps of a project (RF49).
+
+    Attributes:
+        name: Name of the project.
+        created_at: When the project was created.
+        last_accessed_at: When it was last opened, or None if it never was.
+        in_trash: Whether it is in the trash.
+        status: Situation of the project.
+        designer: Credit of the chart designer.
+        folder: Name of its folder, or None when it is in no folder.
+        chart: Its chart, or None when it has none.
+        done: Stitches done, as (row, col) pairs counted from 0.
+        sessions: Embroidery sessions, oldest first.
+        view: Where the person left the chart, or None.
+        files: Original chart files.
+    """
+
+    name: str
+    created_at: datetime
+    last_accessed_at: datetime | None
+    in_trash: bool
+    status: ProjectStatus
+    designer: DesignerCredit
+    folder: str | None
+    chart: StitchChart | None
+    done: frozenset[tuple[int, int]]
+    sessions: tuple[EmbroiderySession, ...]
+    view: ViewState | None
+    files: tuple[BackupFile, ...]
+
+
+class InvalidBackupError(Exception):
+    """The file is not a backup, is damaged or goes over the limits."""
+
+
+class BackupTooNewError(Exception):
+    """The backup was made by a newer version of the application."""
 
 
 class ProjectRepository(Protocol):
@@ -237,6 +293,28 @@ class ProjectFiles(Protocol):
         """
         ...
 
+    def list(self, project_id: int) -> list[BackupFile]:
+        """Return the chart files of a project, by name.
+
+        Args:
+            project_id: Project that owns the files.
+
+        Returns:
+            The files; empty when the project has none.
+        """
+        ...
+
+    def adding(
+        self,
+    ) -> AbstractContextManager[Callable[[int, Sequence[BackupFile]], None]]:
+        """Keep files of a backup only if the whole with block succeeds.
+
+        Returns:
+            A context manager that gives a function to save the files of a new
+            project, by its identifier.
+        """
+        ...
+
 
 class ChartRepository(Protocol):
     """Where the chart of each project is saved (ADR 003)."""
@@ -348,5 +426,58 @@ class SessionRepository(Protocol):
 
         Returns:
             The sessions as last saved, with the time not running.
+        """
+        ...
+
+
+class BackupStore(Protocol):
+    """Where the projects of a backup are added."""
+
+    def add_all(
+        self,
+        projects: Sequence[ProjectBackup],
+        trashed_at: datetime,
+        add_files: Callable[[int, Sequence[BackupFile]], None],
+    ) -> None:
+        """Add the projects, in no folder, in a single transaction.
+
+        Args:
+            projects: The projects, with the names they must have.
+            trashed_at: When the projects in the trash went there.
+            add_files: Keeps the chart files of a new project. If it fails,
+                no project is added.
+        """
+        ...
+
+
+class BackupArchive(Protocol):
+    """The backup file."""
+
+    def write(self, path: Path, projects: Iterable[ProjectBackup]) -> None:
+        """Write a backup.
+
+        Args:
+            path: Backup file. It is replaced only by a complete backup.
+            projects: The projects to export.
+
+        Raises:
+            InvalidBackupError: If the projects do not fit in a backup.
+            OSError: If the file cannot be written.
+        """
+        ...
+
+    def read(self, path: Path) -> AbstractContextManager[Sequence[ProjectBackup]]:
+        """Open a backup and check all of it.
+
+        Args:
+            path: Backup file.
+
+        Returns:
+            A context manager that gives the projects. Their files can be
+            opened only inside its with block.
+
+        Raises:
+            InvalidBackupError: If the file is not a whole, valid backup.
+            BackupTooNewError: If a newer version of the application made it.
         """
         ...

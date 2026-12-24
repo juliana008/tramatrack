@@ -4,6 +4,7 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from tramatrack.application.backup import ManageBackups
 from tramatrack.application.chart_import import ImportChart
 from tramatrack.application.charts import CreateProjectFromChart, OpenChart
 from tramatrack.application.color_identification import IdentifyColors
@@ -19,6 +20,7 @@ from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
 from tramatrack.infrastructure.pdf_reader import PdfChartReader
 from tramatrack.infrastructure.project_files import ProjectChartFiles
+from tramatrack.infrastructure.sqlite_backup_store import SqliteBackupStore
 from tramatrack.infrastructure.sqlite_chart_repository import SqliteChartRepository
 from tramatrack.infrastructure.sqlite_database import Database
 from tramatrack.infrastructure.sqlite_folder_repository import SqliteFolderRepository
@@ -34,6 +36,7 @@ from tramatrack.infrastructure.sqlite_session_repository import (
 from tramatrack.infrastructure.sqlite_view_state_repository import (
     SqliteViewStateRepository,
 )
+from tramatrack.infrastructure.zip_backup_archive import ZipBackupArchive
 from tramatrack.ui.main_window import MainWindow
 
 
@@ -54,7 +57,10 @@ def main() -> None:
             percent_of=MeasureProgress(chart_repository, progress_repository).percent,
         )
         projects.purge_expired()
-        folders = ManageFolders(SqliteFolderRepository(database), project_repository)
+        folder_repository = SqliteFolderRepository(database)
+        folders = ManageFolders(folder_repository, project_repository)
+        session_repository = SqliteSessionRepository(database)
+        view_repository = SqliteViewStateRepository(database)
         window = MainWindow(
             projects,
             folders,
@@ -66,8 +72,19 @@ def main() -> None:
             ),
             chart_opener=OpenChart(chart_repository),
             progress_keeper=KeepProgress(progress_repository),
-            view_keeper=KeepViewState(SqliteViewStateRepository(database)),
-            session_timer=TimeSession(SqliteSessionRepository(database)),
+            view_keeper=KeepViewState(view_repository),
+            session_timer=TimeSession(session_repository),
+            backups=ManageBackups(
+                project_repository,
+                folder_repository,
+                chart_repository,
+                progress_repository,
+                session_repository,
+                view_repository,
+                files,
+                SqliteBackupStore(database),
+                ZipBackupArchive(),
+            ),
         )
         window.show()
         code = app.exec()

@@ -130,6 +130,9 @@ class ProjectCard(QFrame):
     resume_requested = Signal(int)
     """Emitted with the project identifier to resume it."""
 
+    backup_requested = Signal(int)
+    """Emitted with the project identifier to export a backup of it."""
+
     def __init__(self, summary: ProjectSummary, folders: list[tuple[int, str]]) -> None:
         """Build the card.
 
@@ -279,6 +282,9 @@ class ProjectCard(QFrame):
             menu.addAction("Retomar").triggered.connect(
                 lambda: self.resume_requested.emit(self.project_id)
             )
+        menu.addAction("Exportar backup").triggered.connect(
+            lambda: self.backup_requested.emit(self.project_id)
+        )
         menu.addSeparator()
         menu.addAction(self._trash_action(menu))
         return menu
