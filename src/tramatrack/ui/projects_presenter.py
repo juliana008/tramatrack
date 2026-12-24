@@ -25,6 +25,8 @@ class ProjectsPresenter:
     """Forward the screen's requests to the use cases and show the result.
 
     Every action shows a notice with "Desfazer" that reverts that action.
+    Opening a new copy takes its notice away, because undoing "Duplicar"
+    deletes the copy for good.
     Qt holds the connected methods weakly: keep a reference to the presenter
     for as long as the page is shown.
     """
@@ -53,6 +55,7 @@ class ProjectsPresenter:
         self._status: ProjectStatus | None = None
         self._shown: dict[int, Project] = {}
         self._undo: Callable[[], object] | None = None
+        self._undoable_copy: int | None = None
         self.folder_presenter = FolderPresenter(page.column, folders)
 
         column = page.column
@@ -126,6 +129,7 @@ class ProjectsPresenter:
 
     def _notify(self, text: str, undo: Callable[[], object]) -> None:
         self._undo = undo
+        self._undoable_copy = None
         self.refresh()
         self._page.toast.show_message(text)
 
@@ -143,6 +147,9 @@ class ProjectsPresenter:
         except STALE:
             self.refresh()
             return
+        if project_id == self._undoable_copy:
+            self._undo = self._undoable_copy = None
+            self._page.toast.hide()
         self._open_project(project_id)
         self._show_projects()
 
@@ -173,6 +180,7 @@ class ProjectsPresenter:
             f"Cópia criada, sem progresso: “{copy.name}”.",
             lambda: self._projects.discard_duplicate(copy.id),
         )
+        self._undoable_copy = copy.id
 
     def _move(self, project_id: int, folder_id: object) -> None:
         target = folder_id if isinstance(folder_id, int) else None

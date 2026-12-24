@@ -1,10 +1,11 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.projects import (
@@ -21,7 +22,7 @@ from tramatrack.infrastructure.sqlite_project_repository import (
 )
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import Screen
-from tramatrack.ui.trash_page import deadline_text, deleted_text
+from tramatrack.ui.trash_page import TrashPage, deadline_text, deleted_text
 
 START = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 
@@ -225,6 +226,58 @@ def test_emptying_waits_for_confirmation(
     assert app.projects.list_trash() == []
     assert page.toast.message.text() == "Lixeira esvaziada."
     assert page.empty_button.isHidden()
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+@pytest.mark.parametrize(
+    ("ask", "title", "text", "action"),
+    [
+        (
+            lambda page: page.confirm_delete("Rato"),
+            "Apagar “Rato” para sempre?",
+            "O projeto, o progresso e o histórico serão apagados deste "
+            "computador. Isso não pode ser desfeito.",
+            "Apagar para sempre",
+        ),
+        (
+            lambda page: page.confirm_empty(1),
+            "Esvaziar a lixeira?",
+            "O item será apagado deste computador para sempre. "
+            "Isso não pode ser desfeito.",
+            "Esvaziar lixeira",
+        ),
+        (
+            lambda page: page.confirm_empty(3),
+            "Esvaziar a lixeira?",
+            "Os 3 itens serão apagados deste computador para sempre. "
+            "Isso não pode ser desfeito.",
+            "Esvaziar lixeira",
+        ),
+    ],
+)
+def test_trash_dialogs_keep_by_default(
+    window: MainWindow,
+    qapp: QApplication,
+    ask: Callable[[TrashPage], bool],
+    title: str,
+    text: str,
+    action: str,
+    confirmed: bool,
+) -> None:
+    seen: list[tuple[str, str, str]] = []
+
+    def click_answer() -> None:
+        box = qapp.activeModalWidget()
+        assert isinstance(box, QMessageBox)
+        default = box.defaultButton()
+        seen.append((box.text(), box.informativeText(), default.text()))
+        answer = action if confirmed else "Cancelar"
+        next(b for b in box.buttons() if b.text() == answer).click()
+
+    QTimer.singleShot(0, click_answer)
+
+    assert ask(window.trash_page) is confirmed
+    assert seen == [(title, text, "Cancelar")]
 
 
 def test_back_to_projects_shows_the_restored_project(
