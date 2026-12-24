@@ -390,29 +390,6 @@ class ProjectsPage(_Page):
             self.views.setCurrentWidget(self.empty_state)
 
 
-class ThreadsPage(_Page):
-    """Thread stash ("Minhas linhas")."""
-
-    def __init__(self) -> None:
-        """Build the page with the link back to the project hidden."""
-        super().__init__("Minhas linhas")
-        self.back_button = make_button("Voltar para o projeto", "link")
-        self.back_button.hide()
-        self.page_layout.addWidget(
-            self.back_button, alignment=Qt.AlignmentFlag.AlignLeft
-        )
-        self.page_layout.addWidget(self.heading)
-        self.finish()
-
-    def set_back_visible(self, visible: bool) -> None:
-        """Show the link back to the project when opened from it.
-
-        Args:
-            visible: Whether the link back to the project is shown.
-        """
-        self.back_button.setVisible(visible)
-
-
 class SimplePage(_Page):
     """Page that only shows its heading for now."""
 

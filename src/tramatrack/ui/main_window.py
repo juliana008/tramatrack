@@ -39,6 +39,7 @@ from tramatrack.application.progress import KeepProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.application.settings import ManageSettings, TextSize
+from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
@@ -66,12 +67,13 @@ from tramatrack.ui.screens import (
     ProjectPage,
     ProjectsPage,
     Screen,
-    ThreadsPage,
 )
 from tramatrack.ui.settings_page import SettingsPage
 from tramatrack.ui.sidebar import Sidebar
 from tramatrack.ui.style import style_sheet
 from tramatrack.ui.theme import apply_light_theme
+from tramatrack.ui.threads_page import ThreadsPage
+from tramatrack.ui.threads_presenter import ThreadsPresenter
 from tramatrack.ui.trash_page import TrashPage
 from tramatrack.ui.trash_presenter import TrashPresenter
 from tramatrack.ui.welcome_dialog import WelcomeDialog
@@ -120,6 +122,8 @@ class MainWindow(QMainWindow):
         ask_folder_name: Callable[[], str | None] | None = None,
         settings: ManageSettings | None = None,
         data_folder: Path | None = None,
+        thread_catalog: ManageThreadCatalog | None = None,
+        choose_catalog: Callable[[], Path | None] | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -165,6 +169,10 @@ class MainWindow(QMainWindow):
                 remembered.
             data_folder: Where the projects are saved, shown in
                 Configurações.
+            thread_catalog: Use cases for the thread catalog. Without them
+                the Linhas screen only shows its empty state.
+            choose_catalog: Asks for the catalog to import. Defaults to the
+                system file dialog.
         """
         super().__init__()
         self._ask_folder_name = ask_folder_name or self._folder_name_dialog
@@ -275,6 +283,11 @@ class MainWindow(QMainWindow):
                 choose_backup_target,
                 choose_backup,
             )
+        )
+        self._threads_presenter = (
+            None
+            if thread_catalog is None
+            else ThreadsPresenter(self.threads_page, thread_catalog, choose_catalog)
         )
         self._connect()
         self.show_screen(Screen.PROJECTS)

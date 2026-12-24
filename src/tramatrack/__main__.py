@@ -15,12 +15,14 @@ from tramatrack.application.progress import KeepProgress, MeasureProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.application.settings import ManageSettings
+from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.image_reader import ImageChartReader
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
 from tramatrack.infrastructure.pdf_reader import PdfChartReader
+from tramatrack.infrastructure.pdf_thread_catalog import PdfThreadCatalogReader
 from tramatrack.infrastructure.project_files import ProjectChartFiles
 from tramatrack.infrastructure.sqlite_backup_store import SqliteBackupStore
 from tramatrack.infrastructure.sqlite_chart_repository import SqliteChartRepository
@@ -38,6 +40,7 @@ from tramatrack.infrastructure.sqlite_session_repository import (
 from tramatrack.infrastructure.sqlite_settings_repository import (
     SqliteSettingsRepository,
 )
+from tramatrack.infrastructure.sqlite_thread_repository import SqliteThreadRepository
 from tramatrack.infrastructure.sqlite_view_state_repository import (
     SqliteViewStateRepository,
 )
@@ -97,6 +100,9 @@ def main() -> None:
             ),
             settings=ManageSettings(SqliteSettingsRepository(database)),
             data_folder=data_folder.root,
+            thread_catalog=ManageThreadCatalog(
+                PdfThreadCatalogReader(), SqliteThreadRepository(database)
+            ),
         )
         window.show()
         window.welcome_on_first_run()
