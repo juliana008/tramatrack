@@ -142,6 +142,10 @@ class ProjectRepository(Protocol):
         """
         ...
 
+    def list_trashed(self) -> list[Project]:
+        """Return the projects in the trash, the last deleted first."""
+        ...
+
     def remove(self, project_id: int) -> None:
         """Delete a project for good.
 

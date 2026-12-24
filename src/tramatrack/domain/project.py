@@ -4,10 +4,14 @@ import re
 import unicodedata
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 COPY_SUFFIX = re.compile(r"^(?P<base>.+) \(cópia(?: (?P<number>\d+))?\)$")
+
+
+TRASH_DAYS = 30
+"""How many days a project stays in the trash before it is deleted (RF50)."""
 
 
 class InvalidProjectNameError(ValueError):
@@ -90,6 +94,32 @@ class Project:
     def in_trash(self) -> bool:
         """Whether the project is in the trash."""
         return self.trashed_at is not None
+
+
+def days_in_trash(trashed_at: datetime, now: datetime) -> int:
+    """Return how many full days a project has been in the trash.
+
+    Args:
+        trashed_at: When the project went to the trash.
+        now: The current moment.
+
+    Returns:
+        Zero during the first 24 hours; never negative.
+    """
+    return max(0, (now - trashed_at).days)
+
+
+def trash_expired(trashed_at: datetime, now: datetime) -> bool:
+    """Tell whether a project has been in the trash long enough to be deleted.
+
+    Args:
+        trashed_at: When the project went to the trash.
+        now: The current moment.
+
+    Returns:
+        True once TRASH_DAYS full days have passed.
+    """
+    return now - trashed_at >= timedelta(days=TRASH_DAYS)
 
 
 def clean_name(name: str) -> str:

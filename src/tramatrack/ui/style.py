@@ -566,6 +566,64 @@ QAbstractScrollArea#sessionChart QScrollBar::sub-page:horizontal {{
 QFrame#divider {{
     background: {BORDER};
 }}
+QFrame#trashTable {{
+    background: #FFFFFF;
+    border: 1px solid {BORDER};
+    border-radius: 12px;
+}}
+QScrollArea#trashScroll, QScrollArea#trashScroll > QWidget > QWidget {{
+    background: #FFFFFF;
+}}
+QFrame#trashHeader {{
+    background: {SURFACE};
+    border-bottom: 1px solid {BORDER};
+}}
+QFrame#trashHeader QLabel {{
+    color: {MUTED};
+    font-size: 13px;
+    font-weight: 700;
+}}
+QFrame#trashRow {{
+    border-bottom: 1px solid #F0EAE0;
+}}
+QLabel[role="trash-name"] {{
+    font-family: Lora, Georgia;
+    font-size: 18px;
+    font-weight: 600;
+}}
+QLabel[role="soon"] {{
+    color: {ACCENT_HOVER};
+    font-weight: 700;
+}}
+QPushButton[role="restore"] {{
+    min-height: 36px;
+    max-height: 36px;
+    padding: 0 14px;
+    border: 1px solid {FOCUS};
+    background: #FFFFFF;
+    color: {FOCUS};
+    font-weight: 700;
+}}
+QPushButton[role="quiet"] {{
+    min-height: 36px;
+    max-height: 36px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: {MUTED};
+}}
+QPushButton[role="restore"]:hover, QPushButton[role="quiet"]:hover {{
+    background: {BACKGROUND};
+}}
+QPushButton[role="danger"] {{
+    border: none;
+    background: #9B2C2C;
+    color: #FFFFFF;
+    font-weight: 700;
+}}
+QPushButton[role="danger"]:hover {{
+    background: #7F2222;
+}}
 QPushButton[role="toast-close"] {{
     min-height: 30px;
     max-height: 30px;
