@@ -43,7 +43,7 @@ from tramatrack.ui.project_card import ProjectCard
 from tramatrack.ui.responsive import NARROW_PAGE, WrappingRow
 from tramatrack.ui.session_popup import SessionPopup, session_text
 from tramatrack.ui.toast import Toast
-from tramatrack.ui.widgets import make_button, make_label
+from tramatrack.ui.widgets import SegmentButton, make_button, make_label
 
 STATUS_FILTERS: tuple[tuple[str, ProjectStatus | None], ...] = (
     ("Todas", None),
@@ -55,6 +55,10 @@ STATUS_FILTERS: tuple[tuple[str, ProjectStatus | None], ...] = (
 
 MAX_GRID_SIDE = 500
 """Largest number of columns or rows the person may type."""
+
+
+NEW_FOLDER_ITEM = "+ Nova pasta…"
+_NEW_FOLDER = "new-folder"
 
 
 class Screen(StrEnum):
@@ -171,7 +175,7 @@ class ProjectsPage(_Page):
         drop_layout = QVBoxLayout(drop_area)
         drop_layout.setContentsMargins(40, 48, 40, 48)
         drop_layout.setSpacing(12)
-        drop_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        drop_layout.addStretch(1)
         for text, role in (
             ("Arraste o gráfico para cá", "heading"),
             ("PNG, JPG ou PDF, com uma ou várias páginas.", None),
@@ -180,11 +184,13 @@ class ProjectsPage(_Page):
         ):
             label = make_label(text, role)
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setWordWrap(True)
             drop_layout.addWidget(label)
         self.choose_file_button = make_button("Escolher arquivo", "primary")
         drop_layout.addWidget(
             self.choose_file_button, alignment=Qt.AlignmentFlag.AlignCenter
         )
+        drop_layout.addStretch(1)
         self.empty_state = drop_area
         self.views.addWidget(drop_area)
 
@@ -467,6 +473,8 @@ class ImportWizard(QWidget):
     """Emitted when the person asks to check the cells in doubt (RF53)."""
 
     details_requested = Signal()
+    new_folder_requested = Signal()
+    """Emitted when the person picks "+ Nova pasta…" in the last step."""
     """Emitted when the person leaves the Cores step for the last step."""
 
     def __init__(self) -> None:
@@ -749,6 +757,8 @@ class ImportWizard(QWidget):
         self.folder_box = QComboBox()
         self.folder_box.setAccessibleName("Pasta")
         self.folder_box.setMaximumWidth(560)
+        self.folder_box.activated.connect(self._folder_picked)
+        self._folder_index = 0
         layout.addWidget(self.folder_box)
         layout.addWidget(make_label("Prévia do bordado"))
         self.details_preview = Thumbnail()
@@ -769,12 +779,33 @@ class ImportWizard(QWidget):
             folder_id: Folder selected at first, or None for none.
         """
         self.name_edit.setText(name)
+        self.show_folders(folders, folder_id)
+        self._update_next()
+
+    def show_folders(
+        self, folders: list[tuple[int | None, str]], folder_id: int | None
+    ) -> None:
+        """Fill the folder list of the last step, keeping the name typed.
+
+        Args:
+            folders: Folders to choose from, as identifier and name.
+            folder_id: Folder selected, or None.
+        """
         self.folder_box.clear()
         for identifier, label in folders:
             self.folder_box.addItem(label, identifier)
+        self.folder_box.addItem(NEW_FOLDER_ITEM, _NEW_FOLDER)
         index = self.folder_box.findData(folder_id)
-        self.folder_box.setCurrentIndex(max(index, 0))
-        self._update_next()
+        self._folder_index = max(index, 0)
+        self.folder_box.setCurrentIndex(self._folder_index)
+
+    def _folder_picked(self, index: int) -> None:
+        if self.folder_box.itemData(index) != _NEW_FOLDER:
+            self._folder_index = index
+            return
+        # The item is an action, not a folder: go back to the folder chosen.
+        self.folder_box.setCurrentIndex(self._folder_index)
+        self.new_folder_requested.emit()
 
     @property
     def project_name(self) -> str:
@@ -983,9 +1014,10 @@ class ProjectPage(QWidget):
             (ViewMode.SYMBOLS, "Símbolos"),
             (ViewMode.COLOR_SYMBOLS, "Cor + símbolo"),
         ):
-            button = make_button(text, "segment")
+            button = SegmentButton(text)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setProperty("role", "segment")
             button.setCheckable(True)
-            button.setMinimumWidth(button.fontMetrics().horizontalAdvance(text) + 56)
             button.setChecked(mode is ViewMode.COLOR_SYMBOLS)
             group.addButton(button)
             button.clicked.connect(lambda _=False, m=mode: self.set_view_mode(m))

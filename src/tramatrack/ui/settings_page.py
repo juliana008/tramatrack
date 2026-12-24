@@ -1,11 +1,35 @@
-"""The "Configurações" screen: for now, only the "Backup" card (RF49)."""
+"""The "Configurações" screen: reading, files and backup (RF49)."""
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from pathlib import Path
 
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QResizeEvent
+from PySide6.QtWidgets import (
+    QBoxLayout,
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from tramatrack.application.settings import TextSize
+from tramatrack.ui.cards import add_text, make_card, make_scroll
+from tramatrack.ui.responsive import NARROW_PAGE
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
+
+TEXT_SIZES = (
+    (TextSize.NORMAL, "Normal"),
+    (TextSize.LARGE, "Grande"),
+    (TextSize.LARGER, "Muito grande"),
+)
+
+FILES_TEXT = (
+    "Os gráficos importados ficam só neste computador. "
+    "Itens apagados ficam 30 dias na Lixeira."
+)
 
 BACKUP_TEXT = (
     "Guarde uma cópia dos seus projetos em um arquivo .zip, "
@@ -19,7 +43,7 @@ COPYRIGHT_WARNING = (
 
 
 class SettingsPage(QWidget):
-    """Cards of settings, two in a row.
+    """Cards of settings, two columns or one in a small window.
 
     The page only reports what the person asked for; a presenter calls the
     use cases.
@@ -31,10 +55,17 @@ class SettingsPage(QWidget):
     import_requested = Signal()
     """Emitted when the person asks to import a backup."""
 
+    text_size_chosen = Signal(TextSize)
+    """Emitted when the person picks a text size."""
+
     def __init__(self) -> None:
         """Build the page."""
         super().__init__()
-        layout = QVBoxLayout(self)
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        self._folder: Path | None = None
+        content = QWidget()
+        layout = self._layout = QVBoxLayout(content)
         layout.setContentsMargins(40, 32, 40, 32)
         layout.setSpacing(22)
         self.heading = make_label("Configurações", "heading")
@@ -45,26 +76,91 @@ class SettingsPage(QWidget):
         self.import_button = make_button("Importar backup")
         self.import_button.clicked.connect(self.import_requested)
 
-        cards = QGridLayout()
-        cards.setSpacing(20)
-        cards.setColumnStretch(0, 1)
-        cards.setColumnStretch(1, 1)
-        cards.addWidget(self._build_backup_card(), 0, 0, Qt.AlignmentFlag.AlignTop)
-        layout.addLayout(cards)
+        self._columns = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self._columns.setSpacing(20)
+        for cards in (
+            (self._build_reading_card(), self._build_backup_card()),
+            (self._build_files_card(),),
+        ):
+            column = QVBoxLayout()
+            column.setSpacing(20)
+            for card in cards:
+                column.addWidget(card)
+            column.addStretch(1)
+            self._columns.addLayout(column, 1)
+        layout.addLayout(self._columns)
         layout.addStretch(1)
+        page.addWidget(make_scroll(content))
         self.toast = Toast(self)
 
+    def show_data_folder(self, folder: Path) -> None:
+        """Show where the projects are saved.
+
+        Args:
+            folder: The data folder.
+        """
+        self._folder = folder
+        self.folder_label.setText(str(folder))
+        self.open_folder_button.setEnabled(True)
+
+    def show_text_size(self, size: TextSize) -> None:
+        """Mark the current text size.
+
+        Args:
+            size: Size in use.
+        """
+        self.size_buttons[size].setChecked(True)
+
+    def _open_folder(self) -> None:
+        if self._folder is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._folder)))
+
+    def _build_reading_card(self) -> QFrame:
+        card, layout = make_card("Leitura")
+        layout.addWidget(make_label("Tamanho do texto", "summary"))
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        group = QButtonGroup(self)
+        self.size_buttons: dict[TextSize, QPushButton] = {}
+        for size, text in TEXT_SIZES:
+            button = make_button(text, "choice")
+            button.setCheckable(True)
+            button.clicked.connect(
+                lambda _checked=False, size=size: self.text_size_chosen.emit(size)
+            )
+            group.addButton(button)
+            self.size_buttons[size] = button
+            row.addWidget(button)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self.size_buttons[TextSize.NORMAL].setChecked(True)
+        add_text(
+            layout,
+            "O tamanho dos quadradinhos do gráfico muda com o zoom, na tela de bordar.",
+            "muted",
+        )
+        return card
+
+    def _build_files_card(self) -> QFrame:
+        card, layout = make_card("Arquivos")
+        layout.addWidget(make_label("Onde seus projetos ficam", "summary"))
+        self.folder_label = make_label("")
+        self.folder_label.setWordWrap(True)
+        self.folder_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        layout.addWidget(self.folder_label)
+        self.open_folder_button = make_button("Abrir pasta")
+        self.open_folder_button.setEnabled(False)
+        self.open_folder_button.clicked.connect(self._open_folder)
+        layout.addWidget(self.open_folder_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        add_text(layout, FILES_TEXT, "muted")
+        return card
+
     def _build_backup_card(self) -> QFrame:
-        card = QFrame()
-        card.setObjectName("settingsCard")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(22, 20, 22, 20)
-        layout.setSpacing(14)
-        layout.addWidget(make_label("Backup", "settings-title"))
-        for text, role in ((BACKUP_TEXT, None), (COPYRIGHT_WARNING, "muted")):
-            label = make_label(text, role)
-            label.setWordWrap(True)
-            layout.addWidget(label)
+        card, layout = make_card("Backup")
+        add_text(layout, BACKUP_TEXT)
+        add_text(layout, COPYRIGHT_WARNING, "muted")
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         buttons.addWidget(self.export_button)
@@ -80,4 +176,11 @@ class SettingsPage(QWidget):
             event: The resize event.
         """
         super().resizeEvent(event)
+        side = 20 if self.width() < NARROW_PAGE else 40
+        self._layout.setContentsMargins(side, 32, side, 32)
+        self._columns.setDirection(
+            QBoxLayout.Direction.TopToBottom
+            if self.width() < NARROW_PAGE
+            else QBoxLayout.Direction.LeftToRight
+        )
         self.toast.reposition()

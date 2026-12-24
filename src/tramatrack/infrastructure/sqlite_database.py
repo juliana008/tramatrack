@@ -118,6 +118,13 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (session_id, color)
     ) WITHOUT ROWID;
     """,
+    # 11: preferences of the person, such as the text size.
+    """
+    CREATE TABLE setting (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    ) WITHOUT ROWID;
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

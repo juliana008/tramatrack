@@ -42,7 +42,8 @@ from tramatrack.infrastructure.sqlite_project_repository import (
 )
 from tramatrack.ui.color_step import COL_SPLIT, COL_SYMBOL
 from tramatrack.ui.main_window import MainWindow
-from tramatrack.ui.screens import ImportWizard, Screen
+from tramatrack.ui.screens import NEW_FOLDER_ITEM, ImportWizard, Screen
+from tramatrack.ui.welcome_dialog import WelcomeDialog
 
 
 @pytest.fixture
@@ -213,9 +214,13 @@ def test_main_opens_window_and_exits_with_app_code(
 ) -> None:
     monkeypatch.setattr(DataFolder, "default", classmethod(lambda cls: cls(tmp_path)))
     monkeypatch.setattr(QApplication, "exec", lambda *args: 0)
+    shown: list[WelcomeDialog] = []
+    monkeypatch.setattr(WelcomeDialog, "exec", lambda dialog: shown.append(dialog) or 0)
 
     with pytest.raises(SystemExit) as exit_info:
         main()
+
+    assert len(shown) == 1
 
     assert exit_info.value.code == 0
     windows = [w for w in qapp.topLevelWidgets() if isinstance(w, MainWindow)]
@@ -750,7 +755,8 @@ def test_creating_the_project_saves_the_chart_and_reopens_it(
 
         assert wizard.step == 2
         assert wizard.name_edit.text() == "meu grafico"
-        assert wizard.folder_box.itemText(wizard.folder_box.count() - 1) == "Sem pasta"
+        assert wizard.folder_box.itemText(wizard.folder_box.count() - 2) == "Sem pasta"
+        assert wizard.folder_box.currentText() != NEW_FOLDER_ITEM
         wizard.name_edit.setText("Enfeite gótico")
         wizard.folder_box.setCurrentIndex(wizard.folder_box.findData(natal.id))
         wizard.next_button.click()

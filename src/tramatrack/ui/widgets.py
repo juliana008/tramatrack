@@ -1,6 +1,7 @@
 """Small widget factories shared by the screens."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QLabel, QPushButton
 
 
@@ -35,3 +36,30 @@ def make_button(text: str, role: str | None = None) -> QPushButton:
     if role is not None:
         button.setProperty("role", role)
     return button
+
+
+class SegmentButton(QPushButton):
+    """One choice of a segmented control, bold when chosen.
+
+    Qt measures a button with its normal font, which would cut the bold text.
+    """
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
+        """Return a size that fits the text in bold.
+
+        Returns:
+            The preferred size.
+        """
+        hint = super().sizeHint()
+        font = QFont(self.font())
+        font.setBold(True)
+        width = QFontMetrics(font).horizontalAdvance(self.text()) + 40
+        return QSize(max(hint.width(), width), hint.height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt name)
+        """Never get narrower than the preferred size.
+
+        Returns:
+            The same as sizeHint.
+        """
+        return self.sizeHint()

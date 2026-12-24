@@ -19,3 +19,9 @@ def test_the_logo_is_drawn(qapp: QApplication) -> None:
 
 def test_the_sidebar_shows_the_logo(qapp: QApplication) -> None:
     assert not Sidebar().logo.pixmap().isNull()
+
+
+def test_every_area_of_the_sidebar_has_an_icon(qapp: QApplication) -> None:
+    sidebar = Sidebar()
+
+    assert all(not button.icon().isNull() for button in sidebar.buttons.values())
