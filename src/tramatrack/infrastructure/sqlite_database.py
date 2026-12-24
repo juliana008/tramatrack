@@ -125,6 +125,16 @@ MIGRATIONS: tuple[str, ...] = (
         value TEXT NOT NULL
     ) WITHOUT ROWID;
     """,
+    # 12: threads of the imported catalog (RF39). Importing another catalog
+    # replaces every row, so what the person says about a thread goes elsewhere.
+    """
+    CREATE TABLE thread (
+        brand TEXT NOT NULL,
+        code TEXT NOT NULL,
+        red INTEGER NOT NULL, green INTEGER NOT NULL, blue INTEGER NOT NULL,
+        PRIMARY KEY (brand, code)
+    ) WITHOUT ROWID;
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

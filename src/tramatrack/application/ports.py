@@ -11,6 +11,7 @@ from tramatrack.domain.folder import Folder
 from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
 from tramatrack.domain.session import EmbroiderySession
 from tramatrack.domain.stitch_chart import StitchChart
+from tramatrack.domain.threads import Thread
 from tramatrack.domain.view_state import ViewState
 
 
@@ -528,4 +529,51 @@ class SettingsRepository(Protocol):
             name: Name of the preference.
             value: New value.
         """
+        ...
+
+
+class ThreadCatalogError(Exception):
+    """A thread catalog could not be imported."""
+
+
+class UnreadableCatalogError(ThreadCatalogError):
+    """The catalog file is damaged, protected or not what its name says."""
+
+
+class NoColorChartError(ThreadCatalogError):
+    """The catalog file has no thread color chart that can be recognized."""
+
+
+class ThreadCatalogReader(Protocol):
+    """Reads the threads of a catalog file (RF39)."""
+
+    def read(self, path: Path) -> Sequence[Thread]:
+        """Read the color chart of a catalog.
+
+        Args:
+            path: The catalog file.
+
+        Returns:
+            The threads of the chart, each brand and code only once.
+
+        Raises:
+            UnreadableCatalogError: If the file cannot be opened.
+            NoColorChartError: If the file has no thread color chart.
+        """
+        ...
+
+
+class ThreadRepository(Protocol):
+    """Saves the threads of the imported catalog."""
+
+    def replace_all(self, threads: Sequence[Thread]) -> None:
+        """Save a catalog in the place of the current one.
+
+        Args:
+            threads: The threads, each brand and code only once.
+        """
+        ...
+
+    def list(self) -> list[Thread]:
+        """Return the saved threads, ordered by brand and code."""
         ...

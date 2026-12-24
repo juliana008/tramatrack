@@ -1,8 +1,21 @@
 """Small widget factories shared by the screens."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+
+
+@contextmanager
+def wait_cursor() -> Iterator[None]:
+    """Show the wait cursor while something slow runs."""
+    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    try:
+        yield
+    finally:
+        QApplication.restoreOverrideCursor()
 
 
 def make_label(text: str, role: str | None = None) -> QLabel:

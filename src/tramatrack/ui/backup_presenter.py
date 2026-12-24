@@ -1,12 +1,11 @@
 """Connects the backup buttons to the backup use cases (RF49)."""
 
 import sqlite3
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, Qt
-from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
+from PySide6.QtCore import QStandardPaths
+from PySide6.QtWidgets import QFileDialog, QWidget
 
 from tramatrack.application.backup import ManageBackups
 from tramatrack.application.ports import BackupTooNewError, InvalidBackupError
@@ -14,6 +13,7 @@ from tramatrack.application.projects import ProjectInTrashError, ProjectNotFound
 from tramatrack.ui.screens import ProjectsPage
 from tramatrack.ui.settings_page import COPYRIGHT_WARNING, SettingsPage
 from tramatrack.ui.toast import Toast
+from tramatrack.ui.widgets import wait_cursor
 
 FILE_FILTER = "Backup do TramaTrack (*.zip)"
 NOT_SAVED = "Não foi possível salvar o backup."
@@ -86,7 +86,7 @@ class BackupPresenter:
         if path is None:
             return
         try:
-            with _waiting():
+            with wait_cursor():
                 has_files = run(path)
         except (InvalidBackupError, OSError, sqlite3.Error):
             toast.show_message(NOT_SAVED, can_undo=False)
@@ -102,7 +102,7 @@ class BackupPresenter:
         if path is None:
             return
         try:
-            with _waiting():
+            with wait_cursor():
                 count = self._backups.import_backup(path)
         except InvalidBackupError:
             text = NOT_A_BACKUP
@@ -143,13 +143,3 @@ def _chosen(dialog: QFileDialog) -> Path | None:
     names = dialog.selectedFiles() if accepted else []
     dialog.deleteLater()
     return Path(names[0]) if names else None
-
-
-@contextmanager
-def _waiting() -> Iterator[None]:
-    """Show the wait cursor while a backup is written or read."""
-    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-    try:
-        yield
-    finally:
-        QApplication.restoreOverrideCursor()
