@@ -520,7 +520,6 @@ QPushButton[role="segment"] {{
     background: {SURFACE};
 }}
 QPushButton[role="segment"]:checked {{
-    padding: 0 8px;
     background: {FOCUS};
     color: #FFFFFF;
     font-weight: 700;

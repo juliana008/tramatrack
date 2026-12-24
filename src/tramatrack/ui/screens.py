@@ -43,7 +43,7 @@ from tramatrack.ui.project_card import ProjectCard
 from tramatrack.ui.responsive import NARROW_PAGE, WrappingRow
 from tramatrack.ui.session_popup import SessionPopup, session_text
 from tramatrack.ui.toast import Toast
-from tramatrack.ui.widgets import make_button, make_label
+from tramatrack.ui.widgets import SegmentButton, make_button, make_label
 
 STATUS_FILTERS: tuple[tuple[str, ProjectStatus | None], ...] = (
     ("Todas", None),
@@ -1014,9 +1014,10 @@ class ProjectPage(QWidget):
             (ViewMode.SYMBOLS, "Símbolos"),
             (ViewMode.COLOR_SYMBOLS, "Cor + símbolo"),
         ):
-            button = make_button(text, "segment")
+            button = SegmentButton(text)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setProperty("role", "segment")
             button.setCheckable(True)
-            button.setMinimumWidth(button.fontMetrics().horizontalAdvance(text) + 56)
             button.setChecked(mode is ViewMode.COLOR_SYMBOLS)
             group.addButton(button)
             button.clicked.connect(lambda _=False, m=mode: self.set_view_mode(m))
