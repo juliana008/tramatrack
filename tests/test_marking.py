@@ -7,6 +7,7 @@ from tramatrack.domain.grid import Grid
 from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.ui.chart_view import (
+    DONE_SYMBOLS_CELL,
     ChartView,
     ViewMode,
     area_label,
@@ -79,7 +80,7 @@ def test_chart_image_washes_out_done_stitches(qapp: QApplication) -> None:
     assert image.pixelColor(2, 0) == QColor(*done_color((179, 38, 46)))
     assert image.pixelColor(5, 0) == QColor(*(179, 38, 46))
     symbols = chart_image(chart, ViewMode.SYMBOLS, progress)
-    assert symbols.pixelColor(2, 0) == QColor("#FBF8F3")
+    assert symbols.pixelColor(2, 0) == QColor(*DONE_SYMBOLS_CELL)
     assert symbols.pixelColor(5, 0) == QColor("#FFFFFF")
 
 
@@ -179,7 +180,7 @@ def test_done_stitch_has_a_diagonal_line_and_no_symbol_in_symbols_mode(
     rect = view.cell_rect(0, 2)
     left, top = int(rect.left()), int(rect.top())
     size = int(rect.width())
-    background = QColor("#FBF8F3")
+    background = QColor(*DONE_SYMBOLS_CELL)
     inside = [
         image.pixelColor(left + dx, top + dy)
         for dx in range(3, size - 3)
@@ -401,3 +402,26 @@ def test_area_selection_is_painted_with_its_label(qapp: QApplication) -> None:
         for x in range(int(rect.left()) - 3, int(rect.left()) + 4)
     ]
     assert QColor("#2F6FB0") in row
+
+
+def test_symbols_mode_shows_a_done_stitch_clearly_apart_from_a_pending_one() -> None:
+    chart = _chart()
+    done = StitchProgress(chart, [(0, 1)])
+    image = chart_image(chart, ViewMode.SYMBOLS, done)
+    pending, marked = image.pixelColor(2, 0), image.pixelColor(1, 0)
+
+    assert pending == QColor("#FFFFFF")
+    assert abs(pending.green() - marked.green()) >= 40
+
+
+def test_fabric_is_locked_and_shows_a_blocked_pointer(qapp: QApplication) -> None:
+    view = _view()
+    progress = view.progress
+    assert progress is not None
+    QTest.mouseMove(view.viewport(), _at(view, 0, 0))
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=_at(view, 0, 0))
+
+    assert view.viewport().cursor().shape() == Qt.CursorShape.ForbiddenCursor
+    assert progress.done_count == 0
+    view._show_lock((0, 1))
+    assert view.viewport().cursor().shape() != Qt.CursorShape.ForbiddenCursor

@@ -43,6 +43,8 @@ LIGHT_INK = "#FFFFFF"
 """Symbol color on dark cells."""
 SYMBOL_ONLY_CELL = "#FFFFFF"
 """Cell color in the symbols-only mode."""
+DONE_SYMBOLS_CELL = (0xA9, 0xC4, 0xB1)
+"""Cell color of a done stitch in the symbols-only mode: a clear sage green."""
 DONE_BASE = (0xFB, 0xF8, 0xF3)
 """Color a done stitch is mixed with (#FBF8F3)."""
 DONE_MIX = 0.25
@@ -88,7 +90,7 @@ MIN_FIT_SHARE = 0.5
 """Smallest zoom, as a share of the zoom that fits the whole chart."""
 GRID_MIN_CELL = 4.0
 """Grid lines are drawn from this cell size on."""
-SYMBOL_MIN_CELL = 12.0
+SYMBOL_MIN_CELL = 6.0
 """Symbols are drawn from this cell size on."""
 WHEEL_NOTCH = 120
 """Wheel angle of one notch, in eighths of a degree."""
@@ -155,7 +157,7 @@ def hover_text(chart: StitchChart | None, cell: tuple[int, int] | None) -> str:
     color = chart.colors[chart.cells[row][col]]
     where = f"Linha {row + 1} · Coluna {col + 1}"
     if color.fabric:
-        return f"{where} · tecido"
+        return f"{where} · tecido (bloqueado)"
     return f"{where} · {color.symbol} {color.name}"
 
 
@@ -254,7 +256,7 @@ def cell_rgb(
         fabric = QColor(SYMBOL_ONLY_CELL if mode is ViewMode.SYMBOLS else FABRIC)
         return fabric.red(), fabric.green(), fabric.blue()
     if mode is ViewMode.SYMBOLS:
-        rgb = DONE_BASE if done else (255, 255, 255)
+        rgb = DONE_SYMBOLS_CELL if done else (255, 255, 255)
     else:
         rgb = done_color(color.rgb) if done else color.rgb
     return dim_color(rgb) if dimmed else rgb
@@ -868,7 +870,21 @@ class ChartView(QAbstractScrollArea):
             self.viewport().update()
         self._mark_along(point)
         self._set_hovered(cell)
+        self._show_lock(cell)
         super().mouseMoveEvent(event)
+
+    def _show_lock(self, cell: tuple[int, int] | None) -> None:
+        """Show a "not allowed" pointer over the fabric, which is locked."""
+        chart = self._chart
+        locked = (
+            chart is not None
+            and cell is not None
+            and chart.colors[chart.cells[cell[0]][cell[1]]].fabric
+        )
+        if locked:
+            self.viewport().setCursor(Qt.CursorShape.ForbiddenCursor)
+        else:
+            self.viewport().unsetCursor()
 
     def _mark_along(self, point: QPointF) -> None:
         """Apply the drag value to every stitch between the last point and this one.
@@ -1176,7 +1192,7 @@ class ChartView(QAbstractScrollArea):
             return self._glyphs
         ratio = painter.device().devicePixelRatioF() or 1.0
         font = QFont(self.font())
-        font.setPixelSize(max(6, round(self._cell * 0.65)))
+        font.setPixelSize(max(5, round(self._cell * 0.7)))
         glyphs: dict[int, QPixmap] = {}
         for index, color in enumerate(chart.colors):
             if color.fabric or not color.symbol:

@@ -333,3 +333,19 @@ def test_similar_pairs_ignores_fabric_and_distant_colors() -> None:
     assert len(colors.similar_pairs()) == 1
     assert colors.set_fabric(1, True).similar_pairs() == ()
     assert colors.similar_pairs(threshold=0.1) == ()
+
+
+def test_accepting_all_doubts_checks_the_rest_and_keeps_the_choices() -> None:
+    colors = ColorList.of(DOUBTED).choose(0, 1, 2).accept_doubts()
+
+    assert all(cell.checked for cell in colors.doubtful_cells)
+    assert colors.chart_colors.cells[0][1] == 2
+    assert colors.chart_colors.doubts == ()
+    assert colors.accept_doubts() is colors
+
+
+def test_accepting_all_doubts_changes_no_cell() -> None:
+    colors = ColorList.of(DOUBTED).accept_doubts()
+
+    assert colors.chart_colors.cells == FOUND.cells
+    assert [group.count for group in colors.groups] == [2, 1, 3]

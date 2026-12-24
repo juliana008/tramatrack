@@ -868,6 +868,7 @@ class ProjectPage(QWidget):
         ):
             button = make_button(text, "segment")
             button.setCheckable(True)
+            button.setMinimumWidth(button.fontMetrics().horizontalAdvance(text) + 56)
             button.setChecked(mode is ViewMode.COLOR_SYMBOLS)
             group.addButton(button)
             button.clicked.connect(lambda _=False, m=mode: self.set_view_mode(m))
@@ -891,7 +892,7 @@ class ProjectPage(QWidget):
         column = QVBoxLayout(panel)
         column.setContentsMargins(20, 20, 20, 16)
         column.setSpacing(10)
-        self.fit_button = _panel_button("Ver o gráfico inteiro", "0")
+        self.fit_button = _panel_button("Ver o gráfico inteiro", "0", show_key=False)
         self.fit_button.clicked.connect(self.chart_view.fit)
         column.addWidget(self.fit_button)
         column.addWidget(self.color_cards, 1)
@@ -1047,12 +1048,14 @@ def _icon_button(icon: str, text: str, keys: str) -> QPushButton:
     return button
 
 
-def _panel_button(text: str, key: str) -> QPushButton:
+def _panel_button(text: str, key: str, show_key: bool = True) -> QPushButton:
     """Create a side panel button with its key shown on the right.
 
     Args:
         text: What the button does.
         key: The key that does the same.
+        show_key: Whether to write the key on the button; it is always in the
+            tooltip.
 
     Returns:
         The new button.
@@ -1064,6 +1067,8 @@ def _panel_button(text: str, key: str) -> QPushButton:
     row.setContentsMargins(12, 0, 12, 0)
     row.setSpacing(10)
     for label_text, role in ((text, None), (key, "key")):
+        if role == "key" and not show_key:
+            continue
         label = make_label(label_text, role)
         label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         row.addWidget(label, 1 if role is None else 0)

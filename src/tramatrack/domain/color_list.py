@@ -271,6 +271,25 @@ class ColorList:
         updated = replace(self, choices=(*choices, choice))
         return replace(updated, groups=updated._recounted())
 
+    def accept_doubts(self) -> "ColorList":
+        """Confirm every cell still in doubt with the color the app found.
+
+        Cells already checked keep what the person chose.
+
+        Returns:
+            The list with all the cells in doubt confirmed.
+        """
+        pending = [cell for cell in self.doubtful_cells if not cell.checked]
+        if not pending:
+            return self
+        kept = {(choice.row, choice.col): choice for choice in self.choices}
+        for cell in pending:
+            group = self.groups[cell.group]
+            source = (group.parts or (group,))[0].sources[0]
+            kept[(cell.row, cell.col)] = CellChoice(cell.row, cell.col, source)
+        updated = replace(self, choices=tuple(kept.values()))
+        return replace(updated, groups=updated._recounted())
+
     def _sources(self) -> list[list[int]]:
         """The color found of each cell, or the one the person confirmed."""
         sources = [list(row) for row in self.found.cells]

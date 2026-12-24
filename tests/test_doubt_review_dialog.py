@@ -129,3 +129,22 @@ def test_the_chart_can_be_zoomed_with_buttons(qapp: QApplication) -> None:
     assert not dialog.preview.fitted
     dialog.zoom_buttons.fit_button.click()
     assert dialog.preview.fitted
+
+
+def test_accept_all_confirms_every_cell_with_one_click(qapp: QApplication) -> None:
+    dialog = DoubtReviewDialog(CHART, GRID, ColorList.of(FOUND))
+    lists = [ColorList.of(FOUND)]
+
+    def accept() -> None:
+        lists.append(lists[-1].accept_doubts())
+        dialog.show_colors(lists[-1])
+
+    dialog.all_accepted.connect(accept)
+    dialog.swatches[0].click()  # a test of another color is dropped
+    dialog.accept_all_button.click()
+
+    assert all(cell.checked for cell in lists[-1].doubtful_cells)
+    assert dialog.current == -1
+    assert not dialog.done_box.isHidden()
+    assert dialog.accept_all_button.isHidden()
+    assert dialog.progress.text() == "2 de 2 conferidos"
