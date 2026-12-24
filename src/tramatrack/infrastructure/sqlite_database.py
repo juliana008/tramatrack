@@ -96,6 +96,18 @@ MIGRATIONS: tuple[str, ...] = (
         active_color INTEGER
     );
     """,
+    # 9: embroidery sessions (RF34). seconds is the time without the pauses;
+    # ended_at is the last moment known while the session is open.
+    """
+    CREATE TABLE session (
+        id INTEGER PRIMARY KEY,
+        project_id INTEGER NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+        started_at TEXT NOT NULL,
+        ended_at TEXT NOT NULL,
+        seconds REAL NOT NULL CHECK (seconds >= 0)
+    );
+    CREATE INDEX session_project_id ON session (project_id);
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

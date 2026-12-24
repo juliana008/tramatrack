@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -33,6 +34,7 @@ from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid, GridNotFoundError
 from tramatrack.application.progress import KeepProgress
 from tramatrack.application.projects import ManageProjects
+from tramatrack.application.sessions import TimeSession
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
@@ -57,6 +59,9 @@ from tramatrack.ui.style import STYLE_SHEET
 
 VIEW_SAVE_DELAY_MS = 500
 """How long the zoom and position must rest before they are saved."""
+
+SESSION_SAVE_INTERVAL_MS = 60_000
+"""How often the time of the open session is saved, in case of a crash."""
 
 SIDEBAR_SCREENS = frozenset(
     {Screen.PROJECTS, Screen.THREADS, Screen.TRASH, Screen.SETTINGS, Screen.HELP}
@@ -84,6 +89,7 @@ class MainWindow(QMainWindow):
         chart_opener: OpenChart | None = None,
         progress_keeper: KeepProgress | None = None,
         view_keeper: KeepViewState | None = None,
+        session_timer: TimeSession | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -114,6 +120,8 @@ class MainWindow(QMainWindow):
             view_keeper: Use case that loads and saves the view mode, zoom,
                 position and active color of each project. Without it the
                 view is not restored.
+            session_timer: Use case that times the embroidery session while a
+                project is open. Without it no session is recorded.
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
@@ -179,6 +187,10 @@ class MainWindow(QMainWindow):
         self._view_save_timer.setSingleShot(True)
         self._view_save_timer.setInterval(VIEW_SAVE_DELAY_MS)
         self._view_save_timer.timeout.connect(self._save_view)
+        self._session_timer = session_timer
+        self._session_save_timer = QTimer(self)
+        self._session_save_timer.setInterval(SESSION_SAVE_INTERVAL_MS)
+        self._session_save_timer.timeout.connect(self._save_session)
         self.chart: StitchChart | None = None
         self._project: Project | None = None
         self._projects_presenter: ProjectsPresenter | None = None
@@ -238,6 +250,38 @@ class MainWindow(QMainWindow):
             self.project_page.show_chart(self.chart, progress, view)
         finally:
             self._view_loading = False
+        self._start_session()
+
+    def _open_area(self, screen: Screen) -> None:
+        """Open an area from the sidebar, which leaves the open project."""
+        self._end_session()
+        self.show_screen(screen)
+
+    def _start_session(self) -> None:
+        """Start timing the project just opened, when it has a chart."""
+        self._end_session()
+        if self._session_timer is None or self._project is None or self.chart is None:
+            return
+        try:
+            self._session_timer.start(self._project.id)
+        except sqlite3.Error:
+            return
+        self._session_save_timer.start()
+
+    def _save_session(self) -> None:
+        """Save the time so far; a failure is tried again a minute later."""
+        if self._session_timer is None:
+            return
+        with suppress(sqlite3.Error):
+            self._session_timer.save()
+
+    def _end_session(self) -> None:
+        """End the session of the project being left, if there is one."""
+        self._session_save_timer.stop()
+        if self._session_timer is None:
+            return
+        with suppress(sqlite3.Error):
+            self._session_timer.end()
 
     def _view_changed(self) -> None:
         """Save the view soon, once the zoom or scrolling settles."""
@@ -260,13 +304,14 @@ class MainWindow(QMainWindow):
             return
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt name)
-        """Save the view before the window closes.
+        """Save the view and end the session before the window closes.
 
         Args:
             event: The close event.
         """
         if self._view_save_timer.isActive():
             self._save_view()
+        self._end_session()
         super().closeEvent(event)
 
     def _save_progress(self) -> None:
@@ -315,6 +360,7 @@ class MainWindow(QMainWindow):
             self._projects_presenter.refresh()
         self.show_screen(Screen.PROJECT)
         self.project_page.show_chart(chart)
+        self._start_session()
 
     def _edit_credit(self) -> None:
         if self._projects is None or self._project is None:
@@ -329,6 +375,7 @@ class MainWindow(QMainWindow):
         self.project_page.show_project(self._project.name, self._project.designer)
 
     def _back_to_projects(self) -> None:
+        self._end_session()
         if self._view_save_timer.isActive():
             self._save_view()
         if self._projects_presenter is not None:
@@ -625,7 +672,7 @@ class MainWindow(QMainWindow):
         self.threads_page.set_back_visible(True)
 
     def _connect(self) -> None:
-        self.sidebar.area_selected.connect(self.show_screen)
+        self.sidebar.area_selected.connect(self._open_area)
         self.projects_page.choose_file_button.clicked.connect(self._open_import)
         self.projects_page.import_button.clicked.connect(self._open_import)
         self.import_wizard.closed.connect(self._back_to_projects)

@@ -1,0 +1,71 @@
+"""Use case to time the embroidery sessions of the projects (RF34)."""
+
+from collections.abc import Callable
+from datetime import datetime
+
+from tramatrack.application.ports import SessionRepository
+from tramatrack.application.projects import utc_now
+from tramatrack.domain.session import EmbroiderySession
+
+
+class TimeSession:
+    """Keep the session of the open project; only one is open at a time."""
+
+    def __init__(
+        self,
+        repository: SessionRepository,
+        clock: Callable[[], datetime] = utc_now,
+    ) -> None:
+        """Build the use case.
+
+        Args:
+            repository: Where the sessions are saved.
+            clock: Tells the current time.
+        """
+        self._repository = repository
+        self._clock = clock
+        self._id: int | None = None
+        self._session: EmbroiderySession | None = None
+
+    @property
+    def current(self) -> EmbroiderySession | None:
+        """The session of the open project, or None when no project is open."""
+        return self._session
+
+    def start(self, project_id: int) -> None:
+        """Start a session when a project opens, ending any earlier one.
+
+        Args:
+            project_id: Identifier of the project.
+        """
+        self.end()
+        session = EmbroiderySession.start(self._clock())
+        self._id = self._repository.add(project_id, session)
+        self._session = session
+
+    def pause(self) -> None:
+        """Pause the current session, if there is one."""
+        if self._session is not None:
+            self._keep(self._session.pause(self._clock()))
+
+    def resume(self) -> None:
+        """Resume the current session, if there is one."""
+        if self._session is not None:
+            self._keep(self._session.resume(self._clock()))
+
+    def save(self) -> None:
+        """Save the time so far, so a crash loses little of the session."""
+        if self._session is not None:
+            self._keep(self._session.reach(self._clock()))
+
+    def end(self) -> None:
+        """End the current session, if there is one, when its project closes."""
+        session, session_id = self._session, self._id
+        self._session = self._id = None
+        if session is not None and session_id is not None:
+            self._repository.update(session_id, session.pause(self._clock()))
+
+    def _keep(self, session: EmbroiderySession) -> None:
+        self._session = session
+        if self._id is not None:
+            self._repository.update(self._id, session)
