@@ -27,6 +27,7 @@ from tramatrack.application.grid_detection import (
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.domain.colors import Sensitivity
+from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.grid_size_hint import GridSizeHint
 from tramatrack.domain.threads import Thread
@@ -803,6 +804,9 @@ def test_creating_the_project_saves_the_chart_and_reopens_it(
         assert wizard.folder_box.currentText() != NEW_FOLDER_ITEM
         wizard.name_edit.setText("Enfeite gótico")
         wizard.folder_box.setCurrentIndex(wizard.folder_box.findData(natal.id))
+        assert wizard.fabric_chooser.setup() == FabricSetup(14, 2)
+        wizard.fabric_chooser.count_buttons[16].click()
+        wizard.fabric_chooser.strand_buttons[3].click()
         wizard.next_button.click()
 
         assert window.current_screen is Screen.PROJECT
@@ -815,6 +819,8 @@ def test_creating_the_project_saves_the_chart_and_reopens_it(
         window._open_project(window._project.id)  # type: ignore[union-attr]
         assert window.chart == saved
         assert window.project_page.chart_view.chart == saved
+        assert window._project is not None
+        assert window._project.fabric_setup == FabricSetup(16, 3)
         stored = data.project_chart_path(window._project.id)  # type: ignore[union-attr]
         assert (stored / "meu grafico.png").is_file()
     window.deleteLater()

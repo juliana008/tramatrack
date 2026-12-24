@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from tramatrack.application.projects import ProjectSummary
 from tramatrack.domain.project import ProjectStatus
 from tramatrack.ui.chart_preview import ChartPreview, Thumbnail
+from tramatrack.ui.fabric_chooser import DIALOG_TITLE
 from tramatrack.ui.folder_column import RENAME_HINT, NameEditor
 from tramatrack.ui.widgets import make_button, make_label
 
@@ -79,6 +80,9 @@ class ProjectCard(QFrame):
 
     backup_requested = Signal(int)
     """Emitted with the project identifier to export a backup of it."""
+
+    fabric_requested = Signal(int)
+    """Emitted with the project identifier to change its fabric and strands."""
 
     def __init__(
         self,
@@ -227,6 +231,9 @@ class ProjectCard(QFrame):
         )
         menu.addAction(f"{MOVE_TO_FOLDER} ›").triggered.connect(
             lambda: self._swap_menu("move")
+        )
+        menu.addAction(DIALOG_TITLE).triggered.connect(
+            lambda: self.fabric_requested.emit(self.project_id)
         )
         if self._status == ProjectStatus.IN_PROGRESS:
             menu.addAction("Pausar").triggered.connect(

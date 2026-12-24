@@ -9,6 +9,7 @@ from PySide6.QtGui import QKeyEvent, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
+    QDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -27,6 +28,7 @@ from tramatrack.application.chart_import import ChartImage
 from tramatrack.application.projects import ProjectSummary
 from tramatrack.domain.color_list import ColorList
 from tramatrack.domain.colors import Sensitivity
+from tramatrack.domain.fabric_setup import DEFAULT_FABRIC_SETUP, FabricSetup
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.grid_size_hint import GridSizeHint
 from tramatrack.domain.progress import StitchProgress
@@ -37,6 +39,7 @@ from tramatrack.ui.chart_preview import ChartPreview, Thumbnail
 from tramatrack.ui.chart_view import ChartView, ViewMode, hover_text
 from tramatrack.ui.color_cards import ColorCards
 from tramatrack.ui.color_step import ColorStep
+from tramatrack.ui.fabric_chooser import FabricChooser, FabricDialog
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
 from tramatrack.ui.project_card import ProjectCard
@@ -127,6 +130,9 @@ class ProjectsPage(_Page):
 
     backup_requested = Signal(int)
     """Emitted with a project identifier to export a backup of it."""
+
+    fabric_requested = Signal(int)
+    """Emitted with a project identifier to change its fabric and strands."""
 
     filters_changed = Signal(str, object)
     """Emitted with the search text and a ProjectStatus, or None for all."""
@@ -264,6 +270,20 @@ class ProjectsPage(_Page):
             return True
         return False if clicked is over else None
 
+    def ask_fabric_setup(self, current: FabricSetup) -> FabricSetup | None:
+        """Ask for the fabric and strands of a project.
+
+        Args:
+            current: What the project uses now.
+
+        Returns:
+            The choice, or None when the person gives up.
+        """
+        dialog = FabricDialog(current, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return dialog.chooser.setup()
+
     def search_text(self) -> str:
         """Return what is typed in the search field."""
         return self.search_field.text()
@@ -370,6 +390,7 @@ class ProjectsPage(_Page):
             card.pause_requested.connect(self.pause_requested)
             card.resume_requested.connect(self.resume_requested)
             card.backup_requested.connect(self.backup_requested)
+            card.fabric_requested.connect(self.fabric_requested)
             self.cards.append(card)
         self._grid = grid
         self.columns = 0
@@ -719,7 +740,10 @@ class ImportWizard(QWidget):
         if self.step == 0:
             ready = self._grid_ready
         elif self.step == self.pages.count() - 1:
-            ready = bool(self.name_edit.text().strip())
+            ready = (
+                bool(self.name_edit.text().strip())
+                and self.fabric_chooser.setup() is not None
+            )
         else:
             ready = True
         self.next_button.setEnabled(ready)
@@ -744,6 +768,9 @@ class ImportWizard(QWidget):
         self.folder_box.activated.connect(self._folder_picked)
         self._folder_index = 0
         layout.addWidget(self.folder_box)
+        self.fabric_chooser = FabricChooser()
+        self.fabric_chooser.changed.connect(self._update_next)
+        layout.addWidget(self.fabric_chooser)
         layout.addWidget(make_label("Prévia do bordado"))
         self.details_preview = Thumbnail()
         self.details_preview.setMaximumWidth(400)
@@ -752,7 +779,11 @@ class ImportWizard(QWidget):
         return page
 
     def show_project_details(
-        self, name: str, folders: list[tuple[int | None, str]], folder_id: int | None
+        self,
+        name: str,
+        folders: list[tuple[int | None, str]],
+        folder_id: int | None,
+        fabric_setup: FabricSetup = DEFAULT_FABRIC_SETUP,
     ) -> None:
         """Fill the last step with a suggested name and the folders to choose.
 
@@ -761,7 +792,9 @@ class ImportWizard(QWidget):
             folders: Folders to choose from, as identifier and name. None is
                 the identifier of "Sem pasta".
             folder_id: Folder selected at first, or None for none.
+            fabric_setup: Fabric and strands marked at first.
         """
+        self.fabric_chooser.set_setup(fabric_setup)
         self.name_edit.setText(name)
         self.show_folders(folders, folder_id)
         self._update_next()
