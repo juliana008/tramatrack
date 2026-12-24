@@ -1,5 +1,6 @@
 """Application entry point."""
 
+import ctypes
 import sys
 
 from PySide6.QtWidgets import QApplication
@@ -37,6 +38,7 @@ from tramatrack.infrastructure.sqlite_view_state_repository import (
     SqliteViewStateRepository,
 )
 from tramatrack.infrastructure.zip_backup_archive import ZipBackupArchive
+from tramatrack.ui.logo import app_icon
 from tramatrack.ui.main_window import MainWindow
 
 
@@ -45,6 +47,10 @@ def main() -> None:
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(sys.argv)
     app.setApplicationName("TramaTrack")
+    if sys.platform == "win32":
+        # Without an id of its own, the taskbar shows the icon of Python.
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("TramaTrack")
+    app.setWindowIcon(app_icon())
     data_folder = DataFolder.default()
     with Database.open(data_folder.database_path) as database:
         project_repository = SqliteProjectRepository(database)

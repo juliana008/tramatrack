@@ -50,6 +50,7 @@ from tramatrack.ui.credit_dialog import CreditDialog
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
 from tramatrack.ui.history_page import HistoryPage
+from tramatrack.ui.logo import app_icon
 from tramatrack.ui.projects_presenter import ProjectsPresenter
 from tramatrack.ui.responsive import MINIMUM_WINDOW, NARROW_PAGE
 from tramatrack.ui.screens import (
@@ -146,6 +147,7 @@ class MainWindow(QMainWindow):
         """
         super().__init__()
         self.setWindowTitle("TramaTrack")
+        self.setWindowIcon(app_icon())
         self.setStyleSheet(STYLE_SHEET)
         self.resize(1366, 768)
         self.setMinimumSize(MINIMUM_WINDOW)

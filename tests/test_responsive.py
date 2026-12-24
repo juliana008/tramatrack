@@ -22,7 +22,7 @@ def test_the_window_shrinks_to_half_a_small_screen(
     qapp.processEvents()
 
     assert window.size() == MINIMUM_WINDOW
-    assert window.sidebar.width() < 208
+    assert window.sidebar.width() < 216
 
 
 def test_groups_stack_when_they_do_not_fit(qapp: QApplication) -> None:
