@@ -7,6 +7,7 @@ from typing import Protocol
 
 from tramatrack.domain.folder import Folder
 from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
+from tramatrack.domain.session import EmbroiderySession
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.domain.view_state import ViewState
 
@@ -307,5 +308,41 @@ class ViewStateRepository(Protocol):
         Args:
             project_id: Identifier of the project.
             state: The state to keep.
+        """
+        ...
+
+
+class SessionRepository(Protocol):
+    """Where the embroidery sessions of each project are saved."""
+
+    def add(self, project_id: int, session: EmbroiderySession) -> int:
+        """Save a new session.
+
+        Args:
+            project_id: Identifier of the project.
+            session: The session that started.
+
+        Returns:
+            The identifier of the session.
+        """
+        ...
+
+    def update(self, session_id: int, session: EmbroiderySession) -> None:
+        """Save the time and the end a session has reached.
+
+        Args:
+            session_id: Identifier of the session.
+            session: The session as it is now.
+        """
+        ...
+
+    def list(self, project_id: int) -> list[EmbroiderySession]:
+        """Return the sessions of a project, oldest first.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Returns:
+            The sessions as last saved, with the time not running.
         """
         ...
