@@ -535,6 +535,26 @@ def test_both_charts_scroll_and_highlight_the_same_session(
     assert curve.value() == bars.value() == bars.maximum()
 
 
+def test_the_percent_chart_goes_from_0_to_100(qapp: QApplication) -> None:
+    sessions = tuple(
+        EmbroiderySession(NOW, NOW, counted=minutes(1), stitches={0: 21})
+        for _ in range(2)
+    )
+    page = HistoryPage()
+    page.resize(1366, 768)
+    page.show()
+
+    page.show_history(
+        "Flor", SessionHistory(sessions), NOW.date(), UTC, StitchCount(84, 420)
+    )
+
+    chart = page.percent_chart
+    assert [value.stitches for value in chart.values] == [15, 20]
+    assert chart.height_of(100) < chart.height_of(50) < chart.height_of(0)
+    assert page.share_label.text() == f"Até {NOW:%d/%m}: 20%"
+    assert not chart.grab().isNull()
+
+
 def test_an_empty_history_has_no_bars(qapp: QApplication) -> None:
     page = HistoryPage()
 

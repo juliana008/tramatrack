@@ -21,6 +21,7 @@ from tramatrack.ui.history_chart import (
     PLOT_HEIGHT,
     WIDTH,
     HistoryChart,
+    PercentChart,
     ProgressChart,
     SessionChart,
     SessionValue,
@@ -66,6 +67,7 @@ class HistoryPage(QWidget):
         layout.addWidget(self.scroll_area, 1)
         self._hover_texts: list[str] = []
         self._progress_texts: list[str] = []
+        self._share_texts: list[str] = []
         self._link_charts()
         self.show_history("", SessionHistory(), date.today())
 
@@ -121,17 +123,36 @@ class HistoryPage(QWidget):
         section.addWidget(_title("Progresso do projeto", self.total_label))
         section.addWidget(self.progress_chart)
         column.addWidget(self.progress_section)
+        self.percent_section = QWidget()
+        section = QVBoxLayout(self.percent_section)
+        section.setContentsMargins(0, 0, 0, 0)
+        section.setSpacing(10)
+        self.percent_chart = PercentChart()
+        self.percent_chart.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.percent_chart.setFixedHeight(PLOT_HEIGHT)
+        self.share_label = make_label("", "muted")
+        section.addWidget(_title("Porcentagem concluída", self.share_label))
+        section.addWidget(self.percent_chart)
+        column.addWidget(self.percent_section)
         column.addStretch(1)
         return column
 
     def _link_charts(self) -> None:
-        """Make both charts scroll and highlight the same session together."""
-        charts: tuple[HistoryChart, HistoryChart] = (self.chart, self.progress_chart)
-        for chart, other in (charts, charts[::-1]):
-            chart.horizontalScrollBar().valueChanged.connect(
-                other.horizontalScrollBar().setValue
-            )
+        """Make the charts scroll and highlight the same session together."""
+        charts: tuple[HistoryChart, ...] = (
+            self.chart,
+            self.progress_chart,
+            self.percent_chart,
+        )
+        for chart in charts:
             chart.hovered.connect(self._show_session)
+            for other in charts:
+                if other is not chart:
+                    chart.horizontalScrollBar().valueChanged.connect(
+                        other.horizontalScrollBar().setValue
+                    )
 
     def _build_summary(self) -> QFrame:
         panel = QFrame()
@@ -235,6 +256,7 @@ class HistoryPage(QWidget):
         self.chart.set_values(bars)
         self.session_label.setText("")
         self.total_label.setText("")
+        self.share_label.setText("")
         if bars:
             self._show_session(len(bars) - 1)
         self.average_label.setText(stitches_text(history.average_stitches))
@@ -257,9 +279,12 @@ class HistoryPage(QWidget):
         progress: StitchCount | None,
     ) -> None:
         self.progress_section.setVisible(progress is not None)
+        self.percent_section.setVisible(progress is not None)
         if progress is None:
             self._progress_texts = []
+            self._share_texts = []
             self.progress_chart.set_values(())
+            self.percent_chart.set_values(())
             return
         totals = [
             StitchCount(done, progress.total)
@@ -273,6 +298,16 @@ class HistoryPage(QWidget):
         self.progress_chart.set_values(
             [
                 SessionValue(day, count.done)
+                for day, count in zip(days, totals, strict=True)
+            ]
+        )
+        self._share_texts = [
+            f"Até {day}: {count.percent}%"
+            for day, count in zip(days, totals, strict=True)
+        ]
+        self.percent_chart.set_values(
+            [
+                SessionValue(day, count.percent)
                 for day, count in zip(days, totals, strict=True)
             ]
         )
@@ -306,12 +341,14 @@ class HistoryPage(QWidget):
             self._recent_widgets.append(widget)
 
     def _show_session(self, index: int) -> None:
-        """Highlight a session on both charts and describe it above them."""
+        """Highlight a session on every chart and describe it above them."""
         self.chart.highlight(index)
         self.session_label.setText(self._hover_texts[index])
         if self._progress_texts:
             self.progress_chart.highlight(index)
             self.total_label.setText(self._progress_texts[index])
+            self.percent_chart.highlight(index)
+            self.share_label.setText(self._share_texts[index])
 
 
 def _title(heading: str, detail: QLabel) -> QWidget:
