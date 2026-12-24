@@ -266,10 +266,12 @@ class MainWindow(QMainWindow):
         if self._session_timer is not None and self._project is not None:
             with suppress(sqlite3.Error):
                 history = self._session_timer.history(self._project.id)
+        progress = self.project_page.chart_view.progress
         self.history_page.show_history(
             "" if self._project is None else self._project.name,
             history,
             date.today(),
+            progress=None if progress is None else progress.count_all(),
         )
         self.show_screen(Screen.HISTORY)
 

@@ -1,10 +1,19 @@
-"""History page of one project, from the approved prototype (RF36)."""
+"""History page of one project, from the approved prototype (RF36, RF37)."""
 
 from datetime import date, tzinfo
 
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QVBoxLayout,
+    QWidget,
+)
 
 from tramatrack.domain.history import SessionHistory
+from tramatrack.domain.progress import StitchCount
 from tramatrack.ui.history_chart import WIDTH, SessionBar, SessionChart
 from tramatrack.ui.session_popup import stitches_text, time_text
 from tramatrack.ui.widgets import make_button, make_label
@@ -14,7 +23,7 @@ RECENT_SESSIONS = 4
 
 
 class HistoryPage(QWidget):
-    """Stitches of each session, their average and the time embroidering."""
+    """Progress of the project and what was done in each session."""
 
     def __init__(self) -> None:
         """Build the empty page."""
@@ -74,21 +83,25 @@ class HistoryPage(QWidget):
         column = QVBoxLayout(panel)
         column.setContentsMargins(28, 26, 28, 26)
         column.setSpacing(18)
+        column.addWidget(self._build_progress())
         facts = QVBoxLayout()
         facts.setSpacing(0)
         facts.addWidget(_line())
+        self.missing_row = QWidget()
+        missing = QVBoxLayout(self.missing_row)
+        missing.setContentsMargins(0, 0, 0, 0)
+        missing.setSpacing(0)
+        self.missing_label = make_label("", "fact")
+        missing.addLayout(_fact("Faltam", self.missing_label))
+        missing.addWidget(_line())
+        facts.addWidget(self.missing_row)
         self.average_label = make_label("", "fact")
         self.time_label = make_label("", "fact")
         for name, value in (
             ("Média por sessão", self.average_label),
             ("Tempo bordando", self.time_label),
         ):
-            row = QHBoxLayout()
-            row.setContentsMargins(0, 11, 0, 11)
-            row.addWidget(make_label(name, "muted"))
-            row.addStretch(1)
-            row.addWidget(value)
-            facts.addLayout(row)
+            facts.addLayout(_fact(name, value))
             facts.addWidget(_line())
         column.addLayout(facts)
         recent = QVBoxLayout()
@@ -104,12 +117,38 @@ class HistoryPage(QWidget):
         self._recent_widgets: list[QWidget] = []
         return panel
 
+    def _build_progress(self) -> QWidget:
+        """Block "Progresso": percent, bar and stitches done."""
+        self.progress_block = QWidget()
+        column = QVBoxLayout(self.progress_block)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        column.addWidget(make_label("PROGRESSO", "key"))
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.percent_label = make_label("", "big")
+        row.addWidget(self.percent_label, 0, Qt.AlignmentFlag.AlignBottom)
+        done = make_label("concluído", "muted")
+        done.setContentsMargins(0, 0, 0, 8)
+        row.addWidget(done, 0, Qt.AlignmentFlag.AlignBottom)
+        row.addStretch(1)
+        column.addLayout(row)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(8)
+        self.progress_bar.setRange(0, 100)
+        column.addWidget(self.progress_bar)
+        self.done_label = make_label("")
+        column.addWidget(self.done_label)
+        return self.progress_block
+
     def show_history(
         self,
         name: str,
         history: SessionHistory,
         today: date,
         zone: tzinfo | None = None,
+        progress: StitchCount | None = None,
     ) -> None:
         """Show the history of a project.
 
@@ -118,7 +157,10 @@ class HistoryPage(QWidget):
             history: Sessions of the project.
             today: The current date, to mark the sessions of today.
             zone: Time zone of the dates; the one of the computer by default.
+            progress: Stitches done on the chart; None without a chart, which
+                hides "Progresso" and "Faltam".
         """
+        self._show_progress(progress)
         self.title_label.setText(f"{name} · Histórico")
         sessions = history.with_stitches
         days = [session.started_at.astimezone(zone).date() for session in sessions]
@@ -145,6 +187,16 @@ class HistoryPage(QWidget):
             ][-RECENT_SESSIONS:][::-1]
         )
 
+    def _show_progress(self, progress: StitchCount | None) -> None:
+        self.progress_block.setVisible(progress is not None)
+        self.missing_row.setVisible(progress is not None)
+        if progress is None:
+            return
+        self.percent_label.setText(f"{progress.percent}%")
+        self.progress_bar.setValue(progress.percent)
+        self.done_label.setText(f"{progress.done} de {stitches_text(progress.total)}")
+        self.missing_label.setText(stitches_text(progress.missing))
+
     def _show_recent(self, rows: list[tuple[str, str, str]]) -> None:
         for widget in self._recent_widgets:
             widget.hide()
@@ -165,6 +217,16 @@ class HistoryPage(QWidget):
 
     def _describe(self, index: int) -> None:
         self.session_label.setText(self._hover_texts[index])
+
+
+def _fact(name: str, value: QLabel) -> QHBoxLayout:
+    """One line of the summary: the name and, on the right, the value."""
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 11, 0, 11)
+    row.addWidget(make_label(name, "muted"))
+    row.addStretch(1)
+    row.addWidget(value)
+    return row
 
 
 def _line() -> QFrame:

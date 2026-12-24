@@ -14,6 +14,7 @@ from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.history import SessionHistory
+from tramatrack.domain.progress import StitchCount
 from tramatrack.domain.session import EmbroiderySession
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.infrastructure.data_folder import DataFolder
@@ -489,6 +490,32 @@ def test_the_history_button_shows_the_open_session(window: MainWindow) -> None:
     assert window.current_screen is Screen.HISTORY
     assert [bar.stitches for bar in window.history_page.chart.bars] == [1]
     assert window.history_page.time_label.text() == "7 min"
+    progress = window.project_page.chart_view.progress
+    assert progress is not None
+    total = progress.count_all().total
+    assert window.history_page.done_label.text() == f"1 de {total} pontos"
+
+
+def test_the_summary_shows_the_stitches_of_the_chart_and_the_missing_ones(
+    qapp: QApplication,
+) -> None:
+    page = HistoryPage()
+
+    page.show_history("Flor", SessionHistory(), NOW.date(), UTC, StitchCount(68, 420))
+
+    assert page.percent_label.text() == "16%"
+    assert page.progress_bar.value() == 16
+    assert page.done_label.text() == "68 de 420 pontos"
+    assert page.missing_label.text() == "352 pontos"
+    assert not page.progress_block.isHidden()
+    assert not page.missing_row.isHidden()
+
+
+def test_the_summary_has_no_progress_without_a_chart(qapp: QApplication) -> None:
+    page = HistoryPage()
+
+    assert page.progress_block.isHidden()
+    assert page.missing_row.isHidden()
 
 
 @pytest.mark.parametrize(

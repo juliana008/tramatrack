@@ -533,6 +533,10 @@ QLabel[role="footer"] {{
     color: {MUTED};
     font-size: 14px;
 }}
+QLabel[role="big"] {{
+    font-size: 52px;
+    font-weight: 700;
+}}
 QLabel[role="fact"] {{
     font-size: 19px;
     font-weight: 700;
