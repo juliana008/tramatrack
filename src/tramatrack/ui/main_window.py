@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QMainWindow,
     QMessageBox,
     QStackedWidget,
@@ -40,6 +41,11 @@ from tramatrack.application.sessions import TimeSession
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
+from tramatrack.domain.folder import (
+    DuplicateFolderNameError,
+    InvalidFolderNameError,
+    same_folder_name,
+)
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.history import SessionHistory
 from tramatrack.domain.project import InvalidProjectNameError, Project
@@ -107,6 +113,7 @@ class MainWindow(QMainWindow):
         backups: ManageBackups | None = None,
         choose_backup_target: Callable[[str], Path | None] | None = None,
         choose_backup: Callable[[], Path | None] | None = None,
+        ask_folder_name: Callable[[], str | None] | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -145,8 +152,12 @@ class MainWindow(QMainWindow):
                 suggested name. Defaults to the system file dialog.
             choose_backup: Asks for the backup to import. Defaults to the
                 system file dialog.
+            ask_folder_name: Asks the name of a folder created during the
+                import, or returns None when they cancel. Defaults to an
+                input dialog.
         """
         super().__init__()
+        self._ask_folder_name = ask_folder_name or self._folder_name_dialog
         self.setWindowTitle("TramaTrack")
         self.setWindowIcon(app_icon())
         app = QApplication.instance()
@@ -484,20 +495,49 @@ class MainWindow(QMainWindow):
 
     def _show_details(self) -> None:
         """Fill the last import step with a name and the folders to choose."""
-        folders: list[tuple[int | None, str]] = [(None, "Sem pasta")]
-        if self._folders is not None:
-            folders = [
-                (count.folder.id, count.folder.name)
-                for count in self._folders.overview().folders
-            ] + folders
         name = self.imported_path.stem if self.imported_path is not None else ""
-        self.import_wizard.show_project_details(name, folders, None)
+        self.import_wizard.show_project_details(name, self._folder_choices(), None)
         grid, colors = self._read_grid, self.color_list
         self.import_wizard.details_preview.set_preview(
             None
             if grid is None or colors is None
             else ChartPreview(StitchChart.from_color_list(grid, colors))
         )
+
+    def _folder_choices(self) -> list[tuple[int | None, str]]:
+        folders: list[tuple[int | None, str]] = [(None, "Sem pasta")]
+        if self._folders is not None:
+            folders = [
+                (count.folder.id, count.folder.name)
+                for count in self._folders.overview().folders
+            ] + folders
+        return folders
+
+    def _folder_name_dialog(self) -> str | None:
+        name, accepted = QInputDialog.getText(self, "Nova pasta", "Nome da pasta:")
+        return name if accepted else None
+
+    def _new_folder_in_import(self) -> None:
+        """Create a folder without leaving the import, and choose it."""
+        if self._folders is None:
+            return
+        name = self._ask_folder_name()
+        if name is None:
+            return
+        try:
+            folder = self._folders.create(name)
+        except InvalidFolderNameError:
+            return
+        except DuplicateFolderNameError:
+            # The folder the person wants already exists: choose it.
+            folder = next(
+                count.folder
+                for count in self._folders.overview().folders
+                if same_folder_name(count.folder.name, name)
+            )
+        self.import_wizard.show_folders(self._folder_choices(), folder.id)
+        if self._projects_presenter is not None:
+            self._projects_presenter.refresh()
 
     def _create_project(self) -> None:
         """Create the project with the chart the person confirmed."""
@@ -856,6 +896,7 @@ class MainWindow(QMainWindow):
         self.import_wizard.colors_undo_requested.connect(self._undo_colors)
         self.import_wizard.review_requested.connect(self._review_doubts)
         self.import_wizard.details_requested.connect(self._show_details)
+        self.import_wizard.new_folder_requested.connect(self._new_folder_in_import)
         self.import_wizard.finished.connect(self._create_project)
         self.project_page.projects_button.clicked.connect(self._back_to_projects)
         self.project_page.chart_view.marked.connect(self._save_progress)

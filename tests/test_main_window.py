@@ -42,7 +42,7 @@ from tramatrack.infrastructure.sqlite_project_repository import (
 )
 from tramatrack.ui.color_step import COL_SPLIT, COL_SYMBOL
 from tramatrack.ui.main_window import MainWindow
-from tramatrack.ui.screens import ImportWizard, Screen
+from tramatrack.ui.screens import NEW_FOLDER_ITEM, ImportWizard, Screen
 
 
 @pytest.fixture
@@ -750,7 +750,8 @@ def test_creating_the_project_saves_the_chart_and_reopens_it(
 
         assert wizard.step == 2
         assert wizard.name_edit.text() == "meu grafico"
-        assert wizard.folder_box.itemText(wizard.folder_box.count() - 1) == "Sem pasta"
+        assert wizard.folder_box.itemText(wizard.folder_box.count() - 2) == "Sem pasta"
+        assert wizard.folder_box.currentText() != NEW_FOLDER_ITEM
         wizard.name_edit.setText("Enfeite gótico")
         wizard.folder_box.setCurrentIndex(wizard.folder_box.findData(natal.id))
         wizard.next_button.click()

@@ -57,6 +57,10 @@ MAX_GRID_SIDE = 500
 """Largest number of columns or rows the person may type."""
 
 
+NEW_FOLDER_ITEM = "+ Nova pasta…"
+_NEW_FOLDER = "new-folder"
+
+
 class Screen(StrEnum):
     """Every screen the main window can show."""
 
@@ -467,6 +471,8 @@ class ImportWizard(QWidget):
     """Emitted when the person asks to check the cells in doubt (RF53)."""
 
     details_requested = Signal()
+    new_folder_requested = Signal()
+    """Emitted when the person picks "+ Nova pasta…" in the last step."""
     """Emitted when the person leaves the Cores step for the last step."""
 
     def __init__(self) -> None:
@@ -749,6 +755,8 @@ class ImportWizard(QWidget):
         self.folder_box = QComboBox()
         self.folder_box.setAccessibleName("Pasta")
         self.folder_box.setMaximumWidth(560)
+        self.folder_box.activated.connect(self._folder_picked)
+        self._folder_index = 0
         layout.addWidget(self.folder_box)
         layout.addWidget(make_label("Prévia do bordado"))
         self.details_preview = Thumbnail()
@@ -769,12 +777,33 @@ class ImportWizard(QWidget):
             folder_id: Folder selected at first, or None for none.
         """
         self.name_edit.setText(name)
+        self.show_folders(folders, folder_id)
+        self._update_next()
+
+    def show_folders(
+        self, folders: list[tuple[int | None, str]], folder_id: int | None
+    ) -> None:
+        """Fill the folder list of the last step, keeping the name typed.
+
+        Args:
+            folders: Folders to choose from, as identifier and name.
+            folder_id: Folder selected, or None.
+        """
         self.folder_box.clear()
         for identifier, label in folders:
             self.folder_box.addItem(label, identifier)
+        self.folder_box.addItem(NEW_FOLDER_ITEM, _NEW_FOLDER)
         index = self.folder_box.findData(folder_id)
-        self.folder_box.setCurrentIndex(max(index, 0))
-        self._update_next()
+        self._folder_index = max(index, 0)
+        self.folder_box.setCurrentIndex(self._folder_index)
+
+    def _folder_picked(self, index: int) -> None:
+        if self.folder_box.itemData(index) != _NEW_FOLDER:
+            self._folder_index = index
+            return
+        # The item is an action, not a folder: go back to the folder chosen.
+        self.folder_box.setCurrentIndex(self._folder_index)
+        self.new_folder_requested.emit()
 
     @property
     def project_name(self) -> str:
