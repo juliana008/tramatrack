@@ -38,6 +38,7 @@ from tramatrack.application.grid_detection import DetectGrid, GridNotFoundError
 from tramatrack.application.progress import KeepProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
+from tramatrack.application.settings import ManageSettings, TextSize
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
@@ -55,6 +56,7 @@ from tramatrack.ui.chart_preview import ChartPreview, ChartPreviews
 from tramatrack.ui.credit_dialog import CreditDialog
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
+from tramatrack.ui.help_page import HelpPage
 from tramatrack.ui.history_page import HistoryPage
 from tramatrack.ui.logo import app_icon
 from tramatrack.ui.projects_presenter import ProjectsPresenter
@@ -64,15 +66,17 @@ from tramatrack.ui.screens import (
     ProjectPage,
     ProjectsPage,
     Screen,
-    SimplePage,
     ThreadsPage,
 )
 from tramatrack.ui.settings_page import SettingsPage
 from tramatrack.ui.sidebar import Sidebar
-from tramatrack.ui.style import STYLE_SHEET
+from tramatrack.ui.style import style_sheet
 from tramatrack.ui.theme import apply_light_theme
 from tramatrack.ui.trash_page import TrashPage
 from tramatrack.ui.trash_presenter import TrashPresenter
+from tramatrack.ui.welcome_dialog import WelcomeDialog
+
+TEXT_SCALES = {TextSize.NORMAL: 1.0, TextSize.LARGE: 1.15, TextSize.LARGER: 1.3}
 
 VIEW_SAVE_DELAY_MS = 500
 """How long the zoom and position must rest before they are saved."""
@@ -114,6 +118,8 @@ class MainWindow(QMainWindow):
         choose_backup_target: Callable[[str], Path | None] | None = None,
         choose_backup: Callable[[], Path | None] | None = None,
         ask_folder_name: Callable[[], str | None] | None = None,
+        settings: ManageSettings | None = None,
+        data_folder: Path | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -155,6 +161,10 @@ class MainWindow(QMainWindow):
             ask_folder_name: Asks the name of a folder created during the
                 import, or returns None when they cancel. Defaults to an
                 input dialog.
+            settings: Preferences of the person. Without them nothing is
+                remembered.
+            data_folder: Where the projects are saved, shown in
+                Configurações.
         """
         super().__init__()
         self._ask_folder_name = ask_folder_name or self._folder_name_dialog
@@ -163,7 +173,9 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if isinstance(app, QApplication):
             apply_light_theme(app)
-        self.setStyleSheet(STYLE_SHEET)
+        self._settings = settings
+        size = TextSize.NORMAL if settings is None else settings.text_size()
+        self.setStyleSheet(style_sheet(TEXT_SCALES[size]))
         self.resize(1366, 768)
         self.setMinimumSize(MINIMUM_WINDOW)
 
@@ -175,12 +187,16 @@ class MainWindow(QMainWindow):
         self.history_page = HistoryPage()
         self.trash_page = TrashPage()
         self.settings_page = SettingsPage()
+        self.settings_page.show_text_size(size)
+        if data_folder is not None:
+            self.settings_page.show_data_folder(data_folder)
+        self.help_page = HelpPage()
         self._pages: dict[Screen, QWidget] = {
             Screen.PROJECTS: self.projects_page,
             Screen.THREADS: self.threads_page,
             Screen.TRASH: self.trash_page,
             Screen.SETTINGS: self.settings_page,
-            Screen.HELP: SimplePage("Ajuda"),
+            Screen.HELP: self.help_page,
             Screen.IMPORT: self.import_wizard,
             Screen.PROJECT: self.project_page,
             Screen.HISTORY: self.history_page,
@@ -261,6 +277,23 @@ class MainWindow(QMainWindow):
         )
         self._connect()
         self.show_screen(Screen.PROJECTS)
+
+    def welcome_on_first_run(self) -> None:
+        """Explain how to import, the first time the app is opened."""
+        if self._settings is None or self._settings.welcome_seen():
+            return
+        self._settings.mark_welcome_seen()
+        self.show_welcome()
+
+    def show_welcome(self) -> None:
+        """Explain how to import a chart and start one when asked."""
+        if WelcomeDialog(self).exec() == QDialog.DialogCode.Accepted:
+            self._open_import()
+
+    def _change_text_size(self, size: TextSize) -> None:
+        if self._settings is not None:
+            self._settings.set_text_size(size)
+        self.setStyleSheet(style_sheet(TEXT_SCALES[size]))
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
         """Narrow the sidebar in a small window.
@@ -823,7 +856,7 @@ class MainWindow(QMainWindow):
         if chart is None or grid is None or colors is None:
             return
         dialog = DoubtReviewDialog(chart, grid, colors, self)
-        dialog.setStyleSheet(STYLE_SHEET)
+        dialog.setStyleSheet(self.styleSheet())
         dialog.cell_confirmed.connect(self._choose_cell_color)
         dialog.all_accepted.connect(self._accept_all_doubts)
         dialog.finished.connect(self._review_closed)
@@ -877,6 +910,8 @@ class MainWindow(QMainWindow):
 
     def _connect(self) -> None:
         self.sidebar.area_selected.connect(self._open_area)
+        self.settings_page.text_size_chosen.connect(self._change_text_size)
+        self.help_page.welcome_requested.connect(self.show_welcome)
         self.trash_page.projects_requested.connect(
             lambda: self._open_area(Screen.PROJECTS)
         )

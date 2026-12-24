@@ -1,5 +1,7 @@
 """Colors and Qt style sheet taken from the approved prototype."""
 
+import re
+
 BACKGROUND = "#F6F1E9"
 SIDEBAR = "#EFE8DC"
 SURFACE = "#FBF8F3"
@@ -614,6 +616,15 @@ QAbstractScrollArea#sessionChart QScrollBar::sub-page:horizontal {{
 QFrame#divider {{
     background: {BORDER};
 }}
+QScrollArea#pageScroll, QScrollArea#pageScroll > QWidget > QWidget {{
+    background: transparent;
+}}
+QPushButton[role="choice"]:checked {{
+    background: {FOCUS};
+    border-color: {FOCUS};
+    color: #FFFFFF;
+    font-weight: 700;
+}}
 QFrame#settingsCard {{
     background: #FFFFFF;
     border: 1px solid {BORDER};
@@ -695,3 +706,19 @@ QPushButton[role="toast-close"] {{
     font-size: 18px;
 }}
 """
+
+
+def style_sheet(scale: float = 1.0) -> str:
+    """Return the style sheet with every text size multiplied.
+
+    Args:
+        scale: 1 for the sizes of the prototype.
+
+    Returns:
+        The style sheet.
+    """
+    return re.sub(
+        r"font-size: (\d+)px",
+        lambda match: f"font-size: {round(int(match[1]) * scale)}px",
+        STYLE_SHEET,
+    )

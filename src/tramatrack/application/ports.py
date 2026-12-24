@@ -505,3 +505,27 @@ class BackupArchive(Protocol):
             BackupTooNewError: If a newer version of the application made it.
         """
         ...
+
+
+class SettingsRepository(Protocol):
+    """Saves the preferences of the person as names and values."""
+
+    def get(self, name: str) -> str | None:
+        """Return a preference.
+
+        Args:
+            name: Name of the preference.
+
+        Returns:
+            Its value, or None when it was never saved.
+        """
+        ...
+
+    def set(self, name: str, value: str) -> None:
+        """Save a preference.
+
+        Args:
+            name: Name of the preference.
+            value: New value.
+        """
+        ...
