@@ -58,6 +58,8 @@ AREA_BLUE = QColor("#2F6FB0")
 AREA_FILL = QColor(47, 111, 176, 36)
 """Fill of the area being selected: rgba(47, 111, 176, 0.14)."""
 AREA_LABEL_HEIGHT = 22
+FOCUS_MIN_PX = 12
+"""Smallest side of the ring of the next stitch to do."""
 """Height of the label above the area."""
 GRID_LINE = QColor(0, 0, 0, 140)
 """Thin grid line: black at 55% opacity."""
@@ -349,6 +351,12 @@ class ChartView(QAbstractScrollArea):
         self._active: int | None = None
         self._area: tuple[tuple[int, int], tuple[int, int]] | None = None
         self._area_unmark = False
+        self._focused: tuple[int, int] | None = None
+
+    @property
+    def focused_cell(self) -> tuple[int, int] | None:
+        """The stitch with the ring of "Próximo ponto que falta", if any."""
+        return self._focused
 
     @property
     def selecting_area(self) -> bool:
@@ -455,6 +463,7 @@ class ChartView(QAbstractScrollArea):
         self._mark_from = None
         self._area = None
         self._active = None
+        self._focused = None
         self._rebuild()
         self._set_hovered(None)
         self.fit()
@@ -514,11 +523,40 @@ class ChartView(QAbstractScrollArea):
 
     def fit(self) -> None:
         """Show the whole chart, and keep it in sight on resize."""
+        self._focused = None
         self._fitted = True
         self._pending_center = None
         self._cell = self._fit_cell()
         self._update_bars()
         self.viewport().update()
+        self.view_changed.emit()
+
+    def go_to_next_missing(self) -> tuple[int, int] | None:
+        """Put the ring on the next stitch to do and bring it into sight.
+
+        The search starts after the stitch that has the ring, and looks only
+        for the active color when there is one.
+
+        Returns:
+            Row and column of the stitch, or None when none is missing.
+        """
+        if self._progress is None:
+            return None
+        self._focused = self._progress.next_missing(self._focused, self._active)
+        if self._focused is not None:
+            self._reveal(*self._focused)
+        self.viewport().update()
+        return self._focused
+
+    def _reveal(self, row: int, col: int) -> None:
+        """Center a cell that is not wholly in sight."""
+        rect = self.cell_rect(row, col)
+        view = QRectF(self.viewport().rect())
+        if view.contains(rect):
+            return
+        middle = view.center()
+        self.scroll_by(rect.center().x() - middle.x(), rect.center().y() - middle.y())
+        self._fitted = False
         self.view_changed.emit()
 
     def zoom_by(self, factor: float, at: QPointF | None = None) -> None:
@@ -1002,6 +1040,7 @@ class ChartView(QAbstractScrollArea):
             if cell >= GRID_MIN_CELL:
                 self._paint_done_lines(painter, origin, (row0, row1), (col0, col1))
             self._paint_grid(painter, origin, (row0, row1), (col0, col1))
+        self._paint_focus(painter)
         self._paint_area(painter, origin)
         self._paint_arrows(painter, origin)
         self._paint_numbers(painter, origin, (row0, row1), (col0, col1))
@@ -1042,6 +1081,20 @@ class ChartView(QAbstractScrollArea):
         painter.drawLines(thin)
         painter.setPen(QPen(HEAVY_LINE, 2))
         painter.drawLines(heavy)
+
+    def _paint_focus(self, painter: QPainter) -> None:
+        """The blue ring around the next stitch to do."""
+        if self._focused is None:
+            return
+        rect = self.cell_rect(*self._focused)
+        # Zoomed out, a ring the size of the cell could not be seen.
+        grow = max(1.0, (FOCUS_MIN_PX - rect.width()) / 2)
+        ring = rect.adjusted(-grow, -grow, grow, grow)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor("#FFFFFF"), 2))
+        painter.drawRect(ring)
+        painter.setPen(QPen(AREA_BLUE, 2))
+        painter.drawRect(ring.adjusted(-2, -2, 2, 2))
 
     def _paint_area(self, painter: QPainter, origin: QPointF) -> None:
         """The area being selected, with the label of what it will do."""

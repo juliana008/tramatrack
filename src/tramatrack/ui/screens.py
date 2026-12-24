@@ -61,6 +61,9 @@ NEW_FOLDER_ITEM = "+ Nova pasta…"
 _NEW_FOLDER = "new-folder"
 
 
+NEXT_TEXT = "Próximo ponto que falta"
+
+
 class Screen(StrEnum):
     """Every screen the main window can show."""
 
@@ -1041,6 +1044,10 @@ class ProjectPage(QWidget):
         column = QVBoxLayout(panel)
         column.setContentsMargins(20, 20, 20, 16)
         column.setSpacing(10)
+        self.next_missing_button = _panel_button(NEXT_TEXT, "P")
+        self.next_missing_button.clicked.connect(self.go_to_next_missing)
+        self.color_cards.active_changed.connect(self._name_next_button)
+        column.addWidget(self.next_missing_button)
         self.fit_button = _panel_button("Ver o gráfico inteiro", "0", show_key=False)
         self.fit_button.clicked.connect(self.chart_view.fit)
         column.addWidget(self.fit_button)
@@ -1147,6 +1154,7 @@ class ProjectPage(QWidget):
         self.color_cards.set_chart(chart, self.chart_view.progress)
         if chart is not None:
             self._restore_view(view)
+        self._name_next_button()
         self.saved_label.setText("")
         self._show_percent()
         self._update_undo_buttons()
@@ -1222,14 +1230,49 @@ class ProjectPage(QWidget):
     def _show_hovered(self, cell: tuple[int, int] | None) -> None:
         self.hover_label.setText(hover_text(self.chart_view.chart, cell))
 
+    def go_to_next_missing(self) -> None:
+        """Show the next stitch to do and tell where it is, in the footer."""
+        chart = self.chart_view.chart
+        if chart is None:
+            return
+        cell = self.chart_view.go_to_next_missing()
+        if cell is None:
+            only = "" if self.chart_view.active_color is None else " desta cor"
+            self.hover_label.setText(f"Não falta nenhum ponto{only}.")
+            return
+        row, col = cell
+        color = chart.colors[chart.cells[row][col]]
+        self.hover_label.setText(
+            f"Próximo que falta: linha {row + 1}, coluna {col + 1} · "
+            f"{color.symbol} {color.name}"
+        )
+
+    def _name_next_button(self) -> None:
+        chart, active = self.chart_view.chart, self.chart_view.active_color
+        text = NEXT_TEXT
+        if chart is not None and active is not None:
+            text = f"{NEXT_TEXT} ({chart.colors[active].name.lower()})"
+        button = self.next_missing_button
+        button.setAccessibleName(text)
+        button.setToolTip(f"{text} (tecla P)")
+        label = button.findChild(QLabel)
+        if label is not None:
+            label.setText(text)
+
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt name)
-        """Key 0 shows the whole chart and Esc all colors, wherever the focus is.
+        """P shows the next stitch to do, 0 the whole chart and Esc all colors.
+
+        They work wherever the focus is.
 
         While an area is being selected, Esc cancels only the area.
 
         Args:
             event: The key event.
         """
+        if event.key() == Qt.Key.Key_P:
+            self.go_to_next_missing()
+            event.accept()
+            return
         if event.key() == Qt.Key.Key_0:
             self.chart_view.fit()
             event.accept()
@@ -1296,6 +1339,7 @@ def _panel_button(text: str, key: str, show_key: bool = True) -> QPushButton:
             continue
         label = make_label(label_text, role)
         label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        label.setWordWrap(role is None)
         row.addWidget(label, 1 if role is None else 0)
     return button
 

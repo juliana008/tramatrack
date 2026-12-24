@@ -243,6 +243,33 @@ class StitchProgress:
         self._undo.append(step)
         return list(step)
 
+    def next_missing(
+        self, after: tuple[int, int] | None = None, color: int | None = None
+    ) -> tuple[int, int] | None:
+        """Find the next stitch to do, in reading order (RF27).
+
+        The search goes on from the start of the chart after its last cell.
+
+        Args:
+            after: Row and column to start after; None starts at the top left.
+            color: Index of the only color to look for; None for all colors.
+
+        Returns:
+            Row and column of the stitch, or None when none is missing.
+        """
+        grid = self._chart.grid
+        total = grid.rows * grid.cols
+        start = -1 if after is None else after[0] * grid.cols + after[1]
+        for step in range(1, total + 1):
+            row, col = divmod((start + step) % total, grid.cols)
+            if (
+                self.can_mark(row, col)
+                and not self.is_done(row, col)
+                and (color is None or self._color_of(row, col) == color)
+            ):
+                return row, col
+        return None
+
     def area_changes(
         self,
         top_left: tuple[int, int],
