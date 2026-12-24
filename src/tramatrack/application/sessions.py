@@ -1,7 +1,7 @@
 """Use case to time the embroidery sessions of the projects (RF34, RF35)."""
 
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from tramatrack.application.ports import SessionRepository
 from tramatrack.application.projects import utc_now
@@ -32,6 +32,12 @@ class TimeSession:
     def current(self) -> EmbroiderySession | None:
         """The session of the open project, or None when no project is open."""
         return self._session
+
+    def duration(self) -> timedelta:
+        """Time embroidering in the current session; zero without one."""
+        if self._session is None:
+            return timedelta()
+        return self._session.duration(self._clock())
 
     def start(
         self, project_id: int, done_by_color: Mapping[int, int] | None = None

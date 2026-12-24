@@ -27,6 +27,7 @@ from tramatrack.infrastructure.sqlite_session_repository import (
 )
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import Screen
+from tramatrack.ui.session_popup import session_text
 
 NOW = datetime(2026, 12, 24, 14, 5, tzinfo=UTC)
 CHART = StitchChart(
@@ -335,3 +336,40 @@ def test_marking_and_undoing_count_in_the_session(
 
     window.project_page.undo_button.click()
     assert repository.list(project_id)[0].stitches == {}
+
+
+def test_the_session_text_shows_hours_and_never_negative_stitches() -> None:
+    assert session_text(minutes(0.9), 1) == "Sessão atual: 0 min · 1 ponto"
+    assert session_text(minutes(65), -3) == "Sessão atual: 1 h 5 min · 0 pontos"
+
+
+def test_the_footer_shows_the_time_and_stitches_of_the_session(
+    window: MainWindow,
+) -> None:
+    page = window.project_page
+    window._session_refresh_timer.timeout.emit()  # noqa: SLF001
+    assert page.session_button.text() == "Sessão atual: 7 min · 0 pontos"
+
+    _click_first_stitch(window)
+    assert page.session_button.text() == "Sessão atual: 7 min · 1 ponto"
+
+    page.projects_button.click()
+    assert page.session_button.isHidden()
+    assert not window._session_refresh_timer.isActive()  # noqa: SLF001
+
+
+def test_clicking_the_session_text_lists_the_stitches_of_each_color(
+    window: MainWindow,
+) -> None:
+    page = window.project_page
+    page.session_button.click()
+    assert page.session_popup is not None
+    assert page.session_popup.rows == []
+    page.session_popup.close()
+
+    _click_first_stitch(window)
+    page.session_button.click()
+
+    assert page.session_popup.rows == [("Vermelho", "1 ponto")]
+    assert page.session_popup.isVisible()
+    page.session_popup.close()
