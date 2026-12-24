@@ -12,6 +12,7 @@ from tramatrack.application.projects import (
     ProjectNotInTrashError,
     TrashedProject,
 )
+from tramatrack.ui.chart_preview import ChartPreviews
 from tramatrack.ui.trash_page import TrashPage
 
 STALE = (ProjectNotFoundError, ProjectInTrashError, ProjectNotInTrashError)
@@ -25,7 +26,11 @@ class TrashPresenter:
     """
 
     def __init__(
-        self, page: TrashPage, projects: ManageProjects, folders: ManageFolders
+        self,
+        page: TrashPage,
+        projects: ManageProjects,
+        folders: ManageFolders,
+        previews: ChartPreviews | None = None,
     ) -> None:
         """Connect the page.
 
@@ -33,7 +38,9 @@ class TrashPresenter:
             page: The "Lixeira" screen.
             projects: Use cases for projects.
             folders: Use cases for folders, for the folder names.
+            previews: Pictures of the charts; None shows empty grids.
         """
+        self._previews = previews
         self._page = page
         self._projects = projects
         self._folders = folders
@@ -60,6 +67,12 @@ class TrashPresenter:
             {
                 count.folder.id: count.folder.name
                 for count in self._folders.overview().folders
+            },
+            {
+                item.project.id: preview
+                for item in items
+                if self._previews is not None
+                and (preview := self._previews.of(item.project)) is not None
             },
         )
 

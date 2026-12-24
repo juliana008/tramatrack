@@ -14,6 +14,7 @@ from tramatrack.domain.project import (
     Project,
     ProjectStatus,
 )
+from tramatrack.ui.chart_preview import ChartPreviews
 from tramatrack.ui.folder_presenter import FolderPresenter
 from tramatrack.ui.project_card import NO_FOLDER
 from tramatrack.ui.screens import ProjectsPage
@@ -37,6 +38,7 @@ class ProjectsPresenter:
         projects: ManageProjects,
         folders: ManageFolders,
         open_project: Callable[[int], None],
+        previews: ChartPreviews | None = None,
     ) -> None:
         """Connect the page and show the current projects.
 
@@ -45,7 +47,9 @@ class ProjectsPresenter:
             projects: Use cases for projects.
             folders: Use cases for folders.
             open_project: Called with the identifier of a project to open it.
+            previews: Pictures of the charts; None shows empty grids.
         """
+        self._previews = previews
         self._page = page
         self._projects = projects
         self._folders = folders
@@ -92,6 +96,12 @@ class ProjectsPresenter:
             has_projects=overview.all_projects > 0,
             has_folders=bool(overview.folders),
             filtered=bool(self._search.strip()) or self._status is not None,
+            previews={
+                project.id: preview
+                for project in self._shown.values()
+                if self._previews is not None
+                and (preview := self._previews.of(project)) is not None
+            },
         )
 
     def _select(self, folder_id: object) -> None:

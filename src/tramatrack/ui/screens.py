@@ -33,6 +33,7 @@ from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.project import DesignerCredit, ProjectStatus
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.domain.view_state import ViewState
+from tramatrack.ui.chart_preview import ChartPreview, Thumbnail
 from tramatrack.ui.chart_view import ChartView, ViewMode, hover_text
 from tramatrack.ui.color_cards import ColorCards
 from tramatrack.ui.color_step import ColorStep
@@ -251,6 +252,7 @@ class ProjectsPage(_Page):
         has_projects: bool,
         has_folders: bool,
         filtered: bool = False,
+        previews: Mapping[int, ChartPreview] | None = None,
     ) -> None:
         """Show the cards, or the empty state when there is nothing to show.
 
@@ -260,6 +262,7 @@ class ProjectsPage(_Page):
             has_projects: Whether any project exists, in any folder.
             has_folders: Whether any folder exists.
             filtered: Whether a search or a situation is limiting the list.
+            previews: Picture of the chart by project identifier.
         """
         for card in self.cards:
             card.hide()
@@ -273,7 +276,8 @@ class ProjectsPage(_Page):
         for column in range(self.CARD_COLUMNS):
             grid.setColumnStretch(column, 1)
         for index, summary in enumerate(summaries):
-            card = ProjectCard(summary, folders)
+            preview = (previews or {}).get(summary.project.id)
+            card = ProjectCard(summary, folders, preview)
             card.open_requested.connect(self.open_requested)
             card.rename_requested.connect(self.rename_requested)
             card.duplicate_requested.connect(self.duplicate_requested)
@@ -655,6 +659,10 @@ class ImportWizard(QWidget):
         self.folder_box.setAccessibleName("Pasta")
         self.folder_box.setMaximumWidth(560)
         layout.addWidget(self.folder_box)
+        layout.addWidget(make_label("Prévia do bordado"))
+        self.details_preview = Thumbnail()
+        self.details_preview.setMaximumWidth(400)
+        layout.addWidget(self.details_preview)
         layout.addStretch(1)
         return page
 
