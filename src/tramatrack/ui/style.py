@@ -15,6 +15,14 @@ STYLE_SHEET = f"""
 QMainWindow, QStackedWidget {{
     background: {BACKGROUND};
 }}
+QDialog {{
+    background: {SURFACE};
+}}
+QToolTip {{
+    background: {SURFACE};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+}}
 QWidget {{
     color: {TEXT};
     font-size: 15px;

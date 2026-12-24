@@ -64,6 +64,7 @@ from tramatrack.ui.screens import (
 from tramatrack.ui.settings_page import SettingsPage
 from tramatrack.ui.sidebar import Sidebar
 from tramatrack.ui.style import STYLE_SHEET
+from tramatrack.ui.theme import apply_light_theme
 from tramatrack.ui.trash_page import TrashPage
 from tramatrack.ui.trash_presenter import TrashPresenter
 
@@ -148,6 +149,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("TramaTrack")
         self.setWindowIcon(app_icon())
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            apply_light_theme(app)
         self.setStyleSheet(STYLE_SHEET)
         self.resize(1366, 768)
         self.setMinimumSize(MINIMUM_WINDOW)
