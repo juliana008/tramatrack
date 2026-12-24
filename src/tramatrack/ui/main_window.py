@@ -3,6 +3,7 @@
 import sqlite3
 from collections.abc import Callable
 from contextlib import suppress
+from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -39,14 +40,15 @@ from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
+from tramatrack.domain.history import SessionHistory
 from tramatrack.domain.project import InvalidProjectNameError, Project
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.ui.credit_dialog import CreditDialog
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
+from tramatrack.ui.history_page import HistoryPage
 from tramatrack.ui.projects_presenter import ProjectsPresenter
 from tramatrack.ui.screens import (
-    HistoryPage,
     ImportWizard,
     ProjectPage,
     ProjectsPage,
@@ -257,6 +259,19 @@ class MainWindow(QMainWindow):
         finally:
             self._view_loading = False
         self._start_session()
+
+    def _open_history(self) -> None:
+        """Show the history of the open project, up to this moment."""
+        history = SessionHistory()
+        if self._session_timer is not None and self._project is not None:
+            with suppress(sqlite3.Error):
+                history = self._session_timer.history(self._project.id)
+        self.history_page.show_history(
+            "" if self._project is None else self._project.name,
+            history,
+            date.today(),
+        )
+        self.show_screen(Screen.HISTORY)
 
     def _open_area(self, screen: Screen) -> None:
         """Open an area from the sidebar, which leaves the open project."""
@@ -749,9 +764,7 @@ class MainWindow(QMainWindow):
         self.project_page.pause_button.clicked.connect(self._toggle_pause)
         self.project_page.chart_view.view_changed.connect(self._view_changed)
         self.project_page.credit_button.clicked.connect(self._edit_credit)
-        self.project_page.history_button.clicked.connect(
-            lambda: self.show_screen(Screen.HISTORY)
-        )
+        self.project_page.history_button.clicked.connect(self._open_history)
         self.project_page.threads_button.clicked.connect(
             self._open_threads_from_project
         )
