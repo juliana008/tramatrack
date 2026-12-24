@@ -25,9 +25,14 @@ class SessionHistory:
         return sum((session.counted for session in self.sessions), timedelta())
 
     @property
+    def with_stitches(self) -> tuple[EmbroiderySession, ...]:
+        """The sessions with stitches done, oldest first."""
+        return tuple(s for s in self.sessions if s.stitch_count > 0)
+
+    @property
     def average_stitches(self) -> int:
         """Stitches per session, among the sessions with stitches done."""
-        done = [s.stitch_count for s in self.sessions if s.stitch_count > 0]
+        done = [s.stitch_count for s in self.with_stitches]
         if not done:
             return 0
         # Halves round up, not to the even number as round() does.

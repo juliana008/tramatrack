@@ -27,6 +27,19 @@ def stitches_text(count: int) -> str:
     return f"{count} {'ponto' if abs(count) == 1 else 'pontos'}"
 
 
+def time_text(duration: timedelta) -> str:
+    """Write a time embroidering, such as "42 min" or "1 h 5 min".
+
+    Args:
+        duration: The time.
+
+    Returns:
+        The whole minutes, with hours from one hour on.
+    """
+    hours, minutes = divmod(int(duration.total_seconds()) // 60, 60)
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
+
+
 def session_text(duration: timedelta, stitches: int) -> str:
     """Write the line of the footer about the current session.
 
@@ -37,8 +50,7 @@ def session_text(duration: timedelta, stitches: int) -> str:
     Returns:
         "Sessão atual: 42 min · 8 pontos", with hours from one hour on.
     """
-    hours, minutes = divmod(int(duration.total_seconds()) // 60, 60)
-    time = f"{hours} h {minutes} min" if hours else f"{minutes} min"
+    time = time_text(duration)
     return f"Sessão atual: {time} · {stitches_text(max(stitches, 0))}"
 
 

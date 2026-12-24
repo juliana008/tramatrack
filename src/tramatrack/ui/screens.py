@@ -1143,17 +1143,3 @@ def credit_line(credit: DesignerCredit) -> str:
     if credit.source:
         parts.append(f"Fonte: {credit.source}")
     return " · ".join(parts)
-
-
-class HistoryPage(_Page):
-    """Session history and progress of one project."""
-
-    def __init__(self) -> None:
-        """Build the page with the link back to the chart."""
-        super().__init__("Histórico")
-        self.back_button = make_button("Voltar ao gráfico", "link")
-        self.page_layout.addWidget(
-            self.back_button, alignment=Qt.AlignmentFlag.AlignLeft
-        )
-        self.page_layout.addWidget(self.heading)
-        self.finish()

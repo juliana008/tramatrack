@@ -533,6 +533,35 @@ QLabel[role="footer"] {{
     color: {MUTED};
     font-size: 14px;
 }}
+QLabel[role="fact"] {{
+    font-size: 19px;
+    font-weight: 700;
+}}
+QAbstractScrollArea#sessionChart {{
+    background: transparent;
+}}
+QAbstractScrollArea#sessionChart QScrollBar:horizontal {{
+    height: 10px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+}}
+QAbstractScrollArea#sessionChart QScrollBar::handle:horizontal {{
+    min-width: 32px;
+    border-radius: 5px;
+    background: #C9BBA4;
+}}
+QAbstractScrollArea#sessionChart QScrollBar::add-line:horizontal,
+QAbstractScrollArea#sessionChart QScrollBar::sub-line:horizontal {{
+    width: 0;
+}}
+QAbstractScrollArea#sessionChart QScrollBar::add-page:horizontal,
+QAbstractScrollArea#sessionChart QScrollBar::sub-page:horizontal {{
+    background: transparent;
+}}
+QFrame#divider {{
+    background: {BORDER};
+}}
 QPushButton[role="toast-close"] {{
     min-height: 30px;
     max-height: 30px;

@@ -3,7 +3,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -26,6 +27,8 @@ from tramatrack.infrastructure.sqlite_project_repository import (
 from tramatrack.infrastructure.sqlite_session_repository import (
     SqliteSessionRepository,
 )
+from tramatrack.ui.history_chart import axis_top
+from tramatrack.ui.history_page import HistoryPage
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import Screen
 from tramatrack.ui.session_popup import session_text
@@ -262,7 +265,8 @@ def test_history_and_threads_keep_the_session_until_the_project_is_left(
     window.history_page.back_button.click()
     window.project_page.threads_button.click()
     clock.advance(1)
-    assert repository.list(project_id)[0].counted == minutes(0)
+    # Opening the history saved the time so far; the session goes on.
+    assert repository.list(project_id)[0].counted == minutes(7)
 
     window.sidebar.buttons[Screen.PROJECTS].click()
 
@@ -401,3 +405,94 @@ def test_clicking_the_session_text_lists_the_stitches_of_each_color(
     assert page.session_popup.rows == [("Vermelho", "1 ponto")]
     assert page.session_popup.isVisible()
     page.session_popup.close()
+
+
+def test_the_history_page_shows_only_sessions_with_stitches(
+    qapp: QApplication,
+) -> None:
+    sessions = tuple(
+        EmbroiderySession(
+            NOW + timedelta(days=day),
+            NOW + timedelta(days=day),
+            counted=minutes(20),
+            stitches={0: count} if count else {},
+        )
+        for day, count in enumerate((3, 0, 6, 8, 5, 1))
+    )
+    page = HistoryPage()
+    today = (NOW + timedelta(days=5)).date()
+
+    page.show_history("Flor", SessionHistory(sessions), today, UTC)
+
+    days = [f"{NOW + timedelta(days=day):%d/%m}" for day in range(6)]
+    assert page.title_label.text() == "Flor · Histórico"
+    assert [bar.stitches for bar in page.chart.bars] == [3, 6, 8, 5, 1]
+    assert page.recent_rows == [
+        (f"{days[5]} (hoje)", "20 min", "1 ponto"),
+        (days[4], "20 min", "5 pontos"),
+        (days[3], "20 min", "8 pontos"),
+        (days[2], "20 min", "6 pontos"),
+    ]
+    assert page.average_label.text() == "5 pontos"
+    assert page.time_label.text() == "2 h 0 min"
+    assert page.session_label.text() == f"{days[5]}: 1 ponto em 20 min"
+
+
+def test_the_session_chart_scrolls_and_describes_the_session_under_the_pointer(
+    qapp: QApplication,
+) -> None:
+    sessions = tuple(
+        EmbroiderySession(NOW, NOW, counted=minutes(1), stitches={0: count})
+        for count in range(1, 31)
+    )
+    page = HistoryPage()
+    page.resize(1366, 768)
+    page.show()
+    page.show_history("Flor", SessionHistory(sessions), NOW.date(), UTC)
+    chart = page.chart
+    scroll = chart.horizontalScrollBar()
+
+    assert scroll.maximum() > 0
+    assert scroll.value() == scroll.maximum()
+
+    scroll.setValue(0)
+    point = chart.bar_rect(1).center()
+    move = QMouseEvent(
+        QEvent.Type.MouseMove,
+        point,
+        chart.viewport().mapToGlobal(point),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(chart.viewport(), move)
+
+    assert page.session_label.text() == f"{NOW:%d/%m}: 2 pontos em 1 min"
+    assert not chart.grab().isNull()
+
+
+def test_an_empty_history_has_no_bars(qapp: QApplication) -> None:
+    page = HistoryPage()
+
+    assert page.chart.bars == ()
+    assert page.recent_rows == []
+    assert page.session_label.text() == ""
+    assert page.average_label.text() == "0 pontos"
+    assert not page.chart.grab().isNull()
+
+
+def test_the_history_button_shows_the_open_session(window: MainWindow) -> None:
+    _click_first_stitch(window)
+
+    window.project_page.history_button.click()
+
+    assert window.current_screen is Screen.HISTORY
+    assert [bar.stitches for bar in window.history_page.chart.bars] == [1]
+    assert window.history_page.time_label.text() == "7 min"
+
+
+@pytest.mark.parametrize(
+    ("largest", "top"), [(0, 10), (10, 10), (11, 20), (21, 50), (51, 100), (101, 200)]
+)
+def test_the_axis_ends_at_a_round_number(largest: int, top: int) -> None:
+    assert axis_top(largest) == top
