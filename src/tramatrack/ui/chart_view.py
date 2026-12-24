@@ -870,21 +870,7 @@ class ChartView(QAbstractScrollArea):
             self.viewport().update()
         self._mark_along(point)
         self._set_hovered(cell)
-        self._show_lock(cell)
         super().mouseMoveEvent(event)
-
-    def _show_lock(self, cell: tuple[int, int] | None) -> None:
-        """Show a "not allowed" pointer over the fabric, which is locked."""
-        chart = self._chart
-        locked = (
-            chart is not None
-            and cell is not None
-            and chart.colors[chart.cells[cell[0]][cell[1]]].fabric
-        )
-        if locked:
-            self.viewport().setCursor(Qt.CursorShape.ForbiddenCursor)
-        else:
-            self.viewport().unsetCursor()
 
     def _mark_along(self, point: QPointF) -> None:
         """Apply the drag value to every stitch between the last point and this one.

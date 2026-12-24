@@ -414,14 +414,12 @@ def test_symbols_mode_shows_a_done_stitch_clearly_apart_from_a_pending_one() -> 
     assert abs(pending.green() - marked.green()) >= 40
 
 
-def test_fabric_is_locked_and_shows_a_blocked_pointer(qapp: QApplication) -> None:
+def test_fabric_is_locked_and_keeps_the_normal_pointer(qapp: QApplication) -> None:
     view = _view()
     progress = view.progress
     assert progress is not None
     QTest.mouseMove(view.viewport(), _at(view, 0, 0))
     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=_at(view, 0, 0))
 
-    assert view.viewport().cursor().shape() == Qt.CursorShape.ForbiddenCursor
+    assert view.viewport().cursor().shape() == Qt.CursorShape.ArrowCursor
     assert progress.done_count == 0
-    view._show_lock((0, 1))
-    assert view.viewport().cursor().shape() != Qt.CursorShape.ForbiddenCursor
