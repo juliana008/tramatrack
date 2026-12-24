@@ -20,6 +20,8 @@ from tramatrack.ui.widgets import make_button, make_label
 SWATCH = 32
 CARD_HEIGHT = 64
 """Height of a color card; the list scrolls instead of squeezing the cards."""
+ACTIVE_CARD_HEIGHT = 96
+"""Height of the card of the active color, which has one more button."""
 
 
 def card_title(color: ChartColor) -> str:
@@ -125,6 +127,11 @@ class ColorCard(QPushButton):
         column.addLayout(top)
         column.addLayout(middle)
         column.addWidget(self.bar)
+        self.line_button = make_button("Trocar linha", "card-line")
+        self.line_button.setAccessibleName(f"Trocar a linha de {color.name}")
+        self.line_button.hide()
+        column.addWidget(self.line_button, 0, Qt.AlignmentFlag.AlignRight)
+        self.toggled.connect(self._show_line_button)
         outer.addLayout(column, 1)
         transparent: tuple[QWidget, ...] = (
             swatch,
@@ -136,6 +143,22 @@ class ColorCard(QPushButton):
         )
         for child in transparent:
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def _show_line_button(self, active: bool) -> None:
+        self.setFixedHeight(ACTIVE_CARD_HEIGHT if active else CARD_HEIGHT)
+        # The style sheet sets the height too, so it has to be applied again.
+        self.setProperty("tall", active)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.line_button.setVisible(active)
+
+    def show_color(self, color: ChartColor) -> None:
+        """Take the new thread of the color.
+
+        Args:
+            color: The color, with the same name, symbol and tone.
+        """
+        self.title_label.setText(card_title(color))
 
     def show_count(self, count: StitchCount) -> None:
         """Show how much of the color is done.
@@ -163,6 +186,10 @@ class ColorCards(QWidget):
 
     active_changed = Signal(object)
     """Emitted with the index of the active color, or None for all colors."""
+
+    line_requested = Signal(int)
+    """Emitted with the index of a color whose thread the person wants to
+    change (RF20)."""
 
     def __init__(self) -> None:
         """Start with no cards and no active color."""
@@ -253,8 +280,23 @@ class ColorCards(QWidget):
                     card = ColorCard(color)
                     self._cards[index] = card
                     card.clicked.connect(lambda _=False, i=index: self._clicked(i))
+                    card.line_button.clicked.connect(
+                        lambda _=False, i=index: self.line_requested.emit(i)
+                    )
                     self._cards_layout.insertWidget(len(self._cards) - 1, card)
         self.refresh()
+
+    def show_color(self, index: int, color: ChartColor) -> None:
+        """Take the new thread of one color.
+
+        Args:
+            index: Index of the color in the chart.
+            color: The color with its new thread.
+        """
+        card = self._cards.get(index)
+        if card is not None:
+            card.show_color(color)
+            self.refresh()
 
     def refresh(self) -> None:
         """Show the current counts."""

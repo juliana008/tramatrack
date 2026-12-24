@@ -7,7 +7,11 @@ from PySide6.QtWidgets import QApplication
 
 from tramatrack.application.backup import ManageBackups
 from tramatrack.application.chart_import import ImportChart
-from tramatrack.application.charts import CreateProjectFromChart, OpenChart
+from tramatrack.application.charts import (
+    ChangeChartThread,
+    CreateProjectFromChart,
+    OpenChart,
+)
 from tramatrack.application.color_identification import IdentifyColors
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid
@@ -100,6 +104,7 @@ def main() -> None:
             ),
             settings=ManageSettings(SqliteSettingsRepository(database)),
             data_folder=data_folder.root,
+            thread_changer=ChangeChartThread(chart_repository),
             thread_catalog=ManageThreadCatalog(
                 PdfThreadCatalogReader(), SqliteThreadRepository(database)
             ),

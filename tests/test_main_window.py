@@ -25,9 +25,11 @@ from tramatrack.application.grid_detection import (
     GridNotFoundError,
 )
 from tramatrack.application.projects import ManageProjects
+from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.grid_size_hint import GridSizeHint
+from tramatrack.domain.threads import Thread
 from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.image_reader import ImageChartReader
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
@@ -40,7 +42,7 @@ from tramatrack.infrastructure.sqlite_folder_repository import SqliteFolderRepos
 from tramatrack.infrastructure.sqlite_project_repository import (
     SqliteProjectRepository,
 )
-from tramatrack.ui.color_step import COL_SPLIT, COL_SYMBOL
+from tramatrack.ui.color_step import COL_LINE, COL_SPLIT, COL_SYMBOL, NO_LINE
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import NEW_FOLDER_ITEM, ImportWizard, Screen
 from tramatrack.ui.welcome_dialog import WelcomeDialog
@@ -405,6 +407,48 @@ def test_leaving_the_grid_step_shows_the_colors(
     assert window.color_reading is not None
     assert wizard.color_step.table.rowCount() == 5
     assert wizard.color_step.summary.text() == "5 cores · 180 pontos"
+
+
+class _Catalog(ManageThreadCatalog):
+    def __init__(self) -> None:
+        self._all = [
+            Thread("Anchor", "00901", (250, 250, 250)),
+            Thread("Anchor", "00902", (20, 20, 20)),
+        ]
+
+    def threads(self) -> list[Thread]:
+        return self._all
+
+    def search(self, text: str) -> list[Thread]:
+        return [thread for thread in self._all if text in thread.name]
+
+
+def test_the_import_suggests_threads_that_can_be_changed(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    spec = ChartSpec(rows=12, cols=15, colors=4, seed=3)
+    chart = save_image(generate(spec), tmp_path / "grafico.png")
+    window = MainWindow(
+        chart_importer=ImportChart([ImageChartReader()]),
+        choose_file=lambda: chart,
+        grid_detector=DetectGrid(OpenCvGridDetector()),
+        color_identifier=IdentifyColors(OpenCvColorReader()),
+        thread_catalog=_Catalog(),
+    )
+    window.projects_page.choose_file_button.click()
+    window.import_wizard.next_button.click()
+    assert window.color_list is not None
+    assert all(group.suggested for group in window.color_list.groups)
+
+    window.import_wizard.color_step.table.cellClicked.emit(0, COL_LINE)
+    picker = window.thread_picker
+    assert picker is not None
+    picker.none_button.click()
+
+    first = window.color_list.groups[0]
+    assert (first.code, first.suggested) == ("", False)
+    item = window.import_wizard.color_step.table.item(0, COL_LINE)
+    assert item is not None and item.text() == NO_LINE
 
 
 def test_the_slider_regroups_the_colors(qapp: QApplication, tmp_path: Path) -> None:
