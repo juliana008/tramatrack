@@ -340,7 +340,13 @@ class ColorStep(QWidget):
         preview_side = QWidget()
         preview_column = QVBoxLayout(preview_side)
         preview_column.setContentsMargins(12, 0, 0, 0)
-        preview_column.addWidget(make_label("Prévia com estas cores", "summary"))
+        preview_header = QHBoxLayout()
+        preview_header.addWidget(make_label("Prévia com estas cores", "summary"), 1)
+        self.all_colors_button = make_button("Mostrar todas as cores")
+        self.all_colors_button.setEnabled(False)
+        self.all_colors_button.clicked.connect(self.show_all_colors)
+        preview_header.addWidget(self.all_colors_button)
+        preview_column.addLayout(preview_header)
         hint = make_label(
             "Cada quadrado tem a cor da lista. Clique em uma cor da lista "
             "para destacá-la aqui.",
@@ -354,12 +360,6 @@ class ColorStep(QWidget):
         zoom_row.addWidget(self.preview_zoom)
         zoom_row.addStretch(1)
         preview_column.addLayout(zoom_row)
-        self.all_colors_button = make_button("Mostrar todas as cores")
-        self.all_colors_button.setEnabled(False)
-        self.all_colors_button.clicked.connect(self.show_all_colors)
-        preview_column.addWidget(
-            self.all_colors_button, alignment=Qt.AlignmentFlag.AlignLeft
-        )
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.addWidget(self.table)

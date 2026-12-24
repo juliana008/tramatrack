@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from tramatrack.ui.icons import ICON_SIZE, nav_icon
 from tramatrack.ui.logo import MARK_SVG, logo_pixmap
 from tramatrack.ui.screens import Screen
 from tramatrack.ui.widgets import make_button, make_label
@@ -82,6 +83,8 @@ class Sidebar(QFrame):
 
     def _add_button(self, screen: Screen, text: str, role: str) -> QPushButton:
         button = make_button(text, role)
+        button.setIcon(nav_icon(screen, muted=role == "nav-secondary"))
+        button.setIconSize(ICON_SIZE)
         button.setCheckable(True)
         button.clicked.connect(lambda: self.area_selected.emit(screen))
         self._group.addButton(button)
