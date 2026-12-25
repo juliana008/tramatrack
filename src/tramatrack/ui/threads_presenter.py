@@ -8,10 +8,12 @@ from pathlib import Path
 from PySide6.QtWidgets import QFileDialog
 
 from tramatrack.application.ports import NoColorChartError, UnreadableCatalogError
+from tramatrack.application.skeins_needed import CountSkeinsNeeded, ProjectNeed
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
+from tramatrack.domain.skeins_needed import skeins_of_thread
 from tramatrack.domain.stash import Stash, Stock, owned_threads, stock_of
-from tramatrack.domain.threads import Thread, search_threads
+from tramatrack.domain.threads import Thread, search_threads, thread_key
 from tramatrack.ui.color_step import plural
 from tramatrack.ui.threads_page import ThreadsPage
 from tramatrack.ui.widgets import wait_cursor
@@ -41,6 +43,7 @@ class ThreadsPresenter:
         catalog: ManageThreadCatalog,
         choose_catalog: Callable[[], Path | None] | None = None,
         stash: ManageStash | None = None,
+        skein_counter: CountSkeinsNeeded | None = None,
     ) -> None:
         """Connect the page and show the saved catalog.
 
@@ -50,29 +53,57 @@ class ThreadsPresenter:
             choose_catalog: Asks for the catalog to import, or returns None on
                 cancel. Defaults to the system file dialog.
             stash: Use cases for the skeins. Without them nothing is counted.
+            skein_counter: Counts the skeins the open projects ask for.
+                Without it none is shown. The charts are only read by
+                refresh, not here, so the app does not start slower.
         """
         self._page = page
         self._catalog = catalog
         self._choose_catalog = choose_catalog or self._ask_catalog
         self._stash = stash
+        self._skein_counter = skein_counter
+        self._needs: list[ProjectNeed] = []
         self._threads: list[Thread] = []
         self._stock: Stash = {}
         page.import_requested.connect(self._import)
         page.search_changed.connect(self._search)
         page.filter_changed.connect(self._search)
+        page.project_changed.connect(self._show_needs)
         page.skeins_requested.connect(self._add_skeins)
         page.started_requested.connect(self._set_started)
-        self.refresh()
+        self._show_catalog()
 
     def refresh(self) -> None:
-        """Show the saved catalog and stash, with the search and the filter."""
+        """Show the catalog, the stash and the projects as saved now."""
+        self._needs = [] if self._skein_counter is None else self._skein_counter.run()
+        self._page.show_projects(
+            [(item.project.id, item.project.name) for item in self._needs]
+        )
+        self._show_catalog()
+
+    def _show_catalog(self) -> None:
         self._threads = self._catalog.threads()
         self._stock = {} if self._stash is None else self._stash.stash()
         self._page.show_catalog(
             self._threads,
             [stock_of(self._stock, thread) for thread in self._threads],
         )
+        self._show_needs()
         self._filter()
+
+    def _show_needs(self) -> None:
+        chosen = self._page.project_id
+        needs = [
+            item.need
+            for item in self._needs
+            if chosen is None or item.project.id == chosen
+        ]
+        self._page.show_needs(
+            [
+                skeins_of_thread(needs, thread_key(thread.brand, thread.code))
+                for thread in self._threads
+            ]
+        )
 
     def _search(self) -> None:
         self._filter()
