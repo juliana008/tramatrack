@@ -292,6 +292,21 @@ def test_everything_includes_the_skeins_and_the_import_keeps_the_ones_here(
     }
 
 
+def test_started_skeins_are_kept_by_the_backup(
+    app: App, other: App, path: Path
+) -> None:
+    app.stash.save(("anchor", "901"), Stock(2, 2))
+    app.stash.save(("anchor", "902"), Stock(0, 1))
+    app.stash.save(("anchor", "913"), Stock(4))
+
+    app.backups.export_all(path)
+    other.backups.import_backup(path)
+
+    with zipfile.ZipFile(path) as archive:
+        assert json.loads(archive.read("backup.json"))["version"] == 3
+    assert other.stash.load() == app.stash.load()
+
+
 def test_the_backup_of_one_project_has_no_skeins(app: App, path: Path) -> None:
     app.stash.save(("anchor", "901"), Stock(3))
 
@@ -308,9 +323,19 @@ def test_the_backup_of_one_project_has_no_skeins(app: App, path: Path) -> None:
         [["anchor", "901", 1000]],
         [["anchor", "901", 1], ["anchor", "0901", 2]],
         [["", "901", 1]],
+        [["anchor", "901", 1, 4]],
+        [["anchor", "901", 1, 1, 1]],
         "nothing",
     ],
-    ids=["negative", "too-many", "repeated", "no-brand", "not-a-list"],
+    ids=[
+        "negative",
+        "too-many",
+        "repeated",
+        "no-brand",
+        "bad-quarters",
+        "too-long",
+        "not-a-list",
+    ],
 )
 def test_a_backup_with_wrong_skeins_is_refused(
     app: App, other: App, path: Path, skeins: object
@@ -502,7 +527,7 @@ def test_a_damaged_backup_is_refused(full: Path, other: App) -> None:
 
 
 def test_a_newer_version_is_told_apart(full: Path, other: App) -> None:
-    rewrite(full, lambda d: d.update(version=3, projects="?"), "backup.json")
+    rewrite(full, lambda d: d.update(version=4, projects="?"), "backup.json")
 
     with pytest.raises(BackupTooNewError):
         other.backups.import_backup(full)
@@ -717,7 +742,7 @@ def test_messages_of_the_failures(
         page.import_button.click()
     assert page.toast.message.text() == "Nada foi importado."
 
-    rewrite(path, lambda d: d.update(version=3), "backup.json")
+    rewrite(path, lambda d: d.update(version=4), "backup.json")
     page.import_button.click()
     assert page.toast.message.text() == (
         "Este backup foi feito por uma versão mais nova do TramaTrack. "

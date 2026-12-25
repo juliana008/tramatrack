@@ -1,4 +1,6 @@
-"""Use cases for the skeins the person has (RF41)."""
+"""Use cases for the skeins the person has (RF41, RF42)."""
+
+from dataclasses import replace
 
 from tramatrack.application.ports import StashRepository
 from tramatrack.domain.stash import Stash, Stock, stock_of
@@ -31,5 +33,23 @@ class ManageStash:
             The stock of the thread now.
         """
         stock = stock_of(self._repository.load(), thread).add(skeins)
+        self._repository.save(thread_key(thread.brand, thread.code), stock)
+        return stock
+
+    def set_started(self, thread: Thread, quarters: int) -> Stock:
+        """Say how much is left of the started skein of a thread.
+
+        Args:
+            thread: The thread.
+            quarters: Quarters left, or 0 when there is no started skein.
+
+        Returns:
+            The stock of the thread now.
+
+        Raises:
+            InvalidStockError: If the quarters are out of range.
+        """
+        current = stock_of(self._repository.load(), thread)
+        stock = replace(current, started=quarters)
         self._repository.save(thread_key(thread.brand, thread.code), stock)
         return stock

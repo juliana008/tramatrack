@@ -73,7 +73,7 @@ class SqliteBackupStore:
                     write_view_state(conn, project_id, project.view)
                 add_files(project_id, project.files)
             conn.executemany(
-                "INSERT INTO stash (brand, code, skeins) VALUES (?, ?, ?) "
+                "INSERT INTO stash (brand, code, skeins, started) VALUES (?, ?, ?, ?) "
                 "ON CONFLICT (brand, code) DO NOTHING",
-                [(*key, stock.skeins) for key, stock in stash.items()],
+                [(*key, stock.skeins, stock.started) for key, stock in stash.items()],
             )

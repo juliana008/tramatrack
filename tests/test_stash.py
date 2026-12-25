@@ -1,4 +1,4 @@
-"""Skeins in the stash (RF41), with invented threads."""
+"""Skeins in the stash (RF41, RF42), with invented threads."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -63,6 +63,29 @@ def test_a_stock_stays_within_its_limits() -> None:
     for skeins in (-1, MAX_SKEINS + 1):
         with pytest.raises(InvalidStockError):
             Stock(skeins)
+    for quarters in (-1, 4):
+        with pytest.raises(InvalidStockError):
+            Stock(0, quarters)
+
+
+def test_only_a_started_skein_still_counts_as_owned() -> None:
+    stash = {("anchor", "901"): Stock(0, 2)}
+
+    assert owned_threads([BLUE, RED], stash) == [RED]
+    assert Stock(1, 2).add(-1) == Stock(0, 2)
+
+
+def test_the_started_skein_is_saved_apart_from_the_full_ones(
+    database: Database, stash: ManageStash
+) -> None:
+    stash.add_skeins(RED, 2)
+    stash.set_started(RED, 1)
+    stash.set_started(BLUE, 3)
+    stash.set_started(BLUE, 0)
+
+    assert ManageStash(SqliteStashRepository(database)).stash() == {
+        ("anchor", "901"): Stock(2, 1)
+    }
 
 
 def test_stock_is_found_however_the_code_is_written() -> None:
@@ -150,3 +173,41 @@ def test_the_way_back_names_the_project(
     window.project_page.threads_button.click()
 
     assert window.threads_page.back_button.text() == "‹ Voltar para Flores && folhas"
+
+
+def test_the_screen_registers_a_started_skein(
+    qapp: QApplication, database: Database, stash: ManageStash
+) -> None:
+    window = _window(database, stash)
+    page = window.threads_page
+
+    assert page.started_button(0).accessibleName() == "Meada começada de Anchor 00901"
+    page.step_buttons(0)[1].click()
+    page.step_buttons(0)[1].click()
+    choices = page.started_menu(0).actions()
+    assert [action.text() for action in choices] == ["nenhuma", "¼", "½", "¾"]
+    assert choices[0].isChecked()
+    choices[2].trigger()
+    page.started_menu(1).actions()[1].trigger()
+    assert page.started_menu(0).actions()[2].isChecked()
+
+    page.owned_button.click()
+    assert _shown(page) == [("Anchor 00901", "2 + ½"), ("Anchor 00902", "0 + ¼")]
+    page.started_menu(1).actions()[0].trigger()
+    assert _shown(page) == [("Anchor 00901", "2 + ½")]
+
+    again = _window(database, stash)
+    assert again.threads_page.skeins_text(0) == "2 + ½"
+
+
+def test_a_started_skein_that_cannot_be_saved_is_told(
+    qapp: QApplication, database: Database, stash: ManageStash
+) -> None:
+    window = _window(database, stash)
+    page = window.threads_page
+    database.close()
+
+    page.started_menu(0).actions()[2].trigger()
+
+    assert page.toast.message.text() == "Não foi possível salvar as meadas."
+    assert page.skeins_text(0) == "0"

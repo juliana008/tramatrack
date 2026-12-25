@@ -1,4 +1,4 @@
-"""Skeins of thread the person has at home (RF41)."""
+"""Skeins of thread the person has at home (RF41, RF42)."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -7,10 +7,12 @@ from tramatrack.domain.threads import Thread, ThreadKey, thread_key
 
 MAX_SKEINS = 999
 """Most skeins of one color, far above what anyone keeps."""
+MAX_STARTED = 3
+"""Largest part of a started skein, in quarters."""
 
 
 class InvalidStockError(ValueError):
-    """The number of skeins is negative or above MAX_SKEINS."""
+    """A number of the stock is out of range."""
 
 
 @dataclass(frozen=True)
@@ -19,24 +21,30 @@ class Stock:
 
     Attributes:
         skeins: Whole skeins, not yet started.
+        started: What is left of the one started skein, approximately, in
+            quarters: 0 when there is none, up to MAX_STARTED.
     """
 
     skeins: int = 0
+    started: int = 0
 
     def __post_init__(self) -> None:
-        """Check the number of skeins.
+        """Check the numbers.
 
         Raises:
-            InvalidStockError: If it is out of range.
+            InvalidStockError: If one is out of range.
         """
         if not 0 <= self.skeins <= MAX_SKEINS:
             msg = f"Skeins must be from 0 to {MAX_SKEINS}, not {self.skeins}"
+            raise InvalidStockError(msg)
+        if not 0 <= self.started <= MAX_STARTED:
+            msg = f"Quarters must be from 0 to {MAX_STARTED}, not {self.started}"
             raise InvalidStockError(msg)
 
     @property
     def is_empty(self) -> bool:
         """Whether the person has nothing of this color."""
-        return self.skeins == 0
+        return self.skeins == 0 and self.started == 0
 
     def add(self, skeins: int) -> "Stock":
         """Return the stock with skeins added, or taken when negative.

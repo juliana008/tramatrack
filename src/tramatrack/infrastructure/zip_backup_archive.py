@@ -3,7 +3,7 @@
 Layout, with projects numbered from 1:
 
     backup.json                      format, version and number of projects
-    estoque.json                     skeins the person has (version 2 only)
+    estoque.json                     skeins the person has (version 2 on)
     projetos/<n>/projeto.json        everything saved about the project
     projetos/<n>/arquivos/<name>     original chart files
 
@@ -38,16 +38,17 @@ from tramatrack.domain.fabric_setup import MAX_STRANDS, MIN_STRANDS, FabricSetup
 from tramatrack.domain.grid import Grid, Point
 from tramatrack.domain.project import DesignerCredit, ProjectStatus, clean_name
 from tramatrack.domain.session import EmbroiderySession
-from tramatrack.domain.stash import MAX_SKEINS, Stash, Stock
+from tramatrack.domain.stash import MAX_SKEINS, MAX_STARTED, Stash, Stock
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.domain.threads import ThreadKey, thread_key
 from tramatrack.domain.view_state import ViewState
 
 FORMAT = "tramatrack-backup"
-VERSION = 2
+VERSION = 3
 """Newest layout. Raise it when an older application cannot read it.
 
-A backup without skeins is still written as version 1.
+A backup without skeins is still written as version 1, and one without started
+skeins as version 2.
 """
 
 MANIFEST = "backup.json"
@@ -119,9 +120,9 @@ class ZipBackupArchive:
                 for count, project in enumerate(projects, start=1):
                     _write_project(archive, count, project)
                 if stash:
-                    skeins = [[*key, stock.skeins] for key, stock in stash.items()]
+                    skeins = [_stock_data(key, stock) for key, stock in stash.items()]
                     archive.writestr(STASH, _to_json({"skeins": skeins}))
-                version = VERSION if stash else 1
+                version = _version(stash)
                 manifest = {"format": FORMAT, "version": version, "projects": count}
                 archive.writestr(MANIFEST, _to_json(manifest))
             with _open(temporary) as archive, _bad_file_is_invalid():
@@ -254,6 +255,19 @@ def _project_data(project: ProjectBackup, files: list[str]) -> dict[str, object]
     }
 
 
+def _version(stash: Stash) -> int:
+    """Return the oldest layout that holds the skeins."""
+    if any(stock.started for stock in stash.values()):
+        return VERSION
+    return 2 if stash else 1
+
+
+def _stock_data(key: ThreadKey, stock: Stock) -> list[object]:
+    # The quarters of the started skein only when there is one (version 3).
+    started = [stock.started] if stock.started else []
+    return [*key, stock.skeins, *started]
+
+
 def _chart_data(
     chart: StitchChart, done: frozenset[tuple[int, int]]
 ) -> dict[str, object]:
@@ -338,11 +352,12 @@ def _read_contents(archive: zipfile.ZipFile) -> BackupContents:
 def _stash(data: Mapping[str, Any]) -> Stash:
     stash: dict[ThreadKey, Stock] = {}
     for item in _list(data["skeins"], MAX_STASH_COLORS):
-        brand, code, skeins = _list(item, 3)
+        brand, code, skeins, *started = _list(item, 4)
         key = thread_key(_text(brand), _text(code))
         if not key[0] or key in stash:
             raise ValueError("an empty or repeated thread")
-        stash[key] = Stock(_int(skeins, 0, MAX_SKEINS))
+        quarters = _int(started[0], 0, MAX_STARTED) if started else 0
+        stash[key] = Stock(_int(skeins, 0, MAX_SKEINS), quarters)
     return stash
 
 

@@ -651,6 +651,17 @@ QPushButton[role="step"] {{
 QPushButton[role="step"]:hover {{
     background: {BACKGROUND};
 }}
+QPushButton[role="started"] {{
+    min-height: 30px;
+    max-height: 30px;
+    padding: 0 10px;
+    border: 1px solid #C9BBA4;
+    background: #FFFFFF;
+    font-size: 14px;
+}}
+QPushButton[role="started"]:hover {{
+    background: {BACKGROUND};
+}}
 QPushButton[role="choice"] {{
     padding: 0 12px;
 }}
