@@ -1,7 +1,7 @@
 """Connects the "Linhas" screen to the catalog and stash use cases."""
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 
@@ -11,6 +11,7 @@ from tramatrack.application.ports import NoColorChartError, UnreadableCatalogErr
 from tramatrack.application.skeins_needed import CountSkeinsNeeded, ProjectNeed
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
+from tramatrack.domain.coverage import colors_left_out, skeins_to_buy
 from tramatrack.domain.skeins_needed import skeins_of_thread
 from tramatrack.domain.stash import Stash, Stock, owned_threads, stock_of
 from tramatrack.domain.threads import Thread, search_threads, thread_key
@@ -28,6 +29,30 @@ UNREADABLE = (
 )
 NOT_SAVED = "Não foi possível salvar o catálogo."
 STOCK_NOT_SAVED = "Não foi possível salvar as meadas."
+NONE_OWNED = "Nenhuma linha com meadas ainda."
+NOTHING_TO_BUY = "Nada falta comprar."
+
+
+def left_out_text(projects: Sequence[tuple[str, Sequence[str]]]) -> str:
+    """Write the warning about the colors that are not counted.
+
+    Args:
+        projects: Name of each project and the names of its colors left out.
+
+    Returns:
+        The warning, or an empty text when every color is counted.
+    """
+    listed = [(name, colors) for name, colors in projects if colors]
+    if not listed:
+        return ""
+    count = sum(len(colors) for _, colors in listed)
+    colors_text = plural(
+        count,
+        "cor sem linha Anchor não entra",
+        "cores sem linha Anchor não entram",
+    )
+    names = "; ".join(f"{name} ({', '.join(colors)})" for name, colors in listed)
+    return f"{colors_text} na conta: {names}"
 
 
 class ThreadsPresenter:
@@ -65,10 +90,11 @@ class ThreadsPresenter:
         self._needs: list[ProjectNeed] = []
         self._threads: list[Thread] = []
         self._stock: Stash = {}
+        self._asked: list[int] = []
         page.import_requested.connect(self._import)
         page.search_changed.connect(self._search)
         page.filter_changed.connect(self._search)
-        page.project_changed.connect(self._show_needs)
+        page.project_changed.connect(self._choose_project)
         page.skeins_requested.connect(self._add_skeins)
         page.started_requested.connect(self._set_started)
         self._show_catalog()
@@ -93,17 +119,36 @@ class ThreadsPresenter:
 
     def _show_needs(self) -> None:
         chosen = self._page.project_id
-        needs = [
-            item.need
-            for item in self._needs
-            if chosen is None or item.project.id == chosen
+        projects = [
+            item for item in self._needs if chosen is None or item.project.id == chosen
         ]
-        self._page.show_needs(
+        needs = [item.need for item in projects]
+        self._asked = [
+            skeins_of_thread(needs, thread_key(thread.brand, thread.code))
+            for thread in self._threads
+        ]
+        self._page.show_needs(self._asked)
+        self._page.show_to_buy(
             [
-                skeins_of_thread(needs, thread_key(thread.brand, thread.code))
-                for thread in self._threads
+                skeins_to_buy(asked, stock_of(self._stock, thread))
+                for thread, asked in zip(self._threads, self._asked, strict=True)
             ]
         )
+        # Without a catalog there is no count to leave colors out of.
+        self._page.show_left_out(
+            left_out_text(
+                [
+                    (item.project.name, colors_left_out(item.colors, self._threads))
+                    for item in projects
+                ]
+            )
+            if self._threads
+            else ""
+        )
+
+    def _choose_project(self) -> None:
+        self._show_needs()
+        self._filter()
 
     def _search(self) -> None:
         self._filter()
@@ -111,11 +156,24 @@ class ThreadsPresenter:
 
     def _filter(self) -> None:
         found = search_threads(self._threads, self._page.search.text())
-        none_owned = False
+        empty = ""
         if self._page.owned_only:
-            none_owned = not owned_threads(self._threads, self._stock)
+            if not owned_threads(self._threads, self._stock):
+                empty = NONE_OWNED
             found = owned_threads(found, self._stock)
-        self._page.show_found(found, none_owned=none_owned)
+        elif self._page.missing_only:
+            missing = self._missing_threads()
+            if not missing:
+                empty = NOTHING_TO_BUY
+            found = [thread for thread in found if thread in missing]
+        self._page.show_found(found, empty)
+
+    def _missing_threads(self) -> set[Thread]:
+        return {
+            thread
+            for thread, asked in zip(self._threads, self._asked, strict=True)
+            if skeins_to_buy(asked, stock_of(self._stock, thread))
+        }
 
     def _add_skeins(self, thread: Thread, skeins: int) -> None:
         if self._stash is not None:
@@ -135,6 +193,8 @@ class ThreadsPresenter:
             self._page.toast.show_message(STOCK_NOT_SAVED, can_undo=False)
             return
         self._page.show_stock(thread, stock)
+        asked = self._asked[self._threads.index(thread)]
+        self._page.show_skeins_to_buy(thread, skeins_to_buy(asked, stock))
         self._filter()
 
     def _import(self) -> None:

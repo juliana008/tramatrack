@@ -12,7 +12,13 @@ from tramatrack.application.projects import ProjectSummary
 from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.project import Project, ProjectStatus
-from tramatrack.domain.skeins_needed import SkeinNeed, skein_need, stitches_left
+from tramatrack.domain.skeins_needed import (
+    ColorLeft,
+    SkeinNeed,
+    colors_left,
+    skein_need,
+    stitches_left,
+)
 
 
 @dataclass(frozen=True)
@@ -22,10 +28,12 @@ class ProjectNeed:
     Attributes:
         project: The project.
         need: The skeins for the stitches not done yet.
+        colors: The colors those stitches are of.
     """
 
     project: Project
     need: SkeinNeed
+    colors: tuple[ColorLeft, ...]
 
 
 class CountSkeinsNeeded:
@@ -71,5 +79,5 @@ class CountSkeinsNeeded:
             need = skein_need(
                 stitches_left(chart, done), project.fabric_setup or default
             )
-            needs.append(ProjectNeed(project, need))
+            needs.append(ProjectNeed(project, need, colors_left(chart, done)))
         return needs

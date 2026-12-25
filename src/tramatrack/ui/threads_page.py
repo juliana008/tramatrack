@@ -1,20 +1,22 @@
-"""The "Linhas" screen: the catalog threads and the stash (RF39, RF41 to RF43)."""
+"""The "Linhas" screen: the catalog threads and the stash (RF39, RF41 to RF44)."""
 
 from collections.abc import Sequence
 
 from PySide6.QtCore import QPoint, QSize, Qt, Signal
-from PySide6.QtGui import QResizeEvent
+from PySide6.QtGui import QColor, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QBoxLayout,
     QButtonGroup,
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QMenu,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -25,17 +27,24 @@ from tramatrack.domain.stash import MAX_STARTED, Stock
 from tramatrack.domain.threads import Thread
 from tramatrack.ui.color_step import SWATCH_PX, plural, swatch_icon
 from tramatrack.ui.responsive import NARROW_PAGE
+from tramatrack.ui.style import ACCENT_HOVER, MUTED
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import make_button, make_label
 
 ROW_HEIGHT = 58
+NARROW_ROW_HEIGHT = 76
+"""Rows in a small window, with three lines below the thread."""
 COLOR_WIDTH = 84
 NARROW_COLOR_WIDTH = 60
 """Color column in a small window, to leave room for the thread."""
 HAVE_WIDTH = 260
 NARROW_HAVE_WIDTH = 240
 NEED_WIDTH = 170
-COL_COLOR, COL_THREAD, COL_HAVE, COL_NEED = range(4)
+STATUS_WIDTH = 140
+COL_COLOR, COL_THREAD, COL_HAVE, COL_NEED, COL_STATUS = range(5)
+COVERED = "Tudo certo"
+NOTICE_HEIGHT = 72
+"""Tallest the colors left out get before they scroll."""
 SUMMARY = "Quantas meadas você tem e quantas os projetos abertos vão pedir."
 ALL_PROJECTS = "Todos os projetos"
 BACK_WIDTH = 420
@@ -73,7 +82,7 @@ class ThreadsPage(QWidget):
     """Emitted with the text typed in the search."""
 
     filter_changed = Signal()
-    """Emitted when the person chooses "Todas" or "Tenho"."""
+    """Emitted when the person chooses "Todas", "Tenho" or "Falta comprar"."""
 
     project_changed = Signal()
     """Emitted when the person chooses a project, or all of them."""
@@ -95,6 +104,7 @@ class ThreadsPage(QWidget):
         self._counts: list[QLabel] = []
         self._stocks: list[Stock] = []
         self._needs: list[int] = []
+        self._to_buy: list[int] = []
         self._narrow = False
         self.back_button = make_button("", "header")
         self.back_button.hide()
@@ -116,8 +126,9 @@ class ThreadsPage(QWidget):
         header.addWidget(self.change_button, alignment=Qt.AlignmentFlag.AlignTop)
         self.all_button = make_button("Todas", "choice")
         self.owned_button = make_button("Tenho", "choice")
+        self.missing_button = make_button("Falta comprar", "choice")
         group = QButtonGroup(self)
-        for button in (self.all_button, self.owned_button):
+        for button in (self.all_button, self.owned_button, self.missing_button):
             button.setCheckable(True)
             group.addButton(button)
             header.addWidget(button, alignment=Qt.AlignmentFlag.AlignTop)
@@ -151,6 +162,9 @@ class ThreadsPage(QWidget):
         tools.addWidget(self.project_box, 1)
         layout.addLayout(tools)
 
+        self.left_out = self._build_left_out()
+        layout.addWidget(self.left_out)
+
         self.table = self._build_table()
         layout.addWidget(self.table, 1000)
         self.no_match = make_label("", "muted")
@@ -168,6 +182,11 @@ class ThreadsPage(QWidget):
     def owned_only(self) -> bool:
         """Whether "Tenho" is chosen."""
         return self.owned_button.isChecked()
+
+    @property
+    def missing_only(self) -> bool:
+        """Whether "Falta comprar" is chosen."""
+        return self.missing_button.isChecked()
 
     @property
     def project_id(self) -> int | None:
@@ -198,24 +217,90 @@ class ThreadsPage(QWidget):
             needs: Skeins asked for of each thread, in the order of the table.
         """
         self._needs = list(needs)
-        self._write_needs()
+        for row in range(len(self._needs)):
+            self._write_row(row)
 
-    def _write_needs(self) -> None:
-        # Without room for the column, the skeins go below the thread.
-        self.table.setColumnHidden(COL_NEED, self._narrow)
-        for row, (thread, skeins) in enumerate(
-            zip(self._threads, self._needs, strict=True)
-        ):
-            text = plural(skeins, "meada", "meadas")
-            name, need = (
-                self.table.item(row, COL_THREAD),
-                self.table.item(row, COL_NEED),
-            )
-            assert name is not None and need is not None
-            need.setText(text)
-            name.setText(
-                f"{thread.name}\npedem {skeins}" if self._narrow else thread.name
-            )
+    def show_to_buy(self, to_buy: Sequence[int]) -> None:
+        """Fill the "Situação" column.
+
+        Args:
+            to_buy: Skeins to buy of each thread, in the order of the table.
+        """
+        self._to_buy = list(to_buy)
+        for row in range(len(self._to_buy)):
+            self._write_row(row)
+
+    def show_skeins_to_buy(self, thread: Thread, skeins: int) -> None:
+        """Update the "Situação" of one thread.
+
+        Args:
+            thread: A thread of the table.
+            skeins: How many to buy now.
+        """
+        row = self._threads.index(thread)
+        self._to_buy[row] = skeins
+        self._write_row(row)
+
+    def _write_row(self, row: int) -> None:
+        # Without room for the last columns, they go below the thread.
+        asked, to_buy = self._needs[row], self._to_buy[row]
+        name, need, status = (
+            self.table.item(row, column)
+            for column in (COL_THREAD, COL_NEED, COL_STATUS)
+        )
+        assert name is not None and need is not None and status is not None
+        need.setText(plural(asked, "meada", "meadas"))
+        text = f"Comprar {to_buy}" if to_buy else COVERED
+        status.setText(text)
+        status.setForeground(QColor(ACCENT_HOVER if to_buy else MUTED))
+        font = status.font()
+        font.setBold(bool(to_buy))
+        status.setFont(font)
+        thread = self._threads[row].name
+        name.setText(f"{thread}\npedem {asked}\n{text}" if self._narrow else thread)
+
+    def show_left_out(self, text: str) -> None:
+        """Warn about the colors that are not counted.
+
+        Args:
+            text: The warning, or empty to hide it.
+        """
+        self.left_out_text.setText(text)
+        self.left_out.setVisible(bool(text))
+        self._fit_left_out()
+
+    def _fit_left_out(self) -> None:
+        # As tall as the text, up to a few lines; more than that scrolls.
+        scroll = self.left_out_scroll
+        height = self.left_out_text.heightForWidth(scroll.viewport().width())
+        scroll.setFixedHeight(min(max(height, 0), NOTICE_HEIGHT))
+
+    def _build_left_out(self) -> QFrame:
+        notice = QFrame()
+        notice.setObjectName("leftOutNotice")
+        notice.setAccessibleName("Aviso de cores fora da conta")
+        row = QHBoxLayout(notice)
+        row.setContentsMargins(16, 10, 16, 10)
+        row.setSpacing(12)
+        row.addWidget(make_label("ⓘ", "note-icon"), 0, Qt.AlignmentFlag.AlignTop)
+        self.left_out_text = make_label("", None)
+        self.left_out_text.setWordWrap(True)
+        # The names come from the person: never read them as rich text.
+        self.left_out_text.setTextFormat(Qt.TextFormat.PlainText)
+        self.left_out_text.setAlignment(Qt.AlignmentFlag.AlignTop)
+        scroll = self.left_out_scroll = QScrollArea()
+        scroll.setObjectName("leftOutScroll")
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(self.left_out_text)
+        row.addWidget(scroll, 1)
+        notice.hide()
+        return notice
+
+    def _show_last_columns(self) -> None:
+        for column in (COL_NEED, COL_STATUS):
+            self.table.setColumnHidden(column, self._narrow)
 
     def set_back(self, project: str | None) -> None:
         """Show the way back to the project the screen was opened from.
@@ -251,6 +336,7 @@ class ThreadsPage(QWidget):
             self.change_button,
             self.all_button,
             self.owned_button,
+            self.missing_button,
             self.search,
             self.project_box,
         ):
@@ -269,22 +355,19 @@ class ThreadsPage(QWidget):
         self._stocks[row] = stock
         self._counts[row].setText(stock_text(stock))
 
-    def show_found(self, found: Sequence[Thread], *, none_owned: bool = False) -> None:
+    def show_found(self, found: Sequence[Thread], empty: str = "") -> None:
         """Show only the rows of the threads found.
 
         Args:
             found: Threads that match the search and the filter.
-            none_owned: Whether "Tenho" is chosen and there are no skeins.
+            empty: Why the filter alone leaves nothing, or empty when the
+                search is the reason.
         """
         wanted = set(found)
         for row, thread in enumerate(self._threads):
             self.table.setRowHidden(row, thread not in wanted)
         self.table.setVisible(bool(found))
-        self.no_match.setText(
-            "Nenhuma linha com meadas ainda."
-            if none_owned
-            else "Nenhuma linha com esse código."
-        )
+        self.no_match.setText(empty or "Nenhuma linha com esse código.")
         self.no_match.setVisible(bool(self._threads) and not found)
 
     def scroll_to_top(self) -> None:
@@ -361,6 +444,7 @@ class ThreadsPage(QWidget):
     def _build_rows(self, threads: Sequence[Thread]) -> None:
         self._threads = list(threads)
         self._needs = [0] * len(self._threads)
+        self._to_buy = [0] * len(self._threads)
         self._counts = []
         self.table.setRowCount(0)
         self.table.setRowCount(len(self._threads))
@@ -380,6 +464,11 @@ class ThreadsPage(QWidget):
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
             self.table.setItem(row, COL_NEED, need)
+            status = QTableWidgetItem()
+            status.setTextAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+            self.table.setItem(row, COL_STATUS, status)
             self.table.setCellWidget(row, COL_HAVE, self._build_stepper(thread))
 
     def _build_stepper(self, thread: Thread) -> QWidget:
@@ -432,14 +521,22 @@ class ThreadsPage(QWidget):
                 else QBoxLayout.Direction.LeftToRight
             )
             self.summary.setVisible(bool(self._threads) and not narrow)
-            self._write_needs()
+            self._show_last_columns()
+            self.table.verticalHeader().setDefaultSectionSize(
+                NARROW_ROW_HEIGHT if narrow else ROW_HEIGHT
+            )
+            for row in range(len(self._threads)):
+                self._write_row(row)
+        self._fit_left_out()
         self.toast.reposition()
 
     def _build_table(self) -> QTableWidget:
-        table = QTableWidget(0, 4)
+        table = QTableWidget(0, 5)
         table.setObjectName("colorTable")
         table.setAccessibleName("Linhas do catálogo")
-        table.setHorizontalHeaderLabels(["COR", "LINHA", "TENHO", "PROJETOS PEDEM"])
+        table.setHorizontalHeaderLabels(
+            ["COR", "LINHA", "TENHO", "PROJETOS PEDEM", "SITUAÇÃO"]
+        )
         table.verticalHeader().hide()
         table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
         header = table.horizontalHeader()
@@ -453,9 +550,13 @@ class ThreadsPage(QWidget):
         header.resizeSection(COL_HAVE, HAVE_WIDTH)
         header.setSectionResizeMode(COL_NEED, QHeaderView.ResizeMode.Fixed)
         header.resizeSection(COL_NEED, NEED_WIDTH)
+        header.setSectionResizeMode(COL_STATUS, QHeaderView.ResizeMode.Fixed)
+        header.resizeSection(COL_STATUS, STATUS_WIDTH)
+        header.setStretchLastSection(False)
         for column, side in (
             (COL_HAVE, Qt.AlignmentFlag.AlignCenter),
             (COL_NEED, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+            (COL_STATUS, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
         ):
             title = table.horizontalHeaderItem(column)
             assert title is not None

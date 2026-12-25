@@ -342,7 +342,8 @@ QPushButton[role="toast"] {{
 QPushButton[role="toast"]:hover, QPushButton[role="toast-close"]:hover {{
     background: rgba(255, 255, 255, 0.12);
 }}
-QFrame#doubtNotice, QFrame#legendNotice, QFrame#similarNotice {{
+QFrame#doubtNotice, QFrame#legendNotice, QFrame#similarNotice,
+QFrame#leftOutNotice {{
     background: #FBEFD9;
     border: 1px solid #E8CF9B;
     border-radius: 10px;
@@ -351,6 +352,9 @@ QLabel[role="note-icon"] {{
     color: #8A6414;
     font-size: 18px;
     font-weight: 700;
+}}
+QScrollArea#leftOutScroll, QScrollArea#leftOutScroll > QWidget > QWidget {{
+    background: transparent;
 }}
 QPushButton[role="note"] {{
     min-height: 36px;
