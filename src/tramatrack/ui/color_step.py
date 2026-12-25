@@ -75,6 +75,10 @@ NOTED_ROW_PX = 66
     COL_SPLIT,
     COL_POINTS,
 ) = range(8)
+SPLIT_WIDTH = 92
+"""Narrowest the column of "Separar" gets; it grows with the button."""
+CELL_PADDING = 16
+"""Room the style sheet keeps on each side of a cell."""
 LINE_WIDTH = 240
 """Wide enough for "equivalente sugerido: DMC B5200"."""
 NO_LINE = "—"
@@ -299,7 +303,8 @@ class ColorStep(QWidget):
         notice = QHBoxLayout(self.doubt_notice)
         notice.setContentsMargins(16, 10, 16, 10)
         notice.setSpacing(12)
-        notice.addWidget(make_label("ⓘ", "note-icon"))
+        self.doubt_icon = make_label("ⓘ", "note-icon")
+        notice.addWidget(self.doubt_icon)
         self.doubt_text = make_label("")
         notice.addWidget(self.doubt_text, 1)
         self.review_button = make_button("Conferir pontos", "note")
@@ -403,7 +408,7 @@ class ColorStep(QWidget):
         header_view.resizeSection(COL_SYMBOL, 80)
         header_view.resizeSection(COL_LINE, LINE_WIDTH)
         header_view.resizeSection(COL_FABRIC, 110)
-        header_view.resizeSection(COL_SPLIT, 92)
+        header_view.resizeSection(COL_SPLIT, SPLIT_WIDTH)
         header_view.resizeSection(COL_POINTS, 130)
         header_view.setDefaultAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
@@ -537,6 +542,12 @@ class ColorStep(QWidget):
                 split.setAccessibleName(f"Separar {group.name} nas cores originais")
                 split.clicked.connect(self._split)
                 self.table.setCellWidget(row, COL_SPLIT, _centered(split))
+                # The padding of the cell would otherwise cut the button.
+                split.ensurePolished()
+                self.table.setColumnWidth(
+                    COL_SPLIT,
+                    max(SPLIT_WIDTH, split.sizeHint().width() + 2 * CELL_PADDING),
+                )
             count_item = QTableWidgetItem(points_text(group.count, group.half_count))
             count_item.setTextAlignment(
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
@@ -558,6 +569,9 @@ class ColorStep(QWidget):
             if item is not None:
                 item.setText(group.symbol)
             self._show_line(row, group)
+            name = self.table.cellWidget(row, COL_NAME)
+            if isinstance(name, QLineEdit) and name.text() != group.name:
+                name.setText(group.name)
         self._refresh()
 
     def _show_line(self, row: int, group: ColorGroup) -> None:
@@ -744,7 +758,15 @@ class ColorStep(QWidget):
     def _show_doubts(self, colors: ColorList) -> None:
         cells = colors.doubtful_cells
         self.doubt_notice.setVisible(bool(cells))
-        if all(cell.checked for cell in cells):
+        done = all(cell.checked for cell in cells)
+        self.doubt_icon.setText("✓" if done else "ⓘ")
+        if self.doubt_notice.property("done") != done:
+            # The style sheet turns the notice green; Qt must read it again.
+            self.doubt_notice.setProperty("done", done)
+            for widget in (self.doubt_notice, self.doubt_icon, self.review_button):
+                widget.style().unpolish(widget)
+                widget.style().polish(widget)
+        if done:
             self.doubt_text.setText(
                 "Você conferiu todos os pontos em que o app teve pouca certeza."
             )

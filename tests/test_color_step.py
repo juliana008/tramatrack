@@ -11,6 +11,7 @@ from tramatrack.domain.colors import (
     Sensitivity,
 )
 from tramatrack.domain.legend import LegendEntry
+from tramatrack.ui.color_preview import PREFERRED_PX, ColorGridPreview
 from tramatrack.ui.color_step import (
     COL_COLOR,
     COL_LINE,
@@ -438,3 +439,12 @@ def test_keeping_the_pair_apart_hides_the_suggestion(qapp: QApplication) -> None
     step.clear()
     step.show_colors(colors, Sensitivity(5))
     assert not step.similar_notice.isHidden()
+
+
+def test_the_preview_asks_for_little_room_however_tall_the_chart(
+    qapp: QApplication,
+) -> None:
+    preview = ColorGridPreview()
+    preview.show_colors(ChartColors(((0, 0, 0),), ((0,),) * 200))
+
+    assert preview.sizeHint().height() == PREFERRED_PX

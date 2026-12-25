@@ -3,6 +3,7 @@ import pytest
 from tramatrack.domain.color_list import ColorList, DoubtfulCell, InvalidMergeError
 from tramatrack.domain.colors import CellDoubt, ChartColors, HalfStitch
 from tramatrack.domain.legend import LegendEntry
+from tramatrack.domain.threads import Thread
 
 A, B, C = (250, 250, 250), (200, 30, 40), (30, 120, 60)
 FOUND = ChartColors((A, B, C), ((0, 1, 2), (2, 2, 0)))
@@ -349,3 +350,17 @@ def test_accepting_all_doubts_changes_no_cell() -> None:
 
     assert colors.chart_colors.cells == FOUND.cells
     assert [group.count for group in colors.groups] == [2, 1, 3]
+
+
+def test_the_name_follows_the_thread_until_the_person_types_one() -> None:
+    found = ChartColors(((250, 0, 0), (0, 0, 250)), ((0, 1),))
+    red = Thread("Anchor", "1", (250, 0, 0), color_name="Vermelho inventado")
+    blue = Thread("Anchor", "2", (0, 0, 250), color_name="Azul inventado")
+
+    colors = ColorList.of(found).with_threads([red, blue])
+    assert [g.name for g in colors.groups] == [red.color_name, blue.color_name]
+    assert colors.set_thread(0, blue).groups[0].name == blue.color_name
+    assert colors.set_thread(0, None).groups[0].name == "Cor 1"
+
+    renamed = colors.rename(0, "Flor").set_thread(0, blue)
+    assert renamed.groups[0].name == "Flor"
