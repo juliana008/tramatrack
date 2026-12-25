@@ -128,12 +128,15 @@ def stitches_left(
     return (*(ColorStitches(*item) for item in linked.items()), *unlinked)
 
 
-def skeins_for(stitches: Fraction, setup: FabricSetup) -> Fraction:
+def skeins_for(
+    stitches: Fraction, setup: FabricSetup, factor: Fraction = Fraction(1)
+) -> Fraction:
     """Return the skeins some stitches use, with the extra thread.
 
     Args:
         stitches: How many stitches.
         setup: Fabric and strands of the project.
+        factor: Adjustment learned from the skeins spent (RF56).
 
     Returns:
         The skeins, not rounded.
@@ -141,15 +144,20 @@ def skeins_for(stitches: Fraction, setup: FabricSetup) -> Fraction:
     per_skein = Fraction(
         STITCHES_PER_SKEIN[setup.count] * REFERENCE_STRANDS, setup.strands
     )
-    return stitches / per_skein * (1 + SPARE)
+    return stitches / per_skein * (1 + SPARE) * factor
 
 
-def skein_need(stitches: Iterable[ColorStitches], setup: FabricSetup) -> SkeinNeed:
+def skein_need(
+    stitches: Iterable[ColorStitches],
+    setup: FabricSetup,
+    factor: Fraction = Fraction(1),
+) -> SkeinNeed:
     """Turn the stitches of a project into the skeins it asks for.
 
     Args:
         stitches: Stitches of each thread, from stitches_left.
         setup: Fabric and strands of the project.
+        factor: Adjustment learned from the skeins spent (RF56).
 
     Returns:
         The skeins, not rounded.
@@ -157,7 +165,7 @@ def skein_need(stitches: Iterable[ColorStitches], setup: FabricSetup) -> SkeinNe
     by_thread = {}
     unlinked = []
     for color in stitches:
-        skeins = skeins_for(color.stitches, setup)
+        skeins = skeins_for(color.stitches, setup, factor)
         if color.thread is None:
             unlinked.append(skeins)
         else:
