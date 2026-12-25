@@ -7,7 +7,9 @@ from tramatrack.domain.threads import Thread, ThreadKey, thread_key
 
 MAX_SKEINS = 999
 """Most skeins of one color, far above what anyone keeps."""
-MAX_STARTED = 3
+QUARTERS = 4
+"""Parts a skein is split in to tell what is left of it."""
+MAX_STARTED = QUARTERS - 1
 """Largest part of a started skein, in quarters."""
 
 

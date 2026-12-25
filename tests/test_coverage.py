@@ -1,0 +1,225 @@
+"""Whether the stash covers the projects (RF44), with invented threads."""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from tramatrack.application.settings import ManageSettings
+from tramatrack.application.skeins_needed import CountSkeinsNeeded
+from tramatrack.application.stash import ManageStash
+from tramatrack.application.thread_catalog import ManageThreadCatalog
+from tramatrack.domain.coverage import colors_left_out, skeins_to_buy
+from tramatrack.domain.grid import Grid
+from tramatrack.domain.skeins_needed import ColorLeft, colors_left
+from tramatrack.domain.stash import Stock
+from tramatrack.domain.stitch_chart import ChartColor, StitchChart
+from tramatrack.domain.threads import Thread
+from tramatrack.infrastructure.pdf_thread_catalog import PdfThreadCatalogReader
+from tramatrack.infrastructure.sqlite_chart_repository import SqliteChartRepository
+from tramatrack.infrastructure.sqlite_database import Database
+from tramatrack.infrastructure.sqlite_progress_repository import (
+    SqliteProgressRepository,
+)
+from tramatrack.infrastructure.sqlite_project_repository import (
+    SqliteProjectRepository,
+)
+from tramatrack.infrastructure.sqlite_settings_repository import (
+    SqliteSettingsRepository,
+)
+from tramatrack.infrastructure.sqlite_stash_repository import SqliteStashRepository
+from tramatrack.infrastructure.sqlite_thread_repository import SqliteThreadRepository
+from tramatrack.ui.main_window import MainWindow
+from tramatrack.ui.responsive import MINIMUM_WINDOW
+from tramatrack.ui.screens import Screen
+from tramatrack.ui.threads_page import COL_STATUS, COL_THREAD, ThreadsPage
+from tramatrack.ui.threads_presenter import left_out_text
+
+RED = Thread("Anchor", "00901", (180, 40, 40))
+BLUE = Thread("Anchor", "00902", (40, 40, 180))
+
+
+@pytest.mark.parametrize(
+    ("needed", "stock", "to_buy"),
+    [
+        (0, Stock(), 0),
+        (2, Stock(), 2),
+        (2, Stock(1, 2), 1),
+        (2, Stock(1, 3), 1),
+        (2, Stock(2), 0),
+        (1, Stock(0, 3), 1),
+        (1, Stock(5), 0),
+    ],
+)
+def test_a_started_skein_counts_as_its_fraction(
+    needed: int, stock: Stock, to_buy: int
+) -> None:
+    assert skeins_to_buy(needed, stock) == to_buy
+
+
+def _color(
+    name: str, brand: str = "", code: str = "", *, fabric: bool = False
+) -> ChartColor:
+    return ChartColor(name, (1, 2, 3), name, brand, code, fabric)
+
+
+def _chart(colors: tuple[ChartColor, ...], rows: int = 1) -> StitchChart:
+    """Return a chart whose rows have one cell of each color."""
+    cols = len(colors)
+    grid = Grid(cols, rows, (0, 0), (cols, 0), (cols, rows), (0, rows))
+    return StitchChart(grid, colors, (tuple(range(cols)),) * rows)
+
+
+MIXED = (
+    _color("Tecido", fabric=True),
+    _color("Vermelho", "Anchor", "901"),
+    _color("Verde"),
+    _color("Preto", "DMC", "310"),
+    _color("Roxo", "Anchor", "999"),
+)
+
+
+def test_colors_without_a_thread_of_the_catalog_are_left_out() -> None:
+    colors = colors_left(_chart(MIXED))
+
+    assert colors_left_out(colors, [RED]) == ("Verde", "Preto", "Roxo")
+    assert colors_left(_chart(MIXED), [(0, 2)])[1] == ColorLeft("Preto", ("dmc", "310"))
+
+
+def test_the_warning_names_the_colors_of_each_project() -> None:
+    assert left_out_text([("A", ())]) == ""
+    assert left_out_text([("A", ("Verde",)), ("B", ())]) == (
+        "1 cor sem linha Anchor não entra na conta: A (Verde)"
+    )
+    assert left_out_text([("A", ("Verde", "Preto")), ("B", ("Azul",))]) == (
+        "3 cores sem linha Anchor não entram na conta: A (Verde, Preto); B (Azul)"
+    )
+
+
+@pytest.fixture
+def database(tmp_path: Path) -> Iterator[Database]:
+    with Database.open(tmp_path / "tramatrack.db") as database:
+        yield database
+
+
+def _add(database: Database, name: str, chart: StitchChart) -> int:
+    project = SqliteProjectRepository(database).add(name, datetime.now(UTC))
+    SqliteChartRepository(database).save(project.id, chart)
+    return project.id
+
+
+def _window(database: Database) -> MainWindow:
+    threads = SqliteThreadRepository(database)
+    threads.replace_all([RED, BLUE])
+    settings = ManageSettings(SqliteSettingsRepository(database))
+    return MainWindow(
+        settings=settings,
+        thread_catalog=ManageThreadCatalog(PdfThreadCatalogReader(), threads),
+        stash=ManageStash(SqliteStashRepository(database)),
+        skein_counter=CountSkeinsNeeded(
+            SqliteProjectRepository(database),
+            SqliteChartRepository(database),
+            SqliteProgressRepository(database),
+            settings.default_fabric_setup,
+        ),
+    )
+
+
+def _red_project(database: Database, name: str) -> int:
+    """Add a project that asks for 2 skeins of red."""
+    color = _color("r", "Anchor", "901")
+    grid = Grid(100, 20, (0, 0), (100, 0), (100, 20), (0, 20))
+    return _add(database, name, StitchChart(grid, (color,), ((0,) * 100,) * 20))
+
+
+def _rows(page: ThreadsPage) -> list[str]:
+    """Return the "Situação" of the rows that are not hidden."""
+    rows = []
+    for row in range(page.table.rowCount()):
+        item = page.table.item(row, COL_STATUS)
+        if item is not None and not page.table.isRowHidden(row):
+            rows.append(item.text())
+    return rows
+
+
+def test_the_situation_and_the_filter_follow_the_stash(
+    qapp: QApplication, database: Database
+) -> None:
+    _red_project(database, "Grande")
+    window = _window(database)
+    page = window.threads_page
+    window.show_screen(Screen.THREADS)
+    assert _rows(page) == ["Comprar 2", "Tudo certo"]
+
+    page.missing_button.click()
+    assert _rows(page) == ["Comprar 2"]
+
+    page.step_buttons(0)[1].click()
+    assert _rows(page) == ["Comprar 1"]
+    page.started_menu(0).actions()[2].trigger()
+    assert _rows(page) == ["Comprar 1"]
+    page.search.setText("902")
+    assert page.no_match.text() == "Nenhuma linha com esse código."
+    page.search.clear()
+    page.step_buttons(0)[1].click()
+    assert page.table.isHidden()
+    assert page.no_match.text() == "Nada falta comprar."
+
+    page.step_buttons(0)[0].click()
+    assert _rows(page) == ["Comprar 1"]
+    page.all_button.click()
+    assert _rows(page) == ["Comprar 1", "Tudo certo"]
+
+
+def test_the_warning_and_the_filter_follow_the_chosen_project(
+    qapp: QApplication, database: Database
+) -> None:
+    red = _red_project(database, "Grande")
+    mixed = _add(database, "Enfeite", _chart(MIXED[:3]))
+    window = _window(database)
+    page = window.threads_page
+    window.show_screen(Screen.THREADS)
+    warning = "1 cor sem linha Anchor não entra na conta: Enfeite (Verde)"
+    assert page.left_out_text.text() == warning
+    assert not page.left_out.isHidden()
+
+    page.missing_button.click()
+    box = page.project_box
+    box.setCurrentIndex(box.findData(red))
+    assert page.left_out.isHidden()
+    assert _rows(page) == ["Comprar 2"]
+
+    box.setCurrentIndex(box.findData(mixed))
+    assert page.left_out_text.text() == warning
+    assert _rows(page) == ["Comprar 1"]
+
+
+def test_a_long_warning_scrolls_and_a_small_window_keeps_the_situation(
+    qapp: QApplication, database: Database
+) -> None:
+    colors = tuple(_color(f"Cor sem linha {number}") for number in range(80))
+    _add(database, "Enorme", _chart(colors))
+    window = _window(database)
+    page = window.threads_page
+    window.show_screen(Screen.THREADS)
+    window.show()
+
+    window.resize(MINIMUM_WINDOW)
+    qapp.processEvents()
+
+    assert page.left_out_scroll.verticalScrollBar().maximum() > 0
+    assert page.table.height() > page.left_out.height()
+    assert page.table.isColumnHidden(COL_STATUS)
+    name = page.table.item(0, COL_THREAD)
+    assert name is not None
+    assert name.text() == "Anchor 00901\npedem 0\nTudo certo"
+    page.started_menu(0).actions()[2].trigger()
+    assert page.table.columnWidth(COL_THREAD) >= 140
+
+    window.resize(1366, 768)
+    qapp.processEvents()
+    assert name.text() == "Anchor 00901"
+    assert not page.table.isColumnHidden(COL_STATUS)
+    window.close()

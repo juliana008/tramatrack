@@ -6,7 +6,7 @@ rounded up to 3 by the error of floating point.
 
 import math
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -38,6 +38,19 @@ class ColorStitches:
 
 
 @dataclass(frozen=True)
+class ColorLeft:
+    """A color of a chart with stitches still to do.
+
+    Attributes:
+        name: Name of the color.
+        thread: Key of its thread, or None for a color linked to no thread.
+    """
+
+    name: str
+    thread: ThreadKey | None
+
+
+@dataclass(frozen=True)
 class SkeinNeed:
     """The skeins a project asks for, not rounded yet.
 
@@ -53,6 +66,40 @@ class SkeinNeed:
     def total(self) -> int:
         """Whole skeins to have for the project, each color rounded up."""
         return sum(map(math.ceil, (*self.by_thread.values(), *self.unlinked)))
+
+
+def _left_by_color(
+    chart: StitchChart, done: Iterable[tuple[int, int]]
+) -> Iterator[tuple[ColorLeft, Fraction]]:
+    """Give each color with something to stitch, and how much is left of it."""
+    progress = StitchProgress(chart, done)
+    halves = Counter(
+        half.color for half in chart.halves if not progress.is_done(half.row, half.col)
+    )
+    for index, color in enumerate(chart.colors):
+        if color.fabric:
+            continue
+        stitches = progress.count_of_color(index).missing + halves[index] * HALF
+        if not stitches:
+            continue
+        linked = color.brand and color.code
+        key = thread_key(color.brand, color.code) if linked else None
+        yield ColorLeft(color.name, key), stitches
+
+
+def colors_left(
+    chart: StitchChart, done: Iterable[tuple[int, int]] = ()
+) -> tuple[ColorLeft, ...]:
+    """Return the colors still to stitch, without the fabric.
+
+    Args:
+        chart: The chart.
+        done: Stitches done, as (row, col) pairs; empty counts the whole chart.
+
+    Returns:
+        The colors, in the order of the chart.
+    """
+    return tuple(color for color, _ in _left_by_color(chart, done))
 
 
 def stitches_left(
@@ -71,23 +118,13 @@ def stitches_left(
         The stitches of each thread, then of each color without a thread.
         Threads with nothing left are left out.
     """
-    progress = StitchProgress(chart, done)
-    halves = Counter(
-        half.color for half in chart.halves if not progress.is_done(half.row, half.col)
-    )
     linked: dict[ThreadKey, Fraction] = {}
     unlinked = []
-    for index, color in enumerate(chart.colors):
-        if color.fabric:
-            continue
-        stitches = progress.count_of_color(index).missing + halves[index] * HALF
-        if not stitches:
-            continue
-        if color.brand and color.code:
-            key = thread_key(color.brand, color.code)
-            linked[key] = linked.get(key, Fraction(0)) + stitches
-        else:
+    for color, stitches in _left_by_color(chart, done):
+        if color.thread is None:
             unlinked.append(ColorStitches(None, stitches))
+        else:
+            linked[color.thread] = linked.get(color.thread, Fraction(0)) + stitches
     return (*(ColorStitches(*item) for item in linked.items()), *unlinked)
 
 

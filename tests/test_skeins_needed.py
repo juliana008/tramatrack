@@ -269,7 +269,7 @@ def test_a_small_window_writes_the_skeins_below_the_thread(
     qapp.processEvents()
     name = page.table.item(0, COL_THREAD)
     assert name is not None
-    assert name.text() == "Anchor 00901\npedem 2"
+    assert name.text() == "Anchor 00901\npedem 2\nComprar 2"
     assert page.table.isColumnHidden(COL_NEED)
 
     window.resize(1366, 768)
