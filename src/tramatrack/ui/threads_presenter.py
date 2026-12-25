@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog
@@ -9,7 +10,7 @@ from PySide6.QtWidgets import QFileDialog
 from tramatrack.application.ports import NoColorChartError, UnreadableCatalogError
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
-from tramatrack.domain.stash import Stash, owned_threads, stock_of
+from tramatrack.domain.stash import Stash, Stock, owned_threads, stock_of
 from tramatrack.domain.threads import Thread, search_threads
 from tramatrack.ui.color_step import plural
 from tramatrack.ui.threads_page import ThreadsPage
@@ -60,6 +61,7 @@ class ThreadsPresenter:
         page.search_changed.connect(self._search)
         page.filter_changed.connect(self._search)
         page.skeins_requested.connect(self._add_skeins)
+        page.started_requested.connect(self._set_started)
         self.refresh()
 
     def refresh(self) -> None:
@@ -68,7 +70,7 @@ class ThreadsPresenter:
         self._stock = {} if self._stash is None else self._stash.stash()
         self._page.show_catalog(
             self._threads,
-            [stock_of(self._stock, thread).skeins for thread in self._threads],
+            [stock_of(self._stock, thread) for thread in self._threads],
         )
         self._filter()
 
@@ -85,15 +87,23 @@ class ThreadsPresenter:
         self._page.show_found(found, none_owned=none_owned)
 
     def _add_skeins(self, thread: Thread, skeins: int) -> None:
-        if self._stash is None:
-            return
+        if self._stash is not None:
+            self._change_stock(thread, partial(self._stash.add_skeins, thread, skeins))
+
+    def _set_started(self, thread: Thread, quarters: int) -> None:
+        if self._stash is not None:
+            change = partial(self._stash.set_started, thread, quarters)
+            self._change_stock(thread, change)
+
+    def _change_stock(self, thread: Thread, change: Callable[[], Stock]) -> None:
+        assert self._stash is not None
         try:
-            stock = self._stash.add_skeins(thread, skeins)
+            stock = change()
             self._stock = self._stash.stash()
         except sqlite3.Error:
             self._page.toast.show_message(STOCK_NOT_SAVED, can_undo=False)
             return
-        self._page.show_skeins(thread, stock.skeins)
+        self._page.show_stock(thread, stock)
         self._filter()
 
     def _import(self) -> None:

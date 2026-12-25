@@ -159,6 +159,11 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (brand, code)
     ) WITHOUT ROWID;
     """,
+    # 16: the started skein of each color (RF42), in quarters left of it.
+    """
+    ALTER TABLE stash ADD COLUMN started INTEGER NOT NULL DEFAULT 0
+        CHECK (started BETWEEN 0 AND 3);
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

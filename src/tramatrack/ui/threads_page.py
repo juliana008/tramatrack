@@ -1,8 +1,8 @@
-"""The "Linhas" screen: the catalog threads and the stash (RF39, RF41)."""
+"""The "Linhas" screen: the catalog threads and the stash (RF39, RF41, RF42)."""
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from tramatrack.domain.stash import MAX_STARTED, Stock
 from tramatrack.domain.threads import Thread
 from tramatrack.ui.color_step import SWATCH_PX, plural, swatch_icon
 from tramatrack.ui.responsive import NARROW_PAGE
@@ -26,10 +28,29 @@ from tramatrack.ui.widgets import make_button, make_label
 
 ROW_HEIGHT = 58
 COLOR_WIDTH = 84
-HAVE_WIDTH = 170
+NARROW_COLOR_WIDTH = 60
+"""Color column in a small window, to leave room for the thread."""
+HAVE_WIDTH = 260
 COL_COLOR, COL_THREAD, COL_HAVE = range(3)
 BACK_WIDTH = 420
 """Widest the project name gets in the way back, before it is cut."""
+FRACTIONS = ("", "¼", "½", "¾")
+"""What is left of a started skein, by quarters."""
+NO_STARTED = "nenhuma"
+
+
+def stock_text(stock: Stock) -> str:
+    """Write the skeins of a color, such as "2 + ½".
+
+    Args:
+        stock: What the person has of the color.
+
+    Returns:
+        The full skeins, followed by the started one when there is one.
+    """
+    if not stock.started:
+        return str(stock.skeins)
+    return f"{stock.skeins} + {FRACTIONS[stock.started]}"
 
 
 class ThreadsPage(QWidget):
@@ -51,6 +72,9 @@ class ThreadsPage(QWidget):
     skeins_requested = Signal(object, int)
     """Emitted with a Thread and the skeins to add, or take when negative."""
 
+    started_requested = Signal(object, int)
+    """Emitted with a Thread and the quarters of its started skein, 0 for none."""
+
     def __init__(self) -> None:
         """Build the page showing the empty state."""
         super().__init__()
@@ -60,6 +84,7 @@ class ThreadsPage(QWidget):
 
         self._threads: list[Thread] = []
         self._counts: list[QLabel] = []
+        self._stocks: list[Stock] = []
         self.back_button = make_button("", "header")
         self.back_button.hide()
         layout.addWidget(self.back_button, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -127,7 +152,7 @@ class ThreadsPage(QWidget):
             self.back_button.setText(f"‹ Voltar para {name}".replace("&", "&&"))
         self.back_button.setVisible(project is not None)
 
-    def show_catalog(self, threads: Sequence[Thread], skeins: Sequence[int]) -> None:
+    def show_catalog(self, threads: Sequence[Thread], stocks: Sequence[Stock]) -> None:
         """Fill the table with the catalog, or show the empty state without one.
 
         The rows are built only when the catalog changes; searching and
@@ -135,12 +160,13 @@ class ThreadsPage(QWidget):
 
         Args:
             threads: Every thread of the catalog, in order.
-            skeins: How many skeins the person has of each one.
+            stocks: What the person has of each one.
         """
         if list(threads) != self._threads:
             self._build_rows(threads)
-        for label, count in zip(self._counts, skeins, strict=True):
-            label.setText(str(count))
+        self._stocks = list(stocks)
+        for label, stock in zip(self._counts, self._stocks, strict=True):
+            label.setText(stock_text(stock))
         total = len(threads)
         self.summary.setText(plural(total, "cor no catálogo", "cores no catálogo"))
         for widget in (
@@ -153,14 +179,16 @@ class ThreadsPage(QWidget):
             widget.setVisible(total > 0)
         self.nothing.setVisible(total == 0)
 
-    def show_skeins(self, thread: Thread, skeins: int) -> None:
-        """Update the number of skeins of one thread.
+    def show_stock(self, thread: Thread, stock: Stock) -> None:
+        """Update the skeins of one thread.
 
         Args:
             thread: A thread of the table.
-            skeins: How many the person has now.
+            stock: What the person has of it now.
         """
-        self._counts[self._threads.index(thread)].setText(str(skeins))
+        row = self._threads.index(thread)
+        self._stocks[row] = stock
+        self._counts[row].setText(stock_text(stock))
 
     def show_found(self, found: Sequence[Thread], *, none_owned: bool = False) -> None:
         """Show only the rows of the threads found.
@@ -193,8 +221,52 @@ class ThreadsPage(QWidget):
         Returns:
             The two buttons.
         """
-        minus, plus = self.table.cellWidget(row, COL_HAVE).findChildren(QPushButton)
+        minus, plus, _ = self._buttons(row)
         return minus, plus
+
+    def started_button(self, row: int) -> QPushButton:
+        """Return the "Começada" button of a row.
+
+        Args:
+            row: Row of the table.
+
+        Returns:
+            The button.
+        """
+        return self._buttons(row)[2]
+
+    def started_menu(self, row: int) -> QMenu:
+        """Build the choices for the started skein of a row.
+
+        Args:
+            row: Row of the table.
+
+        Returns:
+            The menu, not shown yet, with the current choice checked.
+        """
+        thread = self._threads[row]
+        menu = QMenu(self)
+        menu.setAccessibleName(f"Meada começada de {thread.name}")
+        for quarters in range(MAX_STARTED + 1):
+            action = menu.addAction(FRACTIONS[quarters] or NO_STARTED)
+            action.setCheckable(True)
+            action.setChecked(quarters == self._stocks[row].started)
+            action.triggered.connect(
+                lambda _checked=False, q=quarters: self.started_requested.emit(
+                    thread, q
+                )
+            )
+        return menu
+
+    def _buttons(self, row: int) -> list[QPushButton]:
+        return self.table.cellWidget(row, COL_HAVE).findChildren(QPushButton)
+
+    def _open_started_menu(self, thread: Thread) -> None:
+        row = self._threads.index(thread)
+        button = self.started_button(row)
+        menu = self.started_menu(row)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(button.mapToGlobal(QPoint(0, button.height())))
 
     def skeins_text(self, row: int) -> str:
         """Return the number of skeins shown in a row.
@@ -229,9 +301,9 @@ class ThreadsPage(QWidget):
         stepper = QWidget()
         layout = QHBoxLayout(stepper)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
+        layout.setSpacing(6)
         count = make_label("0", "summary")
-        count.setMinimumWidth(28)
+        count.setMinimumWidth(52)
         count.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._counts.append(count)
         layout.addStretch(1)
@@ -244,6 +316,10 @@ class ThreadsPage(QWidget):
             layout.addWidget(button)
             if delta < 0:
                 layout.addWidget(count)
+        started = make_button("Começada", "started")
+        started.setAccessibleName(f"Meada começada de {thread.name}")
+        started.clicked.connect(lambda: self._open_started_menu(thread))
+        layout.addWidget(started)
         layout.addStretch(1)
         return stepper
 
@@ -254,8 +330,12 @@ class ThreadsPage(QWidget):
             event: The resize event.
         """
         super().resizeEvent(event)
-        side = 20 if self.width() < NARROW_PAGE else 40
+        narrow = self.width() < NARROW_PAGE
+        side = 20 if narrow else 40
         self._layout.setContentsMargins(side, 32, side, 32)
+        self.table.horizontalHeader().resizeSection(
+            COL_COLOR, NARROW_COLOR_WIDTH if narrow else COLOR_WIDTH
+        )
         self.toast.reposition()
 
     def _build_table(self) -> QTableWidget:
