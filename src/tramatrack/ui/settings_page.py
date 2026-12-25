@@ -20,7 +20,7 @@ from tramatrack.ui.cards import add_text, make_card, make_scroll
 from tramatrack.ui.fabric_chooser import FabricChooser
 from tramatrack.ui.responsive import NARROW_PAGE
 from tramatrack.ui.toast import Toast
-from tramatrack.ui.widgets import make_button, make_label
+from tramatrack.ui.widgets import Switch, make_button, make_label
 
 TEXT_SIZES = (
     (TextSize.NORMAL, "Normal"),
@@ -63,6 +63,9 @@ class SettingsPage(QWidget):
     fabric_setup_chosen = Signal(object)
     """Emitted with the FabricSetup the person picks for new projects."""
 
+    show_equivalent_chosen = Signal(bool)
+    """Emitted when the person turns the suggested equivalent on or off."""
+
     def __init__(self) -> None:
         """Build the page."""
         super().__init__()
@@ -85,7 +88,11 @@ class SettingsPage(QWidget):
         self._columns.setSpacing(20)
         for cards in (
             (self._build_new_projects_card(), self._build_reading_card()),
-            (self._build_files_card(), self._build_backup_card()),
+            (
+                self._build_threads_card(),
+                self._build_files_card(),
+                self._build_backup_card(),
+            ),
         ):
             column = QVBoxLayout()
             column.setSpacing(20)
@@ -124,6 +131,14 @@ class SettingsPage(QWidget):
         """
         self.fabric_chooser.set_setup(setup)
 
+    def show_equivalent(self, show: bool) -> None:
+        """Mark whether the suggested equivalent is shown.
+
+        Args:
+            show: The choice in use.
+        """
+        self.equivalent_switch.setChecked(show)
+
     def _fabric_changed(self) -> None:
         setup = self.fabric_chooser.setup()
         if setup is not None:
@@ -139,6 +154,16 @@ class SettingsPage(QWidget):
         self.fabric_chooser.changed.connect(self._fabric_changed)
         layout.addWidget(self.fabric_chooser)
         add_text(layout, "Dá para mudar em cada projeto na hora de importar.", "muted")
+        return card
+
+    def _build_threads_card(self) -> QFrame:
+        card, layout = make_card("Linhas")
+        self.equivalent_switch = Switch(
+            "Mostrar o equivalente sugerido do outro catálogo"
+        )
+        self.equivalent_switch.setChecked(True)
+        self.equivalent_switch.clicked.connect(self.show_equivalent_chosen)
+        layout.addWidget(self.equivalent_switch)
         return card
 
     def _build_reading_card(self) -> QFrame:

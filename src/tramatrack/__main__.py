@@ -31,6 +31,10 @@ from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
 from tramatrack.infrastructure.pdf_reader import PdfChartReader
 from tramatrack.infrastructure.pdf_thread_catalog import PdfThreadCatalogReader
+from tramatrack.infrastructure.pdf_thread_table import (
+    FirstCatalogReader,
+    PdfThreadTableReader,
+)
 from tramatrack.infrastructure.project_files import ProjectChartFiles
 from tramatrack.infrastructure.sqlite_backup_store import SqliteBackupStore
 from tramatrack.infrastructure.sqlite_chart_repository import SqliteChartRepository
@@ -128,7 +132,8 @@ def main() -> None:
             data_folder=data_folder.root,
             thread_changer=ChangeChartThread(chart_repository),
             thread_catalog=ManageThreadCatalog(
-                PdfThreadCatalogReader(), thread_repository
+                FirstCatalogReader([PdfThreadTableReader(), PdfThreadCatalogReader()]),
+                thread_repository,
             ),
             stash=ManageStash(stash_repository),
             skein_counter=CountSkeinsNeeded(

@@ -183,6 +183,14 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (project_id, brand, code)
     ) WITHOUT ROWID;
     """,
+    # 18: what a catalog table says about a thread (RF40): whether it is one
+    # plain color, its name, and the equivalent DMC codes separated by commas.
+    """
+    ALTER TABLE thread ADD COLUMN solid INTEGER NOT NULL DEFAULT 1
+        CHECK (solid IN (0, 1));
+    ALTER TABLE thread ADD COLUMN color_name TEXT NOT NULL DEFAULT '';
+    ALTER TABLE thread ADD COLUMN dmc TEXT NOT NULL DEFAULT '';
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

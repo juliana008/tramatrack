@@ -89,7 +89,7 @@ def _add(database: Database, name: str, *colors: tuple[str, str]) -> int:
 
 def _window(database: Database, target: Path | None = None) -> MainWindow:
     threads = SqliteThreadRepository(database)
-    threads.replace_all([RED, BLUE])
+    threads.replace_brands([RED, BLUE])
     settings = ManageSettings(SqliteSettingsRepository(database))
     window = MainWindow(
         settings=settings,

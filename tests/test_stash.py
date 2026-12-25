@@ -42,7 +42,7 @@ def stash(database: Database) -> ManageStash:
 
 def _window(database: Database, stash: ManageStash) -> MainWindow:
     threads = SqliteThreadRepository(database)
-    threads.replace_all([RED, BLUE, GREEN])
+    threads.replace_brands([RED, BLUE, GREEN])
     catalog = ManageThreadCatalog(PdfThreadCatalogReader(), threads)
     return MainWindow(thread_catalog=catalog, stash=stash)
 
@@ -100,13 +100,13 @@ def test_the_stash_is_saved_and_survives_another_catalog(
     database: Database, stash: ManageStash
 ) -> None:
     threads = SqliteThreadRepository(database)
-    threads.replace_all([RED, BLUE])
+    threads.replace_brands([RED, BLUE])
     stash.add_skeins(RED, 1)
     stash.add_skeins(RED, 1)
     stash.add_skeins(BLUE, 1)
     stash.add_skeins(BLUE, -1)
 
-    threads.replace_all([GREEN])
+    threads.replace_brands([GREEN])
 
     assert ManageStash(SqliteStashRepository(database)).stash() == {
         ("anchor", "901"): Stock(2)

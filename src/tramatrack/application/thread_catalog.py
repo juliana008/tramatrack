@@ -1,5 +1,7 @@
 """Use cases for the thread catalog the person imports (RF39, ADR 004)."""
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from tramatrack.application.ports import (
@@ -8,7 +10,28 @@ from tramatrack.application.ports import (
     ThreadRepository,
 )
 from tramatrack.domain.colors import Rgb
-from tramatrack.domain.threads import Thread, nearest_threads, search_threads
+from tramatrack.domain.equivalents import dmc_equivalent
+from tramatrack.domain.threads import (
+    ANCHOR,
+    DMC,
+    Thread,
+    nearest_threads,
+    search_threads,
+    thread_key,
+)
+
+
+@dataclass(frozen=True)
+class ImportedCatalog:
+    """What an import brought in.
+
+    Attributes:
+        brand: Brand recognized in the file.
+        count: How many threads it has.
+    """
+
+    brand: str
+    count: int
 
 
 class ManageThreadCatalog:
@@ -24,16 +47,16 @@ class ManageThreadCatalog:
         self._reader = reader
         self._threads = threads
 
-    def import_catalog(self, path: Path) -> int:
-        """Read a catalog and replace the saved one.
+    def import_catalog(self, path: Path) -> ImportedCatalog:
+        """Read a catalog and replace the saved one of the same brand.
 
-        The saved catalog is kept when the new one cannot be read.
+        The saved catalogs are kept when the new one cannot be read.
 
         Args:
             path: The catalog file.
 
         Returns:
-            How many threads the catalog has.
+            The brand recognized and how many threads it has.
 
         Raises:
             UnreadableCatalogError: If the file cannot be opened.
@@ -43,23 +66,29 @@ class ManageThreadCatalog:
         if not threads:
             msg = f"No threads in {path.name}"
             raise NoColorChartError(msg)
-        self._threads.replace_all(threads)
-        return len(threads)
+        self._threads.replace_brands(threads)
+        return ImportedCatalog(threads[0].brand, len(threads))
 
-    def threads(self) -> list[Thread]:
-        """Return every thread of the catalog, ordered by brand and code."""
-        return self._threads.list()
+    def threads(self, brand: str = ANCHOR) -> list[Thread]:
+        """Return the threads of one brand, ordered by code.
+
+        Anchor, the main catalog, is what projects and suggestions use.
+
+        Args:
+            brand: The brand wanted.
+        """
+        return [thread for thread in self._threads.list() if thread.brand == brand]
 
     def search(self, text: str) -> list[Thread]:
-        """Return the threads whose brand and code match a search.
+        """Return the Anchor threads whose code matches a search.
 
         Args:
             text: What the person typed.
 
         Returns:
-            The threads found, ordered by brand and code.
+            The threads found, ordered by code.
         """
-        return search_threads(self._threads.list(), text)
+        return search_threads(self.threads(), text)
 
     def nearest(self, rgb: Rgb, text: str = "") -> list[Thread]:
         """Return the threads that match a search, the most alike first (RF20).
@@ -69,6 +98,22 @@ class ManageThreadCatalog:
             text: What the person typed.
 
         Returns:
-            The threads found.
+            The threads found, the solid ones first.
         """
         return nearest_threads(self.search(text), rgb)
+
+    def dmc_equivalents(self) -> Callable[[str, str], str]:
+        """Return how to look up the DMC code suggested for a thread (RF40).
+
+        Returns:
+            A function of brand and code that gives the DMC code, or an empty
+            text when there is nothing to suggest. It reads the catalogs once.
+        """
+        dmc_threads = self.threads(DMC)
+        anchor = {thread_key(item.brand, item.code): item for item in self.threads()}
+
+        def equivalent(brand: str, code: str) -> str:
+            thread = anchor.get(thread_key(brand, code)) if code else None
+            return "" if thread is None else dmc_equivalent(thread, dmc_threads)
+
+        return equivalent

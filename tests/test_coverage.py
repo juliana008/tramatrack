@@ -112,7 +112,7 @@ def _add(database: Database, name: str, chart: StitchChart) -> int:
 
 def _window(database: Database) -> MainWindow:
     threads = SqliteThreadRepository(database)
-    threads.replace_all([RED, BLUE])
+    threads.replace_brands([RED, BLUE])
     settings = ManageSettings(SqliteSettingsRepository(database))
     return MainWindow(
         settings=settings,

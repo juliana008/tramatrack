@@ -25,7 +25,7 @@ from tramatrack.domain.spent_skeins import (
 )
 from tramatrack.domain.stash import Stock
 from tramatrack.domain.stitch_chart import StitchChart
-from tramatrack.domain.threads import Thread, ThreadKey, thread_key
+from tramatrack.domain.threads import ANCHOR, Thread, ThreadKey, thread_key
 
 
 @dataclass(frozen=True)
@@ -142,7 +142,8 @@ class ManageSpentSkeins:
         stash = self._stash.load()
         colors = []
         known = set()
-        for thread in self._threads.list():
+        anchor = [item for item in self._threads.list() if item.brand == ANCHOR]
+        for thread in anchor:
             key = thread_key(thread.brand, thread.code)
             known.add(key)
             if key not in estimate and key not in records:

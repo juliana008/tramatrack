@@ -118,7 +118,7 @@ class App:
         self.spent = SqliteSpentRepository(database)
         self.stash = SqliteStashRepository(database)
         self.threads = SqliteThreadRepository(database)
-        self.threads.replace_all([RED_THREAD, BLUE_THREAD])
+        self.threads.replace_brands([RED_THREAD, BLUE_THREAD])
         self.manage = ManageSpentSkeins(
             self.projects,
             self.charts,

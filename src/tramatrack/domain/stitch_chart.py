@@ -4,12 +4,13 @@ This is the data the project keeps (ADR 003). The pixels of the original file
 are not part of it; the file itself is kept apart (ADR 002).
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from tramatrack.domain.color_list import ColorList
 from tramatrack.domain.colors import HalfStitch, Rgb
 from tramatrack.domain.grid import Grid
-from tramatrack.domain.threads import Thread
+from tramatrack.domain.threads import Thread, thread_key
 
 
 class InvalidStitchChartError(ValueError):
@@ -99,6 +100,27 @@ class StitchChart:
         changed = replace(self.colors[index], brand=brand, code=code, suggested=False)
         colors = (*self.colors[:index], changed, *self.colors[index + 1 :])
         return replace(self, colors=colors)
+
+    def spelled_as(self, threads: Iterable[Thread]) -> "StitchChart":
+        """Write the codes as the catalog does, such as "46" for "00046".
+
+        Only the spelling changes, so it is not saved.
+
+        Args:
+            threads: The threads of the catalog.
+
+        Returns:
+            The chart to show.
+        """
+        written = {thread_key(item.brand, item.code): item for item in threads}
+
+        def spelled(color: ChartColor) -> ChartColor:
+            thread = written.get(thread_key(color.brand, color.code))
+            if thread is None or not color.code:
+                return color
+            return replace(color, brand=thread.brand, code=thread.code)
+
+        return replace(self, colors=tuple(map(spelled, self.colors)))
 
     @classmethod
     def from_color_list(cls, grid: Grid, colors: ColorList) -> "StitchChart":

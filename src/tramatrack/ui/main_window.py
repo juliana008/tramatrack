@@ -67,7 +67,7 @@ from tramatrack.domain.skeins_needed import (
     stitches_left,
 )
 from tramatrack.domain.stitch_chart import StitchChart
-from tramatrack.domain.threads import Thread, find_thread
+from tramatrack.domain.threads import DMC, Thread, find_thread
 from tramatrack.ui.backup_presenter import BackupPresenter
 from tramatrack.ui.chart_preview import ChartPreview, ChartPreviews
 from tramatrack.ui.credit_dialog import CreditDialog
@@ -234,6 +234,7 @@ class MainWindow(QMainWindow):
         self.settings_page = SettingsPage()
         self.settings_page.show_text_size(size)
         self.settings_page.show_fabric_setup(self._default_fabric_setup())
+        self.settings_page.show_equivalent(self._show_equivalent())
         if data_folder is not None:
             self.settings_page.show_data_folder(data_folder)
         self.help_page = HelpPage()
@@ -346,6 +347,7 @@ class MainWindow(QMainWindow):
                 skein_counter,
                 list_saver,
                 choose_list_target,
+                self._show_equivalent,
             )
         )
         self._connect()
@@ -377,6 +379,13 @@ class MainWindow(QMainWindow):
     def _change_default_fabric_setup(self, setup: object) -> None:
         if self._settings is not None and isinstance(setup, FabricSetup):
             self._settings.set_default_fabric_setup(setup)
+
+    def _show_equivalent(self) -> bool:
+        return self._settings is None or self._settings.show_equivalent()
+
+    def _change_show_equivalent(self, show: bool) -> None:
+        if self._settings is not None:
+            self._settings.set_show_equivalent(show)
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
         """Narrow the sidebar in a small window.
@@ -419,6 +428,8 @@ class MainWindow(QMainWindow):
                 if self._chart_opener is not None
                 else None
             )
+            if self.chart is not None and self._thread_catalog is not None:
+                self.chart = self.chart.spelled_as(self._thread_catalog.threads())
             self.project_page.show_project(project.name, project.designer)
         self.show_screen(Screen.PROJECT)
         progress = None
@@ -889,9 +900,15 @@ class MainWindow(QMainWindow):
             legend,
             self.color_reading.sensitivity.tolerance,
         )
-        if self._thread_catalog is None:
+        catalog = self._thread_catalog
+        if catalog is None:
             return colors
-        return colors.with_threads(self._thread_catalog.threads())
+        self.import_wizard.color_step.set_equivalents(
+            catalog.dmc_equivalents()
+            if self._show_equivalent()
+            else lambda brand, code: ""
+        )
+        return colors.with_threads(catalog.threads(), catalog.threads(DMC))
 
     def _regroup_colors(self, level: int) -> None:
         if self._color_identifier is None or self.color_reading is None:
@@ -1103,6 +1120,7 @@ class MainWindow(QMainWindow):
     def _connect(self) -> None:
         self.sidebar.area_selected.connect(self._open_area)
         self.settings_page.text_size_chosen.connect(self._change_text_size)
+        self.settings_page.show_equivalent_chosen.connect(self._change_show_equivalent)
         self.settings_page.fabric_setup_chosen.connect(
             self._change_default_fabric_setup
         )

@@ -20,15 +20,21 @@ from tramatrack.domain.coverage import (
 )
 from tramatrack.domain.skeins_needed import skeins_of_thread
 from tramatrack.domain.stash import Stash, Stock, owned_threads, stock_of
-from tramatrack.domain.threads import Thread, search_threads, thread_key
+from tramatrack.domain.threads import (
+    ANCHOR,
+    DMC,
+    Thread,
+    search_threads,
+    thread_key,
+)
 from tramatrack.ui.color_step import plural
 from tramatrack.ui.shopping_dialog import NOTHING_TO_BUY, ShoppingDialog
 from tramatrack.ui.threads_page import ThreadsPage
 from tramatrack.ui.widgets import wait_cursor
 
 NO_CHART = (
-    "Não encontrei a cartela de cores Anchor Mouliné neste PDF.\n"
-    "Escolha o catálogo que mostra as cores com os códigos ao lado."
+    "Não encontrei um catálogo de cores neste PDF.\n"
+    "Escolha o catálogo Anchor ou DMC que mostra as cores com os códigos."
 )
 UNREADABLE = (
     "Não consegui abrir este arquivo.\n"
@@ -77,6 +83,7 @@ class ThreadsPresenter:
         skein_counter: CountSkeinsNeeded | None = None,
         list_saver: SaveShoppingList | None = None,
         choose_list_target: Callable[[str], Path | None] | None = None,
+        show_equivalent: Callable[[], bool] = lambda: True,
     ) -> None:
         """Connect the page and show the saved catalog.
 
@@ -93,6 +100,7 @@ class ThreadsPresenter:
                 be copied.
             choose_list_target: Asks where to save the shopping list. Defaults
                 to the system file dialog.
+            show_equivalent: Whether the person wants to see the equivalents.
         """
         self._page = page
         self._catalog = catalog
@@ -101,6 +109,7 @@ class ThreadsPresenter:
         self._skein_counter = skein_counter
         self._list_saver = list_saver
         self._choose_list_target = choose_list_target
+        self._show_equivalent = show_equivalent
         self.shopping_dialog: ShoppingDialog | None = None
         self._needs: list[ProjectNeed] = []
         self._threads: list[Thread] = []
@@ -109,6 +118,7 @@ class ThreadsPresenter:
         page.import_requested.connect(self._import)
         page.search_changed.connect(self._search)
         page.filter_changed.connect(self._search)
+        page.brand_changed.connect(self._open_tab)
         page.project_changed.connect(self._choose_project)
         page.shopping_requested.connect(self._open_shopping_list)
         page.skeins_requested.connect(self._add_skeins)
@@ -124,21 +134,40 @@ class ThreadsPresenter:
         self._show_catalog()
 
     def _show_catalog(self) -> None:
-        self._threads = self._catalog.threads()
+        brand = self._page.brand
+        other = DMC if brand == ANCHOR else ANCHOR
+        self._threads = self._catalog.threads(brand)
         self._stock = {} if self._stash is None else self._stash.stash()
         self._page.show_catalog(
             self._threads,
             [stock_of(self._stock, thread) for thread in self._threads],
+            other_brand=bool(self._catalog.threads(other)),
         )
+        self._show_equivalents()
         self._show_needs()
         self._filter()
+
+    def _show_equivalents(self) -> None:
+        if self._page.brand != ANCHOR or not self._show_equivalent():
+            self._page.show_equivalents(None)
+            return
+        equivalent = self._catalog.dmc_equivalents()
+        self._page.show_equivalents(
+            [equivalent(thread.brand, thread.code) for thread in self._threads]
+        )
+
+    def _open_tab(self) -> None:
+        with wait_cursor():
+            self._show_catalog()
+        self._page.scroll_to_top()
 
     def _show_needs(self) -> None:
         chosen = self._page.project_id
         projects = [
             item for item in self._needs if chosen is None or item.project.id == chosen
         ]
-        needs = [item.need for item in projects]
+        # Projects are counted in Anchor only.
+        needs = [item.need for item in projects if self._page.brand == ANCHOR]
         self._asked = [
             skeins_of_thread(needs, thread_key(thread.brand, thread.code))
             for thread in self._threads
@@ -152,13 +181,16 @@ class ThreadsPresenter:
         )
         # Without a catalog there is no count to leave colors out of.
         self._page.show_left_out(
-            self._left_out_warning(projects) if self._threads else ""
+            self._left_out_warning(projects)
+            if self._threads and self._page.brand == ANCHOR
+            else ""
         )
 
     def _left_out_warning(self, projects: Sequence[ProjectNeed]) -> str:
+        anchor = self._catalog.threads()
         return left_out_text(
             [
-                (item.project.name, colors_left_out(item.colors, self._threads))
+                (item.project.name, colors_left_out(item.colors, anchor))
                 for item in projects
             ]
         )
@@ -181,7 +213,7 @@ class ThreadsPresenter:
     def _count_shopping(self, ids: set[int]) -> tuple[list[Purchase], str]:
         projects = [item for item in self._needs if item.project.id in ids]
         purchases = shopping_list(
-            [item.need for item in projects], self._threads, self._stock
+            [item.need for item in projects], self._catalog.threads(), self._stock
         )
         return purchases, self._left_out_warning(projects)
 
@@ -242,7 +274,7 @@ class ThreadsPresenter:
             return
         try:
             with wait_cursor():
-                count = self._catalog.import_catalog(path)
+                imported = self._catalog.import_catalog(path)
         except NoColorChartError:
             text = NO_CHART
         except UnreadableCatalogError:
@@ -250,7 +282,13 @@ class ThreadsPresenter:
         except sqlite3.Error:
             text = NOT_SAVED
         else:
-            text = plural(count, "cor importada.", "cores importadas.")
+            brand = imported.brand
+            text = plural(
+                imported.count,
+                f"cor {brand} importada.",
+                f"cores {brand} importadas.",
+            )
+            self._page.brand_buttons[brand].setChecked(True)
             self._page.search.clear()
             self.refresh()
         self._page.toast.show_message(text, can_undo=False)

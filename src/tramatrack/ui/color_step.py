@@ -3,6 +3,8 @@
 A notice leads to the cells whose color is not sure (RF53).
 """
 
+from collections.abc import Callable
+
 from PySide6.QtCore import (
     QEvent,
     QModelIndex,
@@ -61,6 +63,8 @@ from tramatrack.ui.zoom_view import ZoomButtons
 SWATCH_PX = 32
 PREVIEW_MIN_PX = 260
 ROW_PX = 54
+NOTED_ROW_PX = 66
+"""Height of a row with two notes under the thread."""
 (
     COL_SELECT,
     COL_COLOR,
@@ -71,6 +75,8 @@ ROW_PX = 54
     COL_SPLIT,
     COL_POINTS,
 ) = range(8)
+LINE_WIDTH = 240
+"""Wide enough for "equivalente sugerido: DMC B5200"."""
 NO_LINE = "—"
 SUGGESTION = "sugestão"
 NOTE_ROLE = Qt.ItemDataRole.UserRole
@@ -166,8 +172,8 @@ class _RowBackground(QStyledItemDelegate):
         super().paint(painter, option, index)
 
 
-class _LineDelegate(_RowBackground):
-    """Write the thread of a color and, under it, the note that it has one."""
+class LineDelegate(_RowBackground):
+    """Write the thread of a color and, under it, the notes it has."""
 
     def paint(
         self,
@@ -175,6 +181,13 @@ class _LineDelegate(_RowBackground):
         option: QStyleOptionViewItem,
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
+        """Paint the cell, with the notes under its text when it has any.
+
+        Args:
+            painter: Where to paint.
+            option: How the cell looks.
+            index: The cell.
+        """
         note = index.data(NOTE_ROLE)
         if not note:
             super().paint(painter, option, index)
@@ -193,7 +206,10 @@ class _LineDelegate(_RowBackground):
             QStyle.ControlElement.CE_ItemViewItem, empty, painter, table
         )
         area = option.rect.adjusted(16, 0, -16, 0)
-        half = area.height() // 2
+        # The thread and each note take an equal share of the row.
+        lines = str(note).split("\n")
+        share = area.height() / (len(lines) + 1)
+        half = area.height() - round(share)
         left = Qt.AlignmentFlag.AlignLeft
         font = QFont(option.font)
         font.setBold(True)
@@ -209,9 +225,18 @@ class _LineDelegate(_RowBackground):
             font.setPixelSize(round(font.pixelSize() * 13 / 15))
         painter.setFont(font)
         painter.setPen(QColor(MUTED))
-        painter.drawText(
-            area.adjusted(0, half + 2, 0, 0), left | Qt.AlignmentFlag.AlignTop, note
-        )
+        top = area.top() + round(share)
+        for number, line in enumerate(lines):
+            painter.drawText(
+                QRectF(area.left(), top + number * share, area.width(), share),
+                left
+                | (
+                    Qt.AlignmentFlag.AlignTop
+                    if len(lines) == 1
+                    else Qt.AlignmentFlag.AlignVCenter
+                ),
+                line,
+            )
         painter.restore()
 
 
@@ -249,6 +274,7 @@ class ColorStep(QWidget):
     def __init__(self) -> None:
         """Build the heading, the sensitivity slider and the color list."""
         super().__init__()
+        self._equivalent: Callable[[str, str], str] = lambda brand, code: ""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(14)
@@ -373,12 +399,12 @@ class ColorStep(QWidget):
         header_view.setSectionResizeMode(COL_SPLIT, fixed)
         header_view.setSectionResizeMode(COL_POINTS, fixed)
         header_view.resizeSection(COL_SELECT, 56)
-        header_view.resizeSection(COL_COLOR, 80)
-        header_view.resizeSection(COL_SYMBOL, 104)
-        header_view.resizeSection(COL_LINE, 160)
-        header_view.resizeSection(COL_FABRIC, 120)
-        header_view.resizeSection(COL_SPLIT, 110)
-        header_view.resizeSection(COL_POINTS, 140)
+        header_view.resizeSection(COL_COLOR, 64)
+        header_view.resizeSection(COL_SYMBOL, 80)
+        header_view.resizeSection(COL_LINE, LINE_WIDTH)
+        header_view.resizeSection(COL_FABRIC, 110)
+        header_view.resizeSection(COL_SPLIT, 92)
+        header_view.resizeSection(COL_POINTS, 130)
         header_view.setDefaultAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
@@ -390,7 +416,7 @@ class ColorStep(QWidget):
             )
         self.table.setIconSize(QSize(SWATCH_PX, SWATCH_PX))
         self.table.setItemDelegate(_RowBackground(self.table))
-        self.table.setItemDelegateForColumn(COL_LINE, _LineDelegate(self.table))
+        self.table.setItemDelegateForColumn(COL_LINE, LineDelegate(self.table))
         self.table.setShowGrid(False)
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -540,14 +566,29 @@ class ColorStep(QWidget):
         if item is None:
             return
         line = f"{group.brand} {group.code}" if group.code else NO_LINE
-        note = SUGGESTION if group.suggested else ""
+        notes = [SUGGESTION] if group.suggested else []
+        if group.legend_dmc:
+            notes.append(f"legenda: DMC {group.legend_dmc}")
+        elif group.code and (code := self._equivalent(group.brand, group.code)):
+            notes.append(f"equivalente sugerido: DMC {code}")
+        note = "\n".join(notes)
         item.setText(line)
         item.setData(NOTE_ROLE, note)
+        self.table.setRowHeight(row, NOTED_ROW_PX if len(notes) > 1 else ROW_PX)
         spoken = f"Linha {line}" if group.code else "Linha não informada"
         if note:
-            spoken = f"{spoken}, {note}"
+            spoken = f"{spoken}, {', '.join(notes)}"
         item.setData(Qt.ItemDataRole.AccessibleTextRole, spoken)
         item.setToolTip("Clique para trocar a linha")
+
+    def set_equivalents(self, equivalent: Callable[[str, str], str]) -> None:
+        """Set how to find the DMC code suggested for a thread (RF40).
+
+        Args:
+            equivalent: Gives the code for a brand and code, or an empty text.
+                It takes effect on the colors shown next.
+        """
+        self._equivalent = equivalent
 
     def show_notice(self, text: str) -> None:
         """Tell the person what a merge or split did, with "Desfazer".

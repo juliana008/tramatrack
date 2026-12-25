@@ -1,4 +1,4 @@
-"""The "Linhas" screen: the catalog threads and the stash (RF39, RF41 to RF45)."""
+"""The "Linhas" screen: the catalog threads and the stash (RF39 to RF45)."""
 
 from collections.abc import Sequence
 
@@ -22,17 +22,25 @@ from PySide6.QtWidgets import (
 )
 
 from tramatrack.domain.stash import MAX_STARTED, Stock
-from tramatrack.domain.threads import Thread
-from tramatrack.ui.color_step import SWATCH_PX, plural, swatch_icon
+from tramatrack.domain.threads import ANCHOR, DMC, Thread
+from tramatrack.ui.color_step import (
+    NOTE_ROLE,
+    SWATCH_PX,
+    LineDelegate,
+    plural,
+    swatch_icon,
+)
 from tramatrack.ui.left_out_notice import LeftOutNotice
 from tramatrack.ui.responsive import NARROW_PAGE
 from tramatrack.ui.style import ACCENT_HOVER, MUTED
 from tramatrack.ui.toast import Toast
-from tramatrack.ui.widgets import make_button, make_label
+from tramatrack.ui.widgets import SegmentButton, make_button, make_label
 
 ROW_HEIGHT = 58
 NARROW_ROW_HEIGHT = 76
-"""Rows in a small window, with three lines below the thread."""
+"""Rows in a small window, with the count below the thread."""
+EQUIVALENT_ROW_HEIGHT = 96
+"""Rows in a small window that also write the equivalent."""
 COLOR_WIDTH = 84
 NARROW_COLOR_WIDTH = 60
 """Color column in a small window, to leave room for the thread."""
@@ -40,10 +48,28 @@ HAVE_WIDTH = 260
 NARROW_HAVE_WIDTH = 240
 NEED_WIDTH = 170
 STATUS_WIDTH = 140
-COL_COLOR, COL_THREAD, COL_HAVE, COL_NEED, COL_STATUS = range(5)
+EQUIVALENT_WIDTH = 180
+ROOM_FOR_EQUIVALENT = 1100
+"""A narrower page writes the equivalent beside the code, not in a column."""
+COL_COLOR, COL_THREAD, COL_EQUIVALENT, COL_HAVE, COL_NEED, COL_STATUS = range(6)
+BRANDS = (ANCHOR, DMC)
+NO_EQUIVALENT = "—"
+DMC_SUMMARY = "Quantas meadas DMC você tem. A conta dos projetos é feita só em Anchor."
+EQUIVALENTS_NOTE = (
+    "Equivalências DMC são aproximadas: vêm da coluna de conversão do catálogo "
+    "Anchor ou, sem ela, da cor mais próxima. Não são uma tabela oficial."
+)
+NOTHING_TEXT = (
+    "Importe o PDF do catálogo Anchor ou DMC para ver todas as cores.\n"
+    "As cores lidas ficam só neste computador."
+)
 COVERED = "Tudo certo"
 SUMMARY = "Quantas meadas você tem e quantas os projetos abertos vão pedir."
 ALL_PROJECTS = "Todos os projetos"
+SEARCH_MIN_WIDTH = 120
+PROJECT_CHARS = 18
+NARROW_PROJECT_CHARS = 10
+"""Characters of the project name the selector always shows."""
 BACK_WIDTH = 420
 """Widest the project name gets in the way back, before it is cut."""
 FRACTIONS = ("", "¼", "½", "¾")
@@ -73,7 +99,10 @@ class ThreadsPage(QWidget):
     """
 
     import_requested = Signal()
-    """Emitted when the person asks to import or change the catalog."""
+    """Emitted when the person asks to import a catalog."""
+
+    brand_changed = Signal()
+    """Emitted when the person opens the "Anchor" or the "DMC" tab."""
 
     search_changed = Signal(str)
     """Emitted with the text typed in the search."""
@@ -105,7 +134,9 @@ class ThreadsPage(QWidget):
         self._stocks: list[Stock] = []
         self._needs: list[int] = []
         self._to_buy: list[int] = []
+        self._equivalents: list[str] | None = None
         self._narrow = False
+        self._inline = False
         self.back_button = make_button("", "header")
         self.back_button.hide()
         layout.addWidget(self.back_button, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -126,7 +157,7 @@ class ThreadsPage(QWidget):
         top.addLayout(titles, 1)
         top.addWidget(self.shopping_button, alignment=Qt.AlignmentFlag.AlignTop)
         self._header.addLayout(top, 1)
-        self.change_button = make_button("Trocar catálogo", "quiet")
+        self.change_button = make_button("Importar catálogo", "quiet")
         self.change_button.clicked.connect(self.import_requested)
         header = QHBoxLayout()
         header.addStretch(1)
@@ -149,6 +180,7 @@ class ThreadsPage(QWidget):
         self.search.setPlaceholderText("Buscar pelo código")
         self.search.setAccessibleName("Buscar linha pelo código")
         self.search.setClearButtonEnabled(True)
+        self.search.setMinimumWidth(SEARCH_MIN_WIDTH)
         self.search.setMaximumWidth(320)
         self.search.textChanged.connect(self.search_changed)
         self.project_box = QComboBox()
@@ -158,12 +190,25 @@ class ThreadsPage(QWidget):
         self.project_box.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
-        self.project_box.setMinimumContentsLength(18)
+        self.project_box.setMinimumContentsLength(PROJECT_CHARS)
         self.project_box.setMaximumWidth(320)
         self.project_box.addItem(ALL_PROJECTS)
         self.project_box.currentIndexChanged.connect(self.project_changed)
         tools = QHBoxLayout()
         tools.setSpacing(12)
+        tabs = QButtonGroup(self)
+        self.brand_buttons: dict[str, QPushButton] = {}
+        for brand in BRANDS:
+            # Wide enough for the bold text of the tab open.
+            button = SegmentButton(brand)
+            button.setProperty("role", "choice")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setCheckable(True)
+            button.clicked.connect(self._open_tab)
+            tabs.addButton(button)
+            tools.addWidget(button)
+            self.brand_buttons[brand] = button
+        self.brand_buttons[ANCHOR].setChecked(True)
         tools.addWidget(self.search, 1)
         tools.addStretch(1)
         tools.addWidget(self.project_box, 1)
@@ -178,6 +223,9 @@ class ThreadsPage(QWidget):
         layout.addWidget(self.table, 1000)
         self.no_match = make_label("", "muted")
         layout.addWidget(self.no_match)
+        self.footer = make_label(EQUIVALENTS_NOTE, "muted")
+        self.footer.setWordWrap(True)
+        layout.addWidget(self.footer)
 
         self.nothing = self._build_nothing()
         layout.addWidget(self.nothing, 1000)
@@ -186,6 +234,17 @@ class ThreadsPage(QWidget):
         self.toast = Toast(self)
         self.show_catalog([], [])
         self.show_found([])
+
+    @property
+    def brand(self) -> str:
+        """Brand of the tab open."""
+        return DMC if self.brand_buttons[DMC].isChecked() else ANCHOR
+
+    def _open_tab(self) -> None:
+        # Only Anchor is counted for projects, so DMC has nothing to buy.
+        if self.brand == DMC and self.missing_only:
+            self.all_button.setChecked(True)
+        self.brand_changed.emit()
 
     @property
     def owned_only(self) -> bool:
@@ -239,6 +298,26 @@ class ThreadsPage(QWidget):
         for row in range(len(self._to_buy)):
             self._write_row(row)
 
+    def show_equivalents(self, equivalents: Sequence[str] | None) -> None:
+        """Fill the "Equivalente" column, or hide it with its note.
+
+        Args:
+            equivalents: DMC code suggested for each thread, empty when there
+                is none; None to show no equivalents.
+        """
+        self._equivalents = None if equivalents is None else list(equivalents)
+        self._show_footer()
+        self._show_last_columns()
+        self._size_rows()
+        for row in range(len(self._threads)):
+            self._write_row(row)
+
+    def _show_footer(self) -> None:
+        # A small window has no room for it: there the code carries a "≈".
+        self.footer.setVisible(
+            not self._narrow and self._equivalents is not None and bool(self._threads)
+        )
+
     def show_skeins_to_buy(self, thread: Thread, skeins: int) -> None:
         """Update the "Situação" of one thread.
 
@@ -251,13 +330,14 @@ class ThreadsPage(QWidget):
         self._write_row(row)
 
     def _write_row(self, row: int) -> None:
-        # Without room for the last columns, they go below the thread.
+        # Without room for a column, its text goes beside or below the thread.
         asked, to_buy = self._needs[row], self._to_buy[row]
-        name, need, status = (
+        name, equivalent, need, status = (
             self.table.item(row, column)
-            for column in (COL_THREAD, COL_NEED, COL_STATUS)
+            for column in (COL_THREAD, COL_EQUIVALENT, COL_NEED, COL_STATUS)
         )
-        assert name is not None and need is not None and status is not None
+        assert name is not None and equivalent is not None
+        assert need is not None and status is not None
         need.setText(plural(asked, "meada", "meadas"))
         text = f"Comprar {to_buy}" if to_buy else COVERED
         status.setText(text)
@@ -265,8 +345,19 @@ class ThreadsPage(QWidget):
         font = status.font()
         font.setBold(bool(to_buy))
         status.setFont(font)
-        thread = self._threads[row].name
-        name.setText(f"{thread}\npedem {asked}\n{text}" if self._narrow else thread)
+        code = "" if self._equivalents is None else self._equivalents[row]
+        suggested = f"DMC {code}" if code else NO_EQUIVALENT
+        equivalent.setText(suggested)
+        thread = self._threads[row]
+        title = thread.name
+        if self._narrow and self.brand == ANCHOR:
+            if code:
+                title = f"{title}\n≈ DMC {code}"
+            title = f"{title}\npedem {asked}\n{text}"
+        elif code and self._inline:
+            title = f"{title} · DMC {code}"
+        name.setText(title)
+        name.setData(NOTE_ROLE, "" if self._narrow else thread.color_name)
 
     def show_left_out(self, text: str) -> None:
         """Warn about the colors that are not counted.
@@ -276,9 +367,22 @@ class ThreadsPage(QWidget):
         """
         self.left_out.show_text(text)
 
+    def _size_rows(self) -> None:
+        height = ROW_HEIGHT
+        if self._narrow:
+            noted = self.brand == ANCHOR and self._equivalents is not None
+            height = EQUIVALENT_ROW_HEIGHT if noted else NARROW_ROW_HEIGHT
+        rows = self.table.verticalHeader()
+        if rows.defaultSectionSize() != height:
+            rows.setDefaultSectionSize(height)
+
     def _show_last_columns(self) -> None:
+        anchor = self.brand == ANCHOR
         for column in (COL_NEED, COL_STATUS):
-            self.table.setColumnHidden(column, self._narrow)
+            self.table.setColumnHidden(column, self._narrow or not anchor)
+        self.table.setColumnHidden(
+            COL_EQUIVALENT, self._inline or self._equivalents is None
+        )
 
     def set_back(self, project: str | None) -> None:
         """Show the way back to the project the screen was opened from.
@@ -294,15 +398,21 @@ class ThreadsPage(QWidget):
             self.back_button.setText(f"‹ Voltar para {name}".replace("&", "&&"))
         self.back_button.setVisible(project is not None)
 
-    def show_catalog(self, threads: Sequence[Thread], stocks: Sequence[Stock]) -> None:
-        """Fill the table with the catalog, or show the empty state without one.
+    def show_catalog(
+        self,
+        threads: Sequence[Thread],
+        stocks: Sequence[Stock],
+        other_brand: bool = False,
+    ) -> None:
+        """Fill the table with the catalog of the tab, or show what is missing.
 
         The rows are built only when the catalog changes; searching and
         filtering only hide them, which stays quick with hundreds of colors.
 
         Args:
-            threads: Every thread of the catalog, in order.
+            threads: Every thread of the brand of the tab, in order.
             stocks: What the person has of each one.
+            other_brand: Whether the other tab has a catalog.
         """
         if list(threads) != self._threads:
             self._build_rows(threads)
@@ -310,18 +420,23 @@ class ThreadsPage(QWidget):
         for label, stock in zip(self._counts, self._stocks, strict=True):
             label.setText(stock_text(stock))
         total = len(threads)
-        for widget in (
+        anchor = self.brand == ANCHOR
+        imported = total > 0 or other_brand
+        for widget in (self.change_button, *self.brand_buttons.values()):
+            widget.setVisible(imported)
+        shared: tuple[QWidget, ...] = (self.all_button, self.owned_button, self.search)
+        for control in shared:
+            control.setVisible(total > 0)
+        counted: tuple[QWidget, ...] = (
             self.shopping_button,
-            self.change_button,
-            self.all_button,
-            self.owned_button,
             self.missing_button,
-            self.search,
             self.project_box,
-        ):
-            widget.setVisible(total > 0)
+        )
+        for control in counted:
+            control.setVisible(total > 0 and anchor)
+        self.summary.setText(SUMMARY if anchor else DMC_SUMMARY)
         self.summary.setVisible(total > 0 and not self._narrow)
-        self.nothing.setVisible(total == 0)
+        self.nothing.setVisible(not imported)
 
     def show_stock(self, thread: Thread, stock: Stock) -> None:
         """Update the skeins of one thread.
@@ -346,8 +461,11 @@ class ThreadsPage(QWidget):
         for row, thread in enumerate(self._threads):
             self.table.setRowHidden(row, thread not in wanted)
         self.table.setVisible(bool(found))
+        if not self._threads:
+            empty = f"Nenhum catálogo {self.brand} ainda. Use “Importar catálogo”."
         self.no_match.setText(empty or "Nenhuma linha com esse código.")
-        self.no_match.setVisible(bool(self._threads) and not found)
+        # Without any catalog, the whole empty state is shown instead.
+        self.no_match.setVisible(not found and self.nothing.isHidden())
 
     def scroll_to_top(self) -> None:
         """Go back to the first row, as after a new search."""
@@ -424,6 +542,7 @@ class ThreadsPage(QWidget):
         self._threads = list(threads)
         self._needs = [0] * len(self._threads)
         self._to_buy = [0] * len(self._threads)
+        self._equivalents = None
         self._counts = []
         self.table.setRowCount(0)
         self.table.setRowCount(len(self._threads))
@@ -436,6 +555,9 @@ class ThreadsPage(QWidget):
             font.setBold(True)
             name.setFont(font)
             self.table.setItem(row, COL_THREAD, name)
+            equivalent = QTableWidgetItem()
+            equivalent.setForeground(QColor(MUTED))
+            self.table.setItem(row, COL_EQUIVALENT, equivalent)
             # The item draws the line under the buttons.
             self.table.setItem(row, COL_HAVE, QTableWidgetItem())
             need = QTableWidgetItem()
@@ -484,6 +606,7 @@ class ThreadsPage(QWidget):
         """
         super().resizeEvent(event)
         narrow = self.width() < NARROW_PAGE
+        inline = self.width() < ROOM_FOR_EQUIVALENT
         side = 12 if narrow else 40
         self._layout.setContentsMargins(side, 32, side, 32)
         self.table.horizontalHeader().resizeSection(
@@ -492,29 +615,31 @@ class ThreadsPage(QWidget):
         self.table.horizontalHeader().resizeSection(
             COL_HAVE, NARROW_HAVE_WIDTH if narrow else HAVE_WIDTH
         )
-        if narrow != self._narrow:
-            self._narrow = narrow
+        if narrow != self._narrow or inline != self._inline:
+            self._narrow, self._inline = narrow, inline
             self._header.setDirection(
                 QBoxLayout.Direction.TopToBottom
                 if narrow
                 else QBoxLayout.Direction.LeftToRight
             )
             self.summary.setVisible(bool(self._threads) and not narrow)
-            self._show_last_columns()
-            self.table.verticalHeader().setDefaultSectionSize(
-                NARROW_ROW_HEIGHT if narrow else ROW_HEIGHT
+            self.project_box.setMinimumContentsLength(
+                NARROW_PROJECT_CHARS if narrow else PROJECT_CHARS
             )
+            self._show_footer()
+            self._show_last_columns()
+            self._size_rows()
             for row in range(len(self._threads)):
                 self._write_row(row)
         self.left_out.fit()
         self.toast.reposition()
 
     def _build_table(self) -> QTableWidget:
-        table = QTableWidget(0, 5)
+        table = QTableWidget(0, 6)
         table.setObjectName("colorTable")
         table.setAccessibleName("Linhas do catálogo")
         table.setHorizontalHeaderLabels(
-            ["COR", "LINHA", "TENHO", "PROJETOS PEDEM", "SITUAÇÃO"]
+            ["COR", "LINHA", "EQUIVALENTE", "TENHO", "PROJETOS PEDEM", "SITUAÇÃO"]
         )
         table.verticalHeader().hide()
         table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
@@ -525,6 +650,8 @@ class ThreadsPage(QWidget):
         header.setDefaultAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
+        header.setSectionResizeMode(COL_EQUIVALENT, QHeaderView.ResizeMode.Fixed)
+        header.resizeSection(COL_EQUIVALENT, EQUIVALENT_WIDTH)
         header.setSectionResizeMode(COL_HAVE, QHeaderView.ResizeMode.Fixed)
         header.resizeSection(COL_HAVE, HAVE_WIDTH)
         header.setSectionResizeMode(COL_NEED, QHeaderView.ResizeMode.Fixed)
@@ -541,6 +668,7 @@ class ThreadsPage(QWidget):
             assert title is not None
             title.setTextAlignment(side)
         header.setHighlightSections(False)
+        table.setItemDelegateForColumn(COL_THREAD, LineDelegate(table))
         table.setIconSize(QSize(SWATCH_PX, SWATCH_PX))
         table.setShowGrid(False)
         table.setWordWrap(False)
@@ -557,11 +685,7 @@ class ThreadsPage(QWidget):
         layout.addStretch(1)
         self.import_button = make_button("Importar catálogo", "primary")
         self.import_button.clicked.connect(self.import_requested)
-        explanation = make_label(
-            "Importe o PDF do catálogo com a cartela Anchor Mouliné para ver\n"
-            "todas as cores. As cores lidas ficam só neste computador.",
-            "muted",
-        )
+        explanation = make_label(NOTHING_TEXT, "muted")
         explanation.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         for widget in (
             make_label("Nenhum catálogo ainda", "heading"),
