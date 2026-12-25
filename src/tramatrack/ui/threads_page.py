@@ -1,4 +1,4 @@
-"""The "Linhas" screen: the catalog threads and the stash (RF39, RF41, RF42)."""
+"""The "Linhas" screen: the catalog threads and the stash (RF39, RF41 to RF43)."""
 
 from collections.abc import Sequence
 
@@ -6,7 +6,9 @@ from PySide6.QtCore import QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QBoxLayout,
     QButtonGroup,
+    QComboBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -31,7 +33,11 @@ COLOR_WIDTH = 84
 NARROW_COLOR_WIDTH = 60
 """Color column in a small window, to leave room for the thread."""
 HAVE_WIDTH = 260
-COL_COLOR, COL_THREAD, COL_HAVE = range(3)
+NARROW_HAVE_WIDTH = 240
+NEED_WIDTH = 170
+COL_COLOR, COL_THREAD, COL_HAVE, COL_NEED = range(4)
+SUMMARY = "Quantas meadas você tem e quantas os projetos abertos vão pedir."
+ALL_PROJECTS = "Todos os projetos"
 BACK_WIDTH = 420
 """Widest the project name gets in the way back, before it is cut."""
 FRACTIONS = ("", "¼", "½", "¾")
@@ -69,6 +75,9 @@ class ThreadsPage(QWidget):
     filter_changed = Signal()
     """Emitted when the person chooses "Todas" or "Tenho"."""
 
+    project_changed = Signal()
+    """Emitted when the person chooses a project, or all of them."""
+
     skeins_requested = Signal(object, int)
     """Emitted with a Thread and the skeins to add, or take when negative."""
 
@@ -85,6 +94,8 @@ class ThreadsPage(QWidget):
         self._threads: list[Thread] = []
         self._counts: list[QLabel] = []
         self._stocks: list[Stock] = []
+        self._needs: list[int] = []
+        self._narrow = False
         self.back_button = make_button("", "header")
         self.back_button.hide()
         layout.addWidget(self.back_button, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -93,10 +104,13 @@ class ThreadsPage(QWidget):
         titles.setSpacing(6)
         self.heading = make_label("Minhas linhas", "heading")
         titles.addWidget(self.heading)
-        self.summary = make_label("", "muted")
+        self.summary = make_label(SUMMARY, "muted")
+        self.summary.setWordWrap(True)
         titles.addWidget(self.summary)
+        self._header = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self._header.addLayout(titles, 1)
         header = QHBoxLayout()
-        header.addLayout(titles, 1)
+        header.addStretch(1)
         self.change_button = make_button("Trocar catálogo", "quiet")
         self.change_button.clicked.connect(self.import_requested)
         header.addWidget(self.change_button, alignment=Qt.AlignmentFlag.AlignTop)
@@ -109,7 +123,8 @@ class ThreadsPage(QWidget):
             header.addWidget(button, alignment=Qt.AlignmentFlag.AlignTop)
             button.clicked.connect(self.filter_changed)
         self.all_button.setChecked(True)
-        layout.addLayout(header)
+        self._header.addLayout(header)
+        layout.addLayout(self._header)
 
         self.search = QLineEdit()
         self.search.setProperty("role", "search")
@@ -118,7 +133,23 @@ class ThreadsPage(QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.setMaximumWidth(320)
         self.search.textChanged.connect(self.search_changed)
-        layout.addWidget(self.search)
+        self.project_box = QComboBox()
+        self.project_box.setProperty("role", "status-filter")
+        self.project_box.setAccessibleName("Projetos pedem")
+        # A long project name does not widen the page.
+        self.project_box.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.project_box.setMinimumContentsLength(18)
+        self.project_box.setMaximumWidth(320)
+        self.project_box.addItem(ALL_PROJECTS)
+        self.project_box.currentIndexChanged.connect(self.project_changed)
+        tools = QHBoxLayout()
+        tools.setSpacing(12)
+        tools.addWidget(self.search, 1)
+        tools.addStretch(1)
+        tools.addWidget(self.project_box, 1)
+        layout.addLayout(tools)
 
         self.table = self._build_table()
         layout.addWidget(self.table, 1000)
@@ -137,6 +168,54 @@ class ThreadsPage(QWidget):
     def owned_only(self) -> bool:
         """Whether "Tenho" is chosen."""
         return self.owned_button.isChecked()
+
+    @property
+    def project_id(self) -> int | None:
+        """Identifier of the project chosen, or None for all of them."""
+        data = self.project_box.currentData()
+        return None if data is None else int(data)
+
+    def show_projects(self, projects: Sequence[tuple[int, str]]) -> None:
+        """Fill the project selector, keeping the choice when it is still there.
+
+        Args:
+            projects: Identifier and name of each open project.
+        """
+        chosen = self.project_id
+        self.project_box.blockSignals(True)
+        self.project_box.clear()
+        self.project_box.addItem(ALL_PROJECTS)
+        for identifier, name in projects:
+            self.project_box.addItem(name, identifier)
+        index = -1 if chosen is None else self.project_box.findData(chosen)
+        self.project_box.setCurrentIndex(max(index, 0))
+        self.project_box.blockSignals(False)
+
+    def show_needs(self, needs: Sequence[int]) -> None:
+        """Fill the "Projetos pedem" column.
+
+        Args:
+            needs: Skeins asked for of each thread, in the order of the table.
+        """
+        self._needs = list(needs)
+        self._write_needs()
+
+    def _write_needs(self) -> None:
+        # Without room for the column, the skeins go below the thread.
+        self.table.setColumnHidden(COL_NEED, self._narrow)
+        for row, (thread, skeins) in enumerate(
+            zip(self._threads, self._needs, strict=True)
+        ):
+            text = plural(skeins, "meada", "meadas")
+            name, need = (
+                self.table.item(row, COL_THREAD),
+                self.table.item(row, COL_NEED),
+            )
+            assert name is not None and need is not None
+            need.setText(text)
+            name.setText(
+                f"{thread.name}\npedem {skeins}" if self._narrow else thread.name
+            )
 
     def set_back(self, project: str | None) -> None:
         """Show the way back to the project the screen was opened from.
@@ -168,15 +247,15 @@ class ThreadsPage(QWidget):
         for label, stock in zip(self._counts, self._stocks, strict=True):
             label.setText(stock_text(stock))
         total = len(threads)
-        self.summary.setText(plural(total, "cor no catálogo", "cores no catálogo"))
         for widget in (
-            self.summary,
             self.change_button,
             self.all_button,
             self.owned_button,
             self.search,
+            self.project_box,
         ):
             widget.setVisible(total > 0)
+        self.summary.setVisible(total > 0 and not self._narrow)
         self.nothing.setVisible(total == 0)
 
     def show_stock(self, thread: Thread, stock: Stock) -> None:
@@ -281,6 +360,7 @@ class ThreadsPage(QWidget):
 
     def _build_rows(self, threads: Sequence[Thread]) -> None:
         self._threads = list(threads)
+        self._needs = [0] * len(self._threads)
         self._counts = []
         self.table.setRowCount(0)
         self.table.setRowCount(len(self._threads))
@@ -295,15 +375,20 @@ class ThreadsPage(QWidget):
             self.table.setItem(row, COL_THREAD, name)
             # The item draws the line under the buttons.
             self.table.setItem(row, COL_HAVE, QTableWidgetItem())
+            need = QTableWidgetItem()
+            need.setTextAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+            self.table.setItem(row, COL_NEED, need)
             self.table.setCellWidget(row, COL_HAVE, self._build_stepper(thread))
 
     def _build_stepper(self, thread: Thread) -> QWidget:
         stepper = QWidget()
         layout = QHBoxLayout(stepper)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout.setSpacing(4)
         count = make_label("0", "summary")
-        count.setMinimumWidth(52)
+        count.setMinimumWidth(44)
         count.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._counts.append(count)
         layout.addStretch(1)
@@ -331,18 +416,30 @@ class ThreadsPage(QWidget):
         """
         super().resizeEvent(event)
         narrow = self.width() < NARROW_PAGE
-        side = 20 if narrow else 40
+        side = 12 if narrow else 40
         self._layout.setContentsMargins(side, 32, side, 32)
         self.table.horizontalHeader().resizeSection(
             COL_COLOR, NARROW_COLOR_WIDTH if narrow else COLOR_WIDTH
         )
+        self.table.horizontalHeader().resizeSection(
+            COL_HAVE, NARROW_HAVE_WIDTH if narrow else HAVE_WIDTH
+        )
+        if narrow != self._narrow:
+            self._narrow = narrow
+            self._header.setDirection(
+                QBoxLayout.Direction.TopToBottom
+                if narrow
+                else QBoxLayout.Direction.LeftToRight
+            )
+            self.summary.setVisible(bool(self._threads) and not narrow)
+            self._write_needs()
         self.toast.reposition()
 
     def _build_table(self) -> QTableWidget:
-        table = QTableWidget(0, 3)
+        table = QTableWidget(0, 4)
         table.setObjectName("colorTable")
         table.setAccessibleName("Linhas do catálogo")
-        table.setHorizontalHeaderLabels(["COR", "LINHA", "TENHO"])
+        table.setHorizontalHeaderLabels(["COR", "LINHA", "TENHO", "PROJETOS PEDEM"])
         table.verticalHeader().hide()
         table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
         header = table.horizontalHeader()
@@ -354,12 +451,19 @@ class ThreadsPage(QWidget):
         )
         header.setSectionResizeMode(COL_HAVE, QHeaderView.ResizeMode.Fixed)
         header.resizeSection(COL_HAVE, HAVE_WIDTH)
-        title = table.horizontalHeaderItem(COL_HAVE)
-        assert title is not None
-        title.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        header.setSectionResizeMode(COL_NEED, QHeaderView.ResizeMode.Fixed)
+        header.resizeSection(COL_NEED, NEED_WIDTH)
+        for column, side in (
+            (COL_HAVE, Qt.AlignmentFlag.AlignCenter),
+            (COL_NEED, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+        ):
+            title = table.horizontalHeaderItem(column)
+            assert title is not None
+            title.setTextAlignment(side)
         header.setHighlightSections(False)
         table.setIconSize(QSize(SWATCH_PX, SWATCH_PX))
         table.setShowGrid(False)
+        table.setWordWrap(False)
         table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)

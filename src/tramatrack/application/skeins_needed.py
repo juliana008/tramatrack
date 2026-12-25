@@ -1,0 +1,75 @@
+"""Use case to tell the skeins the open projects ask for (RF43)."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from tramatrack.application.ports import (
+    ChartRepository,
+    ProgressRepository,
+    ProjectRepository,
+)
+from tramatrack.application.projects import ProjectSummary
+from tramatrack.domain.fabric_setup import FabricSetup
+from tramatrack.domain.progress import StitchProgress
+from tramatrack.domain.project import Project, ProjectStatus
+from tramatrack.domain.skeins_needed import SkeinNeed, skein_need, stitches_left
+
+
+@dataclass(frozen=True)
+class ProjectNeed:
+    """What an open project still asks for.
+
+    Attributes:
+        project: The project.
+        need: The skeins for the stitches not done yet.
+    """
+
+    project: Project
+    need: SkeinNeed
+
+
+class CountSkeinsNeeded:
+    """Count the skeins that the stitches still to do will use."""
+
+    def __init__(
+        self,
+        projects: ProjectRepository,
+        charts: ChartRepository,
+        progress: ProgressRepository,
+        default_setup: Callable[[], FabricSetup],
+    ) -> None:
+        """Build the use case.
+
+        Args:
+            projects: Where the projects are saved.
+            charts: Where the charts are saved.
+            progress: Where the stitches done are saved.
+            default_setup: Gives the fabric and strands of the projects that
+                have none of their own.
+        """
+        self._projects = projects
+        self._charts = charts
+        self._progress = progress
+        self._default_setup = default_setup
+
+    def run(self) -> list[ProjectNeed]:
+        """Return what each open project asks for, last access first.
+
+        Completed projects and the ones in the trash are left out, and so is
+        a project without a chart.
+        """
+        default = self._default_setup()
+        needs = []
+        for project in self._projects.list_outside_trash():
+            chart = self._charts.load(project.id)
+            if chart is None:
+                continue
+            done = self._progress.load(project.id)
+            percent = StitchProgress(chart, done).count_all().percent
+            if ProjectSummary(project, percent).status == ProjectStatus.COMPLETED:
+                continue
+            need = skein_need(
+                stitches_left(chart, done), project.fabric_setup or default
+            )
+            needs.append(ProjectNeed(project, need))
+        return needs

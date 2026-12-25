@@ -38,7 +38,7 @@ from tramatrack.domain.view_state import ViewState
 from tramatrack.ui.chart_preview import ChartPreview, Thumbnail
 from tramatrack.ui.chart_view import ChartView, ViewMode, hover_text
 from tramatrack.ui.color_cards import ColorCards
-from tramatrack.ui.color_step import ColorStep
+from tramatrack.ui.color_step import ColorStep, plural
 from tramatrack.ui.fabric_chooser import FabricChooser, FabricDialog
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
@@ -771,6 +771,10 @@ class ImportWizard(QWidget):
         self.fabric_chooser = FabricChooser()
         self.fabric_chooser.changed.connect(self._update_next)
         layout.addWidget(self.fabric_chooser)
+        self.estimate = make_label("", "estimate")
+        self.estimate.setWordWrap(True)
+        self.estimate.setMaximumWidth(560)
+        layout.addWidget(self.estimate)
         layout.addWidget(make_label("Prévia do bordado"))
         self.details_preview = Thumbnail()
         self.details_preview.setMaximumWidth(400)
@@ -798,6 +802,18 @@ class ImportWizard(QWidget):
         self.name_edit.setText(name)
         self.show_folders(folders, folder_id)
         self._update_next()
+
+    def show_estimate(self, skeins: int) -> None:
+        """Tell about how many skeins the project will use (RF43).
+
+        Args:
+            skeins: Skeins of all the colors together.
+        """
+        self.estimate.setText(
+            "Com essas escolhas, o projeto deve usar cerca de "
+            f"<b>{plural(skeins, 'meada', 'meadas')}</b> no total. "
+            "A conta por cor aparece em Linhas."
+        )
 
     def show_folders(
         self, folders: list[tuple[int | None, str]], folder_id: int | None

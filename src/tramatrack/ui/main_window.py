@@ -43,6 +43,7 @@ from tramatrack.application.progress import KeepProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.application.settings import ManageSettings, TextSize
+from tramatrack.application.skeins_needed import CountSkeinsNeeded
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
@@ -57,6 +58,11 @@ from tramatrack.domain.folder import (
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.history import SessionHistory
 from tramatrack.domain.project import InvalidProjectNameError, Project
+from tramatrack.domain.skeins_needed import (
+    ColorStitches,
+    skein_need,
+    stitches_left,
+)
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.domain.threads import Thread, find_thread
 from tramatrack.ui.backup_presenter import BackupPresenter
@@ -134,6 +140,7 @@ class MainWindow(QMainWindow):
         choose_catalog: Callable[[], Path | None] | None = None,
         thread_changer: ChangeChartThread | None = None,
         stash: ManageStash | None = None,
+        skein_counter: CountSkeinsNeeded | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -187,6 +194,8 @@ class MainWindow(QMainWindow):
                 saved project. Without it nothing changes.
             stash: Use cases for the skeins the person has. Without them the
                 Linhas screen counts nothing.
+            skein_counter: Use case that counts the skeins the open projects
+                ask for. Without it the Linhas screen shows none.
         """
         super().__init__()
         self._ask_folder_name = ask_folder_name or self._folder_name_dialog
@@ -254,6 +263,7 @@ class MainWindow(QMainWindow):
         self.color_list: ColorList | None = None
         self._colors_before: ColorList | None = None
         self._read_grid: Grid | None = None
+        self._import_stitches: tuple[ColorStitches, ...] = ()
         self.doubt_dialog: DoubtReviewDialog | None = None
         self._calibrate = calibrate or self._ask_calibration
         self._current = Screen.PROJECTS
@@ -311,7 +321,11 @@ class MainWindow(QMainWindow):
             None
             if thread_catalog is None
             else ThreadsPresenter(
-                self.threads_page, thread_catalog, choose_catalog, stash
+                self.threads_page,
+                thread_catalog,
+                choose_catalog,
+                stash,
+                skein_counter,
             )
         )
         self._connect()
@@ -365,7 +379,7 @@ class MainWindow(QMainWindow):
             screen: Screen to show.
         """
         if screen == Screen.THREADS and self._threads_presenter is not None:
-            # A backup imported meanwhile may have added skeins.
+            # The stash and the projects may have changed meanwhile.
             self._threads_presenter.refresh()
         if screen in SIDEBAR_SCREENS:
             self.threads_page.set_back(None)
@@ -585,11 +599,24 @@ class MainWindow(QMainWindow):
             name, self._folder_choices(), None, self._default_fabric_setup()
         )
         grid, colors = self._read_grid, self.color_list
-        self.import_wizard.details_preview.set_preview(
+        chart = (
             None
             if grid is None or colors is None
-            else ChartPreview(StitchChart.from_color_list(grid, colors))
+            else StitchChart.from_color_list(grid, colors)
         )
+        self.import_wizard.details_preview.set_preview(
+            None if chart is None else ChartPreview(chart)
+        )
+        self._import_stitches = () if chart is None else stitches_left(chart)
+        self._show_estimate()
+
+    def _show_estimate(self) -> None:
+        """Tell how many skeins the project uses with the fabric chosen."""
+        setup = self.import_wizard.fabric_chooser.setup()
+        if setup is None:
+            # While the strands typed are wrong, the last estimate stays.
+            return
+        self.import_wizard.show_estimate(skein_need(self._import_stitches, setup).total)
 
     def _folder_choices(self) -> list[tuple[int | None, str]]:
         folders: list[tuple[int | None, str]] = [(None, "Sem pasta")]
@@ -1062,6 +1089,7 @@ class MainWindow(QMainWindow):
         self.import_wizard.line_requested.connect(self._pick_import_thread)
         self.project_page.color_cards.line_requested.connect(self._pick_project_thread)
         self.import_wizard.details_requested.connect(self._show_details)
+        self.import_wizard.fabric_chooser.changed.connect(self._show_estimate)
         self.import_wizard.new_folder_requested.connect(self._new_folder_in_import)
         self.import_wizard.finished.connect(self._create_project)
         self.project_page.projects_button.clicked.connect(self._back_to_projects)

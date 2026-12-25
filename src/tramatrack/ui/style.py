@@ -174,6 +174,12 @@ QLabel[role="hint"] {{
     color: {MUTED};
     font-size: 13px;
 }}
+QLabel[role="estimate"] {{
+    padding: 14px 16px;
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+    background: {SURFACE};
+}}
 QLabel[role="summary"] {{
     font-weight: 700;
 }}

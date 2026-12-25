@@ -206,7 +206,6 @@ def test_the_screen_imports_shows_and_searches_the_catalog(
     page.import_button.click()
     assert page.toast.message.text() == "40 cores importadas."
     assert page.nothing.isHidden()
-    assert page.summary.text() == "40 cores no catálogo"
     assert page.table.rowCount() == 40
     item = page.table.item(0, 1)
     assert item is not None and item.text() == "Anchor 10001"

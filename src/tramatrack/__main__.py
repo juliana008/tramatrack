@@ -19,6 +19,7 @@ from tramatrack.application.progress import KeepProgress, MeasureProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.application.settings import ManageSettings
+from tramatrack.application.skeins_needed import CountSkeinsNeeded
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
@@ -81,6 +82,7 @@ def main() -> None:
         session_repository = SqliteSessionRepository(database)
         view_repository = SqliteViewStateRepository(database)
         stash_repository = SqliteStashRepository(database)
+        settings = ManageSettings(SqliteSettingsRepository(database))
         window = MainWindow(
             projects,
             folders,
@@ -106,13 +108,19 @@ def main() -> None:
                 SqliteBackupStore(database),
                 ZipBackupArchive(),
             ),
-            settings=ManageSettings(SqliteSettingsRepository(database)),
+            settings=settings,
             data_folder=data_folder.root,
             thread_changer=ChangeChartThread(chart_repository),
             thread_catalog=ManageThreadCatalog(
                 PdfThreadCatalogReader(), SqliteThreadRepository(database)
             ),
             stash=ManageStash(stash_repository),
+            skein_counter=CountSkeinsNeeded(
+                project_repository,
+                chart_repository,
+                progress_repository,
+                settings.default_fabric_setup,
+            ),
         )
         window.show()
         window.welcome_on_first_run()
