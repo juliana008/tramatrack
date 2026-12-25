@@ -251,6 +251,9 @@ def _project_data(project: ProjectBackup, files: list[str]) -> dict[str, object]
             "center_row": view.center_row,
             "active_color": view.active_color,
         },
+        # Older applications ignore these two, so the version stays the same.
+        "spent": [[*key, taken] for key, taken in project.spent],
+        "informed": [list(key) for key in project.informed],
         "files": files,
     }
 
@@ -353,9 +356,9 @@ def _stash(data: Mapping[str, Any]) -> Stash:
     stash: dict[ThreadKey, Stock] = {}
     for item in _list(data["skeins"], MAX_STASH_COLORS):
         brand, code, skeins, *started = _list(item, 4)
-        key = thread_key(_text(brand), _text(code))
-        if not key[0] or key in stash:
-            raise ValueError("an empty or repeated thread")
+        key = _key(brand, code)
+        if key in stash:
+            raise ValueError("a repeated thread")
         quarters = _int(started[0], 0, MAX_STARTED) if started else 0
         stash[key] = Stock(_int(skeins, 0, MAX_SKEINS), quarters)
     return stash
@@ -404,7 +407,32 @@ def _project(data: Mapping[str, Any], files: tuple[BackupFile, ...]) -> ProjectB
         files=files,
         # Backups made before RF55 do not have it.
         fabric_setup=_fabric_setup(data.get("fabric_setup")),
+        # Backups made before RF56 have neither.
+        spent=tuple(_spent(item) for item in _list(data.get("spent", []))),
+        informed=_informed(data.get("informed", [])),
     )
+
+
+def _spent(value: object) -> tuple[ThreadKey, bool]:
+    brand, code, taken = _list(value, 3)
+    return _key(brand, code), _bool(taken)
+
+
+def _informed(value: object) -> tuple[ThreadKey, ...]:
+    keys = []
+    for item in _list(value, MAX_STASH_COLORS):
+        brand, code = _list(item, 2)
+        keys.append(_key(brand, code))
+    if len(set(keys)) != len(keys):
+        raise ValueError("a repeated thread")
+    return tuple(keys)
+
+
+def _key(brand: object, code: object) -> ThreadKey:
+    key = thread_key(_text(brand), _text(code))
+    if not key[0]:
+        raise ValueError("an empty thread")
+    return key
 
 
 def _fabric_setup(value: object) -> FabricSetup | None:

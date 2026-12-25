@@ -164,6 +164,25 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE stash ADD COLUMN started INTEGER NOT NULL DEFAULT 0
         CHECK (started BETWEEN 0 AND 3);
     """,
+    # 17: skeins spent on each project (RF56), one row per skein so that undo
+    # gives back exactly what left the stash, and the colors the person
+    # confirmed, the only ones that adjust the estimate.
+    """
+    CREATE TABLE spent_skein (
+        id INTEGER PRIMARY KEY,
+        project_id INTEGER NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+        brand TEXT NOT NULL,
+        code TEXT NOT NULL,
+        from_stash INTEGER NOT NULL CHECK (from_stash IN (0, 1))
+    );
+    CREATE INDEX spent_skein_project_id ON spent_skein (project_id);
+    CREATE TABLE spent_informed (
+        project_id INTEGER NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+        brand TEXT NOT NULL,
+        code TEXT NOT NULL,
+        PRIMARY KEY (project_id, brand, code)
+    ) WITHOUT ROWID;
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

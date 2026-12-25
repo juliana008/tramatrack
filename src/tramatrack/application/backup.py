@@ -15,6 +15,7 @@ from tramatrack.application.ports import (
     ProjectFiles,
     ProjectRepository,
     SessionRepository,
+    SpentRepository,
     StashRepository,
     ViewStateRepository,
 )
@@ -43,6 +44,7 @@ class ManageBackups:
         sessions: SessionRepository,
         views: ViewStateRepository,
         stash: StashRepository,
+        spent: SpentRepository,
         files: ProjectFiles,
         store: BackupStore,
         archive: BackupArchive,
@@ -58,6 +60,7 @@ class ManageBackups:
             sessions: Where the embroidery sessions are saved.
             views: Where the view states are saved.
             stash: Where the skeins the person has are saved.
+            spent: Where the skeins spent on each project are saved.
             files: Local copies of the chart files.
             store: Adds the imported projects, all or none.
             archive: Writes and reads the backup file.
@@ -70,6 +73,7 @@ class ManageBackups:
         self._sessions = sessions
         self._views = views
         self._stash = stash
+        self._spent = spent
         self._files = files
         self._store = store
         self._archive = archive
@@ -191,6 +195,12 @@ class ManageBackups:
                 view=self._views.load(project.id),
                 files=tuple(self._files.list(project.id)),
                 fabric_setup=project.fabric_setup,
+                spent=tuple(
+                    (key, taken)
+                    for key, flags in self._spent.load(project.id).items()
+                    for taken in flags
+                ),
+                informed=tuple(sorted(self._spent.informed(project.id))),
             )
 
     def _outside(self, project_id: int) -> Project:

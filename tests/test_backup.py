@@ -47,6 +47,7 @@ from tramatrack.infrastructure.sqlite_project_repository import (
 from tramatrack.infrastructure.sqlite_session_repository import (
     SqliteSessionRepository,
 )
+from tramatrack.infrastructure.sqlite_spent_repository import SqliteSpentRepository
 from tramatrack.infrastructure.sqlite_stash_repository import SqliteStashRepository
 from tramatrack.infrastructure.sqlite_view_state_repository import (
     SqliteViewStateRepository,
@@ -87,6 +88,7 @@ class App:
         self.views = SqliteViewStateRepository(database)
         folders = SqliteFolderRepository(database)
         self.stash = SqliteStashRepository(database)
+        self.spent = SqliteSpentRepository(database)
         self.files = ProjectChartFiles(self.folder)
         self.projects = ManageProjects(self.repository, self.files, lambda: NOW)
         self.folders = ManageFolders(folders, self.repository)
@@ -99,6 +101,7 @@ class App:
             self.sessions,
             self.views,
             self.stash,
+            self.spent,
             self.files,
             self.store,
             ZipBackupArchive(),
@@ -305,6 +308,36 @@ def test_started_skeins_are_kept_by_the_backup(
     with zipfile.ZipFile(path) as archive:
         assert json.loads(archive.read("backup.json"))["version"] == 3
     assert other.stash.load() == app.stash.load()
+
+
+def test_the_skeins_spent_are_kept_by_the_backup(
+    app: App, other: App, path: Path
+) -> None:
+    project_id = app.projects.create("Rosa").id
+    red = ("anchor", "901")
+    app.spent.save(project_id, {red: (True, False)}, {}, informed=[red])
+
+    app.backups.export_project(project_id, path)
+    other.backups.import_backup(path)
+
+    (project,) = other.repository.list_outside_trash()
+    assert other.spent.load(project.id) == {red: (True, False)}
+    assert other.spent.informed(project.id) == {red}
+
+
+def test_a_backup_made_before_the_skeins_spent_is_still_imported(
+    app: App, other: App, path: Path
+) -> None:
+    app.backups.export_project(app.projects.create("Rosa").id, path)
+
+    def older(data: dict[str, Any]) -> None:
+        del data["spent"], data["informed"]
+
+    rewrite(path, older, "projetos/1/projeto.json")
+
+    assert other.backups.import_backup(path) == 1
+    (project,) = other.repository.list_outside_trash()
+    assert other.spent.load(project.id) == {}
 
 
 def test_the_backup_of_one_project_has_no_skeins(app: App, path: Path) -> None:

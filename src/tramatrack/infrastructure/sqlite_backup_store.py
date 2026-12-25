@@ -9,6 +9,7 @@ from tramatrack.infrastructure.sqlite_chart_repository import write_chart
 from tramatrack.infrastructure.sqlite_database import Database
 from tramatrack.infrastructure.sqlite_progress_repository import write_done
 from tramatrack.infrastructure.sqlite_session_repository import insert_session
+from tramatrack.infrastructure.sqlite_spent_repository import write_spent
 from tramatrack.infrastructure.sqlite_view_state_repository import write_view_state
 
 
@@ -71,6 +72,7 @@ class SqliteBackupStore:
                     insert_session(conn, project_id, session)
                 if project.view is not None:
                     write_view_state(conn, project_id, project.view)
+                write_spent(conn, project_id, project.spent, project.informed)
                 add_files(project_id, project.files)
             conn.executemany(
                 "INSERT INTO stash (brand, code, skeins, started) VALUES (?, ?, ?, ?) "

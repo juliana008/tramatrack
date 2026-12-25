@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from fractions import Fraction
 
 from tramatrack.application.ports import (
     ChartRepository,
@@ -45,6 +46,7 @@ class CountSkeinsNeeded:
         charts: ChartRepository,
         progress: ProgressRepository,
         default_setup: Callable[[], FabricSetup],
+        adjustment: Callable[[], Fraction] = lambda: Fraction(1),
     ) -> None:
         """Build the use case.
 
@@ -54,11 +56,13 @@ class CountSkeinsNeeded:
             progress: Where the stitches done are saved.
             default_setup: Gives the fabric and strands of the projects that
                 have none of their own.
+            adjustment: Gives the factor learned from the skeins spent.
         """
         self._projects = projects
         self._charts = charts
         self._progress = progress
         self._default_setup = default_setup
+        self._adjustment = adjustment
 
     def run(self) -> list[ProjectNeed]:
         """Return what each open project asks for, last access first.
@@ -67,6 +71,7 @@ class CountSkeinsNeeded:
         a project without a chart.
         """
         default = self._default_setup()
+        factor = self._adjustment()
         needs = []
         for project in self._projects.list_outside_trash():
             chart = self._charts.load(project.id)
@@ -76,8 +81,7 @@ class CountSkeinsNeeded:
             percent = StitchProgress(chart, done).count_all().percent
             if ProjectSummary(project, percent).status == ProjectStatus.COMPLETED:
                 continue
-            need = skein_need(
-                stitches_left(chart, done), project.fabric_setup or default
-            )
+            setup = project.fabric_setup or default
+            need = skein_need(stitches_left(chart, done), setup, factor)
             needs.append(ProjectNeed(project, need, colors_left(chart, done)))
         return needs

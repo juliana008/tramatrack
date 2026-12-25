@@ -21,6 +21,7 @@ from tramatrack.application.sessions import TimeSession
 from tramatrack.application.settings import ManageSettings
 from tramatrack.application.shopping_list import SaveShoppingList
 from tramatrack.application.skeins_needed import CountSkeinsNeeded
+from tramatrack.application.spent_skeins import ManageSpentSkeins
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
@@ -47,6 +48,7 @@ from tramatrack.infrastructure.sqlite_session_repository import (
 from tramatrack.infrastructure.sqlite_settings_repository import (
     SqliteSettingsRepository,
 )
+from tramatrack.infrastructure.sqlite_spent_repository import SqliteSpentRepository
 from tramatrack.infrastructure.sqlite_stash_repository import SqliteStashRepository
 from tramatrack.infrastructure.sqlite_thread_repository import SqliteThreadRepository
 from tramatrack.infrastructure.sqlite_view_state_repository import (
@@ -85,6 +87,17 @@ def main() -> None:
         view_repository = SqliteViewStateRepository(database)
         stash_repository = SqliteStashRepository(database)
         settings = ManageSettings(SqliteSettingsRepository(database))
+        spent_repository = SqliteSpentRepository(database)
+        thread_repository = SqliteThreadRepository(database)
+        spent_skeins = ManageSpentSkeins(
+            project_repository,
+            chart_repository,
+            progress_repository,
+            spent_repository,
+            stash_repository,
+            thread_repository,
+            settings.default_fabric_setup,
+        )
         window = MainWindow(
             projects,
             folders,
@@ -106,6 +119,7 @@ def main() -> None:
                 session_repository,
                 view_repository,
                 stash_repository,
+                spent_repository,
                 files,
                 SqliteBackupStore(database),
                 ZipBackupArchive(),
@@ -114,7 +128,7 @@ def main() -> None:
             data_folder=data_folder.root,
             thread_changer=ChangeChartThread(chart_repository),
             thread_catalog=ManageThreadCatalog(
-                PdfThreadCatalogReader(), SqliteThreadRepository(database)
+                PdfThreadCatalogReader(), thread_repository
             ),
             stash=ManageStash(stash_repository),
             skein_counter=CountSkeinsNeeded(
@@ -122,7 +136,9 @@ def main() -> None:
                 chart_repository,
                 progress_repository,
                 settings.default_fabric_setup,
+                spent_skeins.adjustment,
             ),
+            spent_skeins=spent_skeins,
             list_saver=SaveShoppingList(Utf8TextFileWriter()),
         )
         window.show()
