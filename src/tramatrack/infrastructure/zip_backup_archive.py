@@ -1,8 +1,9 @@
 """Backups as .zip files (RF49).
 
-Layout of version 1, with projects numbered from 1:
+Layout, with projects numbered from 1:
 
     backup.json                      format, version and number of projects
+    estoque.json                     skeins the person has (version 2 only)
     projetos/<n>/projeto.json        everything saved about the project
     projetos/<n>/arquivos/<name>     original chart files
 
@@ -25,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from tramatrack.application.ports import (
+    BackupContents,
     BackupFile,
     BackupTooNewError,
     InvalidBackupError,
@@ -36,14 +38,22 @@ from tramatrack.domain.fabric_setup import MAX_STRANDS, MIN_STRANDS, FabricSetup
 from tramatrack.domain.grid import Grid, Point
 from tramatrack.domain.project import DesignerCredit, ProjectStatus, clean_name
 from tramatrack.domain.session import EmbroiderySession
+from tramatrack.domain.stash import MAX_SKEINS, Stash, Stock
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
+from tramatrack.domain.threads import ThreadKey, thread_key
 from tramatrack.domain.view_state import ViewState
 
 FORMAT = "tramatrack-backup"
-VERSION = 1
-"""Version of the layout. Raise it when an older application cannot read it."""
+VERSION = 2
+"""Newest layout. Raise it when an older application cannot read it.
+
+A backup without skeins is still written as version 1.
+"""
 
 MANIFEST = "backup.json"
+STASH = "estoque.json"
+MAX_STASH_BYTES = 4 * 1024**2
+MAX_STASH_COLORS = 20_000
 
 MAX_PROJECTS = 10_000
 MAX_FILES = 1_000
@@ -82,12 +92,15 @@ BAD_FILE_ERRORS = (
 class ZipBackupArchive:
     """BackupArchive on .zip files."""
 
-    def write(self, path: Path, projects: Iterable[ProjectBackup]) -> None:
+    def write(
+        self, path: Path, projects: Iterable[ProjectBackup], stash: Stash
+    ) -> None:
         """Write a backup and check it before it takes its final name.
 
         Args:
             path: Backup file. It is replaced only by a complete backup.
             projects: The projects to export.
+            stash: The skeins to export, when there are any.
 
         Raises:
             InvalidBackupError: If the projects do not fit in a backup.
@@ -105,26 +118,29 @@ class ZipBackupArchive:
                 count = 0
                 for count, project in enumerate(projects, start=1):
                     _write_project(archive, count, project)
-                manifest = {"format": FORMAT, "version": VERSION, "projects": count}
+                if stash:
+                    skeins = [[*key, stock.skeins] for key, stock in stash.items()]
+                    archive.writestr(STASH, _to_json({"skeins": skeins}))
+                version = VERSION if stash else 1
+                manifest = {"format": FORMAT, "version": version, "projects": count}
                 archive.writestr(MANIFEST, _to_json(manifest))
             with _open(temporary) as archive, _bad_file_is_invalid():
-                for _ in _read_projects(archive):
-                    pass
+                _read_contents(archive)
             temporary.replace(path)
         except BaseException:
             temporary.unlink(missing_ok=True)
             raise
 
     @contextmanager
-    def read(self, path: Path) -> Iterator[list[ProjectBackup]]:
+    def read(self, path: Path) -> Iterator[BackupContents]:
         """Open a backup and check all of it.
 
         Args:
             path: Backup file.
 
         Yields:
-            The projects. Their files can be opened only inside the with
-            block.
+            The projects and the skeins. The files of the projects can be
+            opened only inside the with block.
 
         Raises:
             InvalidBackupError: If the file is not a whole, valid backup.
@@ -132,8 +148,8 @@ class ZipBackupArchive:
         """
         with _open(path) as archive:
             with _bad_file_is_invalid():
-                projects = list(_read_projects(archive))
-            yield projects
+                contents = _read_contents(archive)
+            yield contents
 
 
 @contextmanager
@@ -271,12 +287,13 @@ def _chart_data(
 # Reading. Anything unexpected raises one of BAD_FILE_ERRORS.
 
 
-def _read_projects(archive: zipfile.ZipFile) -> Iterator[ProjectBackup]:
-    """Yield the projects; the whole file is checked once all are taken."""
+def _read_contents(archive: zipfile.ZipFile) -> BackupContents:
+    """Read the projects and the skeins, and check the whole file."""
     manifest = _dict(_load_json(archive, MANIFEST, MAX_MANIFEST_BYTES))
     if manifest["format"] != FORMAT:
         raise ValueError("unknown format")
-    if _int(manifest["version"], 1) > VERSION:
+    version = _int(manifest["version"], 1)
+    if version > VERSION:
         msg = "the backup was made by a newer version"
         raise BackupTooNewError(msg)
     count = _int(manifest["projects"], 0, MAX_PROJECTS)
@@ -291,23 +308,42 @@ def _read_projects(archive: zipfile.ZipFile) -> Iterator[ProjectBackup]:
         raise ValueError("a file is too large")
 
     expected = {MANIFEST}
+    stash: Stash = {}
+    if version >= 2:
+        expected.add(STASH)
+        stash = _stash(_dict(_load_json(archive, STASH, MAX_STASH_BYTES)))
+    projects: list[ProjectBackup] = []
     for number in range(1, count + 1):
         entry = _project_entry(number)
         data = _dict(_load_json(archive, entry, MAX_PROJECT_BYTES))
         files = _file_names(data["files"])
         expected.add(entry)
         expected.update(_file_entry(number, name) for name in files)
-        yield _project(
-            data,
-            tuple(
-                BackupFile(name, partial(archive.open, _file_entry(number, name)))
-                for name in files
-            ),
+        projects.append(
+            _project(
+                data,
+                tuple(
+                    BackupFile(name, partial(archive.open, _file_entry(number, name)))
+                    for name in files
+                ),
+            )
         )
     if names != expected:
         raise ValueError("unexpected or missing entries")
     if archive.testzip() is not None:
         raise ValueError("damaged entry")
+    return BackupContents(projects, stash)
+
+
+def _stash(data: Mapping[str, Any]) -> Stash:
+    stash: dict[ThreadKey, Stock] = {}
+    for item in _list(data["skeins"], MAX_STASH_COLORS):
+        brand, code, skeins = _list(item, 3)
+        key = thread_key(_text(brand), _text(code))
+        if not key[0] or key in stash:
+            raise ValueError("an empty or repeated thread")
+        stash[key] = Stock(_int(skeins, 0, MAX_SKEINS))
+    return stash
 
 
 def _load_json(archive: zipfile.ZipFile, name: str, limit: int) -> object:

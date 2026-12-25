@@ -11,7 +11,7 @@ from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.folder import Folder
 from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
 from tramatrack.domain.session import EmbroiderySession
-from tramatrack.domain.stash import Stock
+from tramatrack.domain.stash import Stash, Stock
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.domain.threads import Thread, ThreadKey
 from tramatrack.domain.view_state import ViewState
@@ -63,6 +63,19 @@ class ProjectBackup:
     view: ViewState | None
     files: tuple[BackupFile, ...]
     fabric_setup: FabricSetup | None = None
+
+
+@dataclass(frozen=True)
+class BackupContents:
+    """Everything a backup file holds.
+
+    Attributes:
+        projects: The projects.
+        stash: The skeins the person has; empty in the backup of one project.
+    """
+
+    projects: Sequence[ProjectBackup]
+    stash: Stash
 
 
 class InvalidBackupError(Exception):
@@ -476,6 +489,7 @@ class BackupStore(Protocol):
         projects: Sequence[ProjectBackup],
         trashed_at: datetime,
         add_files: Callable[[int, Sequence[BackupFile]], None],
+        stash: Stash,
     ) -> None:
         """Add the projects, in no folder, in a single transaction.
 
@@ -484,6 +498,8 @@ class BackupStore(Protocol):
             trashed_at: When the projects in the trash went there.
             add_files: Keeps the chart files of a new project. If it fails,
                 no project is added.
+            stash: Skeins of the backup. A color that already has skeins here
+                keeps them.
         """
         ...
 
@@ -491,12 +507,15 @@ class BackupStore(Protocol):
 class BackupArchive(Protocol):
     """The backup file."""
 
-    def write(self, path: Path, projects: Iterable[ProjectBackup]) -> None:
+    def write(
+        self, path: Path, projects: Iterable[ProjectBackup], stash: Stash
+    ) -> None:
         """Write a backup.
 
         Args:
             path: Backup file. It is replaced only by a complete backup.
             projects: The projects to export.
+            stash: The skeins to export; empty for the backup of one project.
 
         Raises:
             InvalidBackupError: If the projects do not fit in a backup.
@@ -504,15 +523,15 @@ class BackupArchive(Protocol):
         """
         ...
 
-    def read(self, path: Path) -> AbstractContextManager[Sequence[ProjectBackup]]:
+    def read(self, path: Path) -> AbstractContextManager[BackupContents]:
         """Open a backup and check all of it.
 
         Args:
             path: Backup file.
 
         Returns:
-            A context manager that gives the projects. Their files can be
-            opened only inside its with block.
+            A context manager that gives the projects and the skeins. The files
+            of the projects can be opened only inside its with block.
 
         Raises:
             InvalidBackupError: If the file is not a whole, valid backup.

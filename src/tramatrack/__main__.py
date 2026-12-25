@@ -80,6 +80,7 @@ def main() -> None:
         folders = ManageFolders(folder_repository, project_repository)
         session_repository = SqliteSessionRepository(database)
         view_repository = SqliteViewStateRepository(database)
+        stash_repository = SqliteStashRepository(database)
         window = MainWindow(
             projects,
             folders,
@@ -100,6 +101,7 @@ def main() -> None:
                 progress_repository,
                 session_repository,
                 view_repository,
+                stash_repository,
                 files,
                 SqliteBackupStore(database),
                 ZipBackupArchive(),
@@ -110,7 +112,7 @@ def main() -> None:
             thread_catalog=ManageThreadCatalog(
                 PdfThreadCatalogReader(), SqliteThreadRepository(database)
             ),
-            stash=ManageStash(SqliteStashRepository(database)),
+            stash=ManageStash(stash_repository),
         )
         window.show()
         window.welcome_on_first_run()
