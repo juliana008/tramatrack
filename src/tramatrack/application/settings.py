@@ -9,6 +9,7 @@ TEXT_SIZE = "text_size"
 WELCOME_SEEN = "welcome_seen"
 FABRIC_COUNT = "fabric_count"
 STRANDS = "strands"
+SHOW_EQUIVALENT = "show_equivalent"
 
 
 class TextSize(StrEnum):
@@ -66,6 +67,18 @@ class ManageSettings:
         """
         self._settings.set(FABRIC_COUNT, str(setup.count))
         self._settings.set(STRANDS, str(setup.strands))
+
+    def show_equivalent(self) -> bool:
+        """Whether to show the equivalent of the other catalog, yes at first."""
+        return self._settings.get(SHOW_EQUIVALENT) != "no"
+
+    def set_show_equivalent(self, show: bool) -> None:
+        """Save whether to show the equivalent of the other catalog.
+
+        Args:
+            show: The choice of the person.
+        """
+        self._settings.set(SHOW_EQUIVALENT, "yes" if show else "no")
 
     def welcome_seen(self) -> bool:
         """Whether the first explanation was already shown."""

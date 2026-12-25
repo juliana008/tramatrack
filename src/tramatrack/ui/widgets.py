@@ -3,9 +3,16 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QFont, QFontMetrics
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPaintEvent, QPen
+from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton
+
+from tramatrack.ui.style import CONTROL_BORDER, FOCUS, TEXT
+
+SWITCH = QSize(44, 24)
+"""Size of the track of a switch."""
+KNOB = 18
+SWITCH_GAP = 12
 
 
 @contextmanager
@@ -76,3 +83,62 @@ class SegmentButton(QPushButton):
             The same as sizeHint.
         """
         return self.sizeHint()
+
+
+class Switch(QAbstractButton):
+    """An on and off switch with its label beside it."""
+
+    def __init__(self, text: str) -> None:
+        """Build the switch, off.
+
+        Args:
+            text: What it turns on.
+        """
+        super().__init__()
+        self.setText(text)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
+        """Return room for the track and the label on one line.
+
+        Returns:
+            The preferred size.
+        """
+        metrics = self.fontMetrics()
+        width = SWITCH.width() + SWITCH_GAP + metrics.horizontalAdvance(self.text())
+        return QSize(width + 2, max(SWITCH.height(), metrics.height()) + 4)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt name)
+        """Let the label wrap in a small window.
+
+        Returns:
+            Room for the track, a short label and a second line.
+        """
+        return QSize(200, max(SWITCH.height(), 2 * self.fontMetrics().height()) + 4)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt name)
+        """Paint the track, the knob and the label.
+
+        Args:
+            event: The paint event.
+        """
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        top = (self.height() - SWITCH.height()) / 2
+        track = QRectF(1, top, SWITCH.width(), SWITCH.height())
+        painter.setPen(QPen(QColor(TEXT), 1) if self.hasFocus() else Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(FOCUS if self.isChecked() else CONTROL_BORDER))
+        painter.drawRoundedRect(track, track.height() / 2, track.height() / 2)
+        margin = (SWITCH.height() - KNOB) / 2
+        left = track.right() - margin - KNOB if self.isChecked() else 1 + margin
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#FFFFFF"))
+        painter.drawEllipse(QRectF(left, top + margin, KNOB, KNOB))
+        painter.setPen(QColor(TEXT))
+        start = SWITCH.width() + SWITCH_GAP
+        painter.drawText(
+            self.rect().adjusted(start, 0, 0, 0),
+            Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap,
+            self.text(),
+        )

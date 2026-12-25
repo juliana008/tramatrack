@@ -125,7 +125,7 @@ def test_the_thread_is_changed_on_the_project_screen(
     repository = SqliteProjectRepository(database)
     charts = SqliteChartRepository(database)
     threads = SqliteThreadRepository(database)
-    threads.replace_all([SNOW, BRICK])
+    threads.replace_brands([SNOW, BRICK])
     project = repository.add("Rosa", datetime(2026, 1, 1, tzinfo=UTC))
     grid = Grid(2, 1, (0, 0), (2, 0), (2, 1), (0, 1))
     charts.save(

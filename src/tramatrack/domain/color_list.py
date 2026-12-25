@@ -8,9 +8,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from tramatrack.domain.colors import CellDoubt, ChartColors, HalfStitch, Rgb
+from tramatrack.domain.equivalents import anchor_equivalent
 from tramatrack.domain.legend import LegendEntry, color_distance, count_tolerance
 from tramatrack.domain.symbols import symbol_for
-from tramatrack.domain.threads import Thread, find_thread, nearest_threads
+from tramatrack.domain.threads import (
+    DMC,
+    Thread,
+    find_thread,
+    nearest_threads,
+)
 
 SIMILAR_DISTANCE = 10.0
 """Color difference (CIELAB Delta E) up to which two colors are suggested as one."""
@@ -74,6 +80,8 @@ class ColorGroup:
             A merged color keeps those of its first part.
         suggested: Whether brand and code are only the app's suggestion, the
             thread of the catalog nearest to the color (RF20).
+        legend_dmc: The DMC code the legend gave, when brand and code are the
+            Anchor thread suggested for it (RF40).
         legend_stitches: The stitches the legend gives for it (RF14), None
             when it gives none. A merged color adds up those of its parts.
         half_count: Number of half stitches of this color, apart from count
@@ -92,6 +100,7 @@ class ColorGroup:
     legend_stitches: int | None = None
     half_count: int = 0
     suggested: bool = False
+    legend_dmc: str = ""
 
     @property
     def merged(self) -> bool:
@@ -192,15 +201,19 @@ class ColorList:
         )
         return cls(found, groups)
 
-    def with_threads(self, threads: Sequence[Thread]) -> "ColorList":
+    def with_threads(
+        self, threads: Sequence[Thread], dmc_threads: Sequence[Thread] = ()
+    ) -> "ColorList":
         """Link the colors to the threads of the catalog (RF20).
 
         A color with a code from the legend keeps it, written as the catalog
-        writes it when the catalog has that thread. Every other color gets the
-        nearest thread, as a suggestion.
+        writes it when the catalog has that thread. A DMC code gives way to
+        the Anchor thread suggested for it (RF40). Every other color gets the
+        nearest solid thread, as a suggestion.
 
         Args:
-            threads: The threads of the catalog. None changes nothing.
+            threads: The Anchor threads of the catalog. None changes nothing.
+            dmc_threads: The DMC threads of the catalog, if any.
 
         Returns:
             The list with the threads filled in.
@@ -214,6 +227,17 @@ class ColorList:
                 return replace(
                     group, brand=nearest.brand, code=nearest.code, suggested=True
                 )
+            if group.brand.casefold() == DMC.casefold():
+                thread = anchor_equivalent(group.code, threads, dmc_threads, group.rgb)
+                if thread is not None:
+                    written = find_thread(dmc_threads, DMC, group.code)
+                    return replace(
+                        group,
+                        brand=thread.brand,
+                        code=thread.code,
+                        suggested=True,
+                        legend_dmc=group.code if written is None else written.code,
+                    )
             known = find_thread(threads, group.brand, group.code)
             if known is None:
                 return group
@@ -372,7 +396,13 @@ class ColorList:
         the legend are not checked.
         """
         return tuple(
-            CountDifference(group.name, group.brand, group.code, legend, group.count)
+            CountDifference(
+                group.name,
+                DMC if group.legend_dmc else group.brand,
+                group.legend_dmc or group.code,
+                legend,
+                group.count,
+            )
             for group in self._recounted()
             if (legend := group.legend_stitches) is not None
             and abs(group.count - legend) > count_tolerance(legend)
@@ -530,6 +560,7 @@ class ColorList:
             symbol=first.symbol,
             brand=first.brand,
             code=first.code,
+            legend_dmc=first.legend_dmc,
             suggested=first.suggested,
             legend_stitches=_legend_total(picked),
         )

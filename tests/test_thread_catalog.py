@@ -142,8 +142,8 @@ def test_importing_replaces_the_catalog_and_a_failure_keeps_it(
     first = _catalog(tmp_path / "a.pdf", ["Anchor Mouliné", _colors(40)])
     second = _catalog(tmp_path / "b.pdf", ["Anchor Mouliné", _colors(45, 10011)])
 
-    assert catalog.import_catalog(first) == 40
-    assert catalog.import_catalog(second) == 45
+    assert catalog.import_catalog(first).count == 40
+    assert catalog.import_catalog(second).count == 45
     with pytest.raises(NoColorChartError):
         catalog.import_catalog(_catalog(tmp_path / "c.pdf", ["Nada"]))
 
@@ -200,11 +200,11 @@ def test_the_screen_imports_shows_and_searches_the_catalog(
     page.import_button.click()
     assert page.toast.isHidden()
     page.import_button.click()
-    assert "Não encontrei a cartela" in page.toast.message.text()
+    assert "Não encontrei um catálogo" in page.toast.message.text()
     assert not page.nothing.isHidden()
 
     page.import_button.click()
-    assert page.toast.message.text() == "40 cores importadas."
+    assert page.toast.message.text() == "40 cores Anchor importadas."
     assert page.nothing.isHidden()
     assert page.table.rowCount() == 40
     item = page.table.item(0, 1)

@@ -54,14 +54,14 @@ def test_colors_without_a_code_get_the_nearest_thread_as_a_suggestion() -> None:
 def test_the_code_of_the_legend_wins() -> None:
     legend = (
         LegendEntry(WHITE, "Anchor", "46"),
-        LegendEntry(RED, "DMC", "666"),
+        LegendEntry(RED, "Madeira", "666"),
     )
 
     colors = ColorList.of(FOUND, legend).with_threads(THREADS)
 
     assert [(g.brand, g.code, g.suggested) for g in colors.groups] == [
         ("Anchor", "00046", False),
-        ("DMC", "666", False),
+        ("Madeira", "666", False),
     ]
 
 

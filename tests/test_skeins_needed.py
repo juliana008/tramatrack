@@ -208,7 +208,7 @@ def test_the_fabric_of_the_project_or_the_default_is_used(
 
 def _window(database: Database, settings: ManageSettings) -> MainWindow:
     threads = SqliteThreadRepository(database)
-    threads.replace_all([RED, BLUE])
+    threads.replace_brands([RED, BLUE])
     return MainWindow(
         settings=settings,
         thread_catalog=ManageThreadCatalog(PdfThreadCatalogReader(), threads),
