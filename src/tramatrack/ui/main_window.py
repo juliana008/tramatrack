@@ -348,6 +348,7 @@ class MainWindow(QMainWindow):
                 list_saver,
                 choose_list_target,
                 self._show_equivalent,
+                settings,
             )
         )
         self._connect()

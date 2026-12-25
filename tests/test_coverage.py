@@ -31,6 +31,7 @@ from tramatrack.infrastructure.sqlite_settings_repository import (
 )
 from tramatrack.infrastructure.sqlite_stash_repository import SqliteStashRepository
 from tramatrack.infrastructure.sqlite_thread_repository import SqliteThreadRepository
+from tramatrack.ui.left_out_notice import LeftOutNotice
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.responsive import MINIMUM_WINDOW
 from tramatrack.ui.screens import Screen
@@ -223,3 +224,22 @@ def test_a_long_warning_scrolls_and_a_small_window_keeps_the_situation(
     assert name.text() == "Anchor 00901"
     assert not page.table.isColumnHidden(COL_STATUS)
     window.close()
+
+
+def test_a_closed_warning_only_comes_back_for_a_new_color(
+    qapp: QApplication, database: Database
+) -> None:
+    def notice() -> LeftOutNotice:
+        window = _window(database)
+        window.show_screen(Screen.THREADS)
+        return window.threads_page.left_out
+
+    _add(database, "Primeiro", _chart(MIXED[:3]))
+    first = notice()
+    assert not first.isHidden()
+    first.close_button.click()
+    assert first.isHidden()
+    assert notice().isHidden()
+
+    _add(database, "Segundo", _chart(MIXED[:3]))
+    assert not notice().isHidden()

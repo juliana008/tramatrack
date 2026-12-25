@@ -1,5 +1,7 @@
 """Use cases for the preferences of the person."""
 
+import json
+from collections.abc import Iterable
 from enum import StrEnum
 
 from tramatrack.application.ports import SettingsRepository
@@ -10,6 +12,7 @@ WELCOME_SEEN = "welcome_seen"
 FABRIC_COUNT = "fabric_count"
 STRANDS = "strands"
 SHOW_EQUIVALENT = "show_equivalent"
+LEFT_OUT_DISMISSED = "left_out_dismissed"
 
 
 class TextSize(StrEnum):
@@ -79,6 +82,27 @@ class ManageSettings:
             show: The choice of the person.
         """
         self._settings.set(SHOW_EQUIVALENT, "yes" if show else "no")
+
+    def dismissed_left_out(self) -> set[tuple[int, str]]:
+        """Return the colors whose "not counted" warning was closed.
+
+        Each one is the project id and the name of the color. Nothing when the
+        saved value cannot be read.
+        """
+        try:
+            saved = json.loads(self._settings.get(LEFT_OUT_DISMISSED) or "[]")
+            return {(int(project), str(color)) for project, color in saved}
+        except (TypeError, ValueError):
+            return set()
+
+    def dismiss_left_out(self, colors: Iterable[tuple[int, str]]) -> None:
+        """Remember not to warn again about these colors.
+
+        Args:
+            colors: Project id and name of each color of the closed warning.
+        """
+        dismissed = self.dismissed_left_out() | set(colors)
+        self._settings.set(LEFT_OUT_DISMISSED, json.dumps(sorted(dismissed)))
 
     def welcome_seen(self) -> bool:
         """Whether the first explanation was already shown."""
