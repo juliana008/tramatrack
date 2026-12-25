@@ -4,6 +4,7 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, date, datetime
+from fractions import Fraction
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -45,6 +46,7 @@ from tramatrack.application.sessions import TimeSession
 from tramatrack.application.settings import ManageSettings, TextSize
 from tramatrack.application.shopping_list import SaveShoppingList
 from tramatrack.application.skeins_needed import CountSkeinsNeeded
+from tramatrack.application.spent_skeins import ManageSpentSkeins
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
@@ -144,6 +146,7 @@ class MainWindow(QMainWindow):
         skein_counter: CountSkeinsNeeded | None = None,
         list_saver: SaveShoppingList | None = None,
         choose_list_target: Callable[[str], Path | None] | None = None,
+        spent_skeins: ManageSpentSkeins | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -203,6 +206,8 @@ class MainWindow(QMainWindow):
                 list can only be copied.
             choose_list_target: Asks where to save the shopping list. Defaults
                 to the system file dialog.
+            spent_skeins: Use cases for the skeins spent. Without them nothing
+                is recorded and the estimates are not adjusted.
         """
         super().__init__()
         self._ask_folder_name = ask_folder_name or self._folder_name_dialog
@@ -271,6 +276,8 @@ class MainWindow(QMainWindow):
         self._colors_before: ColorList | None = None
         self._read_grid: Grid | None = None
         self._import_stitches: tuple[ColorStitches, ...] = ()
+        self._import_factor = Fraction(1)
+        self._spent_skeins = spent_skeins
         self.doubt_dialog: DoubtReviewDialog | None = None
         self._calibrate = calibrate or self._ask_calibration
         self._current = Screen.PROJECTS
@@ -617,6 +624,8 @@ class MainWindow(QMainWindow):
             None if chart is None else ChartPreview(chart)
         )
         self._import_stitches = () if chart is None else stitches_left(chart)
+        if self._spent_skeins is not None:
+            self._import_factor = self._spent_skeins.adjustment()
         self._show_estimate()
 
     def _show_estimate(self) -> None:
@@ -625,7 +634,8 @@ class MainWindow(QMainWindow):
         if setup is None:
             # While the strands typed are wrong, the last estimate stays.
             return
-        self.import_wizard.show_estimate(skein_need(self._import_stitches, setup).total)
+        need = skein_need(self._import_stitches, setup, self._import_factor)
+        self.import_wizard.show_estimate(need.total)
 
     def _folder_choices(self) -> list[tuple[int | None, str]]:
         folders: list[tuple[int | None, str]] = [(None, "Sem pasta")]

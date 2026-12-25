@@ -48,6 +48,9 @@ class ProjectBackup:
         view: Where the person left the chart, or None.
         files: Original chart files.
         fabric_setup: Fabric and strands, or None when never chosen.
+        spent: Thread of each skein spent, oldest first, and whether it was
+            taken from the stash.
+        informed: Threads whose skeins spent the person confirmed.
     """
 
     name: str
@@ -63,6 +66,8 @@ class ProjectBackup:
     view: ViewState | None
     files: tuple[BackupFile, ...]
     fabric_setup: FabricSetup | None = None
+    spent: tuple[tuple[ThreadKey, bool], ...] = ()
+    informed: tuple[ThreadKey, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -624,6 +629,50 @@ class StashRepository(Protocol):
         Args:
             key: The color.
             stock: What the person has of it; an empty one removes the color.
+        """
+        ...
+
+
+class SpentRepository(Protocol):
+    """Saves the skeins spent on each project (RF56)."""
+
+    def load(self, project_id: int) -> dict[ThreadKey, tuple[bool, ...]]:
+        """Return the skeins spent on a project.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Returns:
+            For each thread, whether each skein was taken from the stash,
+            oldest first.
+        """
+        ...
+
+    def informed(self, project_id: int) -> frozenset[ThreadKey]:
+        """Return the threads the person confirmed for a project.
+
+        Args:
+            project_id: Identifier of the project.
+
+        Returns:
+            The threads; empty when the project was never confirmed.
+        """
+        ...
+
+    def save(
+        self,
+        project_id: int,
+        records: Mapping[ThreadKey, tuple[bool, ...]],
+        stash: Mapping[ThreadKey, Stock],
+        informed: Collection[ThreadKey] | None = None,
+    ) -> None:
+        """Replace the records of some colors and the stock, all or nothing.
+
+        Args:
+            project_id: Identifier of the project.
+            records: The records of the colors that change.
+            stash: The stock of the colors that change.
+            informed: Threads now confirmed, or None to keep what there is.
         """
         ...
 
