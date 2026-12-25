@@ -20,6 +20,7 @@ from tramatrack.domain.project import ProjectStatus
 from tramatrack.ui.chart_preview import ChartPreview, Thumbnail
 from tramatrack.ui.fabric_chooser import DIALOG_TITLE
 from tramatrack.ui.folder_column import RENAME_HINT, NameEditor
+from tramatrack.ui.spent_dialog import TITLE as SPENT_TITLE
 from tramatrack.ui.widgets import make_button, make_label
 
 NO_FOLDER = "Sem pasta"
@@ -83,6 +84,9 @@ class ProjectCard(QFrame):
 
     fabric_requested = Signal(int)
     """Emitted with the project identifier to change its fabric and strands."""
+
+    spent_requested = Signal(int)
+    """Emitted with the project identifier to show its skeins spent."""
 
     def __init__(
         self,
@@ -234,6 +238,9 @@ class ProjectCard(QFrame):
         )
         menu.addAction(DIALOG_TITLE).triggered.connect(
             lambda: self.fabric_requested.emit(self.project_id)
+        )
+        menu.addAction(SPENT_TITLE).triggered.connect(
+            lambda: self.spent_requested.emit(self.project_id)
         )
         if self._status == ProjectStatus.IN_PROGRESS:
             menu.addAction("Pausar").triggered.connect(

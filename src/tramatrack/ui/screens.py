@@ -134,6 +134,9 @@ class ProjectsPage(_Page):
     fabric_requested = Signal(int)
     """Emitted with a project identifier to change its fabric and strands."""
 
+    spent_requested = Signal(int)
+    """Emitted with a project identifier to show its skeins spent."""
+
     filters_changed = Signal(str, object)
     """Emitted with the search text and a ProjectStatus, or None for all."""
 
@@ -391,6 +394,7 @@ class ProjectsPage(_Page):
             card.resume_requested.connect(self.resume_requested)
             card.backup_requested.connect(self.backup_requested)
             card.fabric_requested.connect(self.fabric_requested)
+            card.spent_requested.connect(self.spent_requested)
             self.cards.append(card)
         self._grid = grid
         self.columns = 0
@@ -1007,7 +1011,14 @@ class ProjectPage(QWidget):
         self.credit_button = make_button("Dados do gráfico", "header")
         self.history_button = make_button("Histórico", "header")
         self.threads_button = make_button("Linhas", "header")
-        for button in (self.credit_button, self.history_button, self.threads_button):
+        self.spent_button = make_button("Meadas", "header")
+        self.spent_button.setToolTip("Meadas gastas neste projeto")
+        for button in (
+            self.credit_button,
+            self.history_button,
+            self.threads_button,
+            self.spent_button,
+        ):
             actions.addWidget(button)
         self.undo_button = _icon_button("↶", "Desfazer", "Ctrl+Z")
         self.redo_button = _icon_button("↷", "Refazer", "Ctrl+Y")

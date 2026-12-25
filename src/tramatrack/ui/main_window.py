@@ -86,6 +86,7 @@ from tramatrack.ui.screens import (
 )
 from tramatrack.ui.settings_page import SettingsPage
 from tramatrack.ui.sidebar import Sidebar
+from tramatrack.ui.spent_presenter import SpentPresenter
 from tramatrack.ui.style import style_sheet
 from tramatrack.ui.theme import apply_light_theme
 from tramatrack.ui.thread_picker import ThreadPicker
@@ -278,6 +279,9 @@ class MainWindow(QMainWindow):
         self._import_stitches: tuple[ColorStitches, ...] = ()
         self._import_factor = Fraction(1)
         self._spent_skeins = spent_skeins
+        self.spent_presenter = (
+            None if spent_skeins is None else SpentPresenter(spent_skeins, self)
+        )
         self.doubt_dialog: DoubtReviewDialog | None = None
         self._calibrate = calibrate or self._ask_calibration
         self._current = Screen.PROJECTS
@@ -594,7 +598,14 @@ class MainWindow(QMainWindow):
         if self._current != Screen.PROJECT:
             return
         name = self.project_page.title_label.text()
-        if self.project_page.ask_leave_completed(name, progress.count_all().total):
+        leave = self.project_page.ask_leave_completed(name, progress.count_all().total)
+        then = self._back_to_projects if leave else None
+        asked = (
+            self.spent_presenter is not None
+            and self._project is not None
+            and self.spent_presenter.open(self._project.id, then, only_unanswered=True)
+        )
+        if not asked and leave:
             self._back_to_projects()
 
     def _save_progress(self) -> None:
@@ -1080,6 +1091,15 @@ class MainWindow(QMainWindow):
         self.show_screen(Screen.THREADS)
         self.threads_page.set_back(self.project_page.title_label.text())
 
+    def _open_spent(self, project_id: int) -> None:
+        """Show the skeins spent of a project."""
+        if self.spent_presenter is not None:
+            self.spent_presenter.open(project_id)
+
+    def _open_project_spent(self) -> None:
+        if self._project is not None:
+            self._open_spent(self._project.id)
+
     def _connect(self) -> None:
         self.sidebar.area_selected.connect(self._open_area)
         self.settings_page.text_size_chosen.connect(self._change_text_size)
@@ -1120,6 +1140,8 @@ class MainWindow(QMainWindow):
         self.project_page.chart_view.view_changed.connect(self._view_changed)
         self.project_page.credit_button.clicked.connect(self._edit_credit)
         self.project_page.history_button.clicked.connect(self._open_history)
+        self.project_page.spent_button.clicked.connect(self._open_project_spent)
+        self.projects_page.spent_requested.connect(self._open_spent)
         self.project_page.threads_button.clicked.connect(
             self._open_threads_from_project
         )

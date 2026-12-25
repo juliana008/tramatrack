@@ -6,7 +6,12 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+from PySide6.QtWidgets import QApplication
 
+from tramatrack.application.charts import OpenChart
+from tramatrack.application.folders import ManageFolders
+from tramatrack.application.progress import KeepProgress
+from tramatrack.application.projects import ManageProjects
 from tramatrack.application.skeins_needed import CountSkeinsNeeded
 from tramatrack.application.spent_skeins import ManageSpentSkeins
 from tramatrack.domain.fabric_setup import FabricSetup
@@ -22,8 +27,11 @@ from tramatrack.domain.spent_skeins import (
 from tramatrack.domain.stash import Stock
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.domain.threads import Thread
+from tramatrack.infrastructure.data_folder import DataFolder
+from tramatrack.infrastructure.project_files import ProjectChartFiles
 from tramatrack.infrastructure.sqlite_chart_repository import SqliteChartRepository
 from tramatrack.infrastructure.sqlite_database import Database
+from tramatrack.infrastructure.sqlite_folder_repository import SqliteFolderRepository
 from tramatrack.infrastructure.sqlite_progress_repository import (
     SqliteProgressRepository,
 )
@@ -33,6 +41,9 @@ from tramatrack.infrastructure.sqlite_project_repository import (
 from tramatrack.infrastructure.sqlite_spent_repository import SqliteSpentRepository
 from tramatrack.infrastructure.sqlite_stash_repository import SqliteStashRepository
 from tramatrack.infrastructure.sqlite_thread_repository import SqliteThreadRepository
+from tramatrack.ui.main_window import MainWindow
+from tramatrack.ui.screens import Screen
+from tramatrack.ui.spent_dialog import SpentDialog
 
 RED = ("anchor", "901")
 BLUE = ("anchor", "902")
@@ -100,6 +111,7 @@ class App:
     """The use cases on a database of their own."""
 
     def __init__(self, database: Database) -> None:
+        self.database = database
         self.projects = SqliteProjectRepository(database)
         self.charts = SqliteChartRepository(database)
         self.progress = SqliteProgressRepository(database)
@@ -231,3 +243,113 @@ def test_a_duplicate_starts_with_nothing_spent(app: App) -> None:
     assert app.spent.informed(copy.id) == frozenset()
     app.projects.remove(project_id)
     assert app.spent.load(project_id) == {}
+
+
+def _window(app: App, tmp_path: Path) -> MainWindow:
+    manage = ManageProjects(app.projects, ProjectChartFiles(DataFolder(tmp_path)))
+    window = MainWindow(
+        manage,
+        ManageFolders(SqliteFolderRepository(app.database), app.projects),
+        chart_opener=OpenChart(app.charts),
+        progress_keeper=KeepProgress(app.progress),
+        spent_skeins=app.manage,
+    )
+    window.project_page.ask_leave_completed = (  # type: ignore[method-assign]
+        lambda name, total: True
+    )
+    return window
+
+
+def _mark_last(qapp: QApplication, window: MainWindow) -> None:
+    view = window.project_page.chart_view
+    assert view.progress is not None
+    view.progress.toggle(99, 99)
+    view.marked.emit()
+    qapp.processEvents()
+
+
+def _dialog(window: MainWindow) -> SpentDialog:
+    assert window.spent_presenter is not None
+    dialog = window.spent_presenter.dialog
+    assert dialog is not None
+    return dialog
+
+
+def _counts(dialog: SpentDialog) -> list[str]:
+    return [label.text() for label in dialog.count_labels]
+
+
+def test_the_top_button_records_a_skein_at_once(
+    qapp: QApplication, app: App, tmp_path: Path
+) -> None:
+    project_id = app.add("Rosa")
+    app.stash.save(RED, Stock(2))
+    window = _window(app, tmp_path)
+    window._open_project(project_id)  # noqa: SLF001
+
+    window.project_page.spent_button.click()
+    dialog = _dialog(window)
+    assert not dialog.save_button.isVisible()
+    dialog.plus_buttons[0].click()
+    assert _counts(dialog) == ["1", "0"]
+    assert dialog.detail_labels[0].text() == "Estimativa: 4 · Em casa: 1"
+    assert app.stash.load() == {RED: Stock(1)}
+
+    dialog.minus_buttons[0].click()
+    dialog.minus_buttons[0].click()
+    assert _counts(dialog) == ["0", "0"]
+    assert app.stash.load() == {RED: Stock(2)}
+    dialog.close_button.click()
+    window.close()
+
+
+def test_finishing_asks_for_the_skeins_and_then_leaves(
+    qapp: QApplication, app: App, tmp_path: Path
+) -> None:
+    project_id = app.add("Rosa", finished=True)
+    app.progress.apply(project_id, [], [(99, 99)])
+    app.stash.save(RED, Stock(9))
+    app.manage.add(project_id, RED_THREAD, 1)
+    window = _window(app, tmp_path)
+    window._open_project(project_id)  # noqa: SLF001
+
+    _mark_last(qapp, window)
+
+    dialog = _dialog(window)
+    assert _counts(dialog) == ["2", "4"]
+    assert dialog.take_box.isChecked()
+    assert dialog.close_button.text() == "Agora não"
+    assert window.current_screen == Screen.PROJECT
+    dialog.minus_buttons[1].click()
+    # Nothing is saved before "Salvar".
+    assert app.spent.informed(project_id) == frozenset()
+    dialog.save_button.click()
+
+    assert app.stash.load() == {RED: Stock(7)}
+    assert app.spent.informed(project_id) == {RED, BLUE}
+    assert window.current_screen == Screen.PROJECTS
+
+
+def test_the_question_can_be_skipped_and_answered_from_the_card(
+    qapp: QApplication, app: App, tmp_path: Path
+) -> None:
+    project_id = app.add("Rosa", finished=True)
+    app.progress.apply(project_id, [], [(99, 99)])
+    window = _window(app, tmp_path)
+    window._open_project(project_id)  # noqa: SLF001
+    _mark_last(qapp, window)
+
+    _dialog(window).close_button.click()
+    assert app.spent.informed(project_id) == frozenset()
+    assert window.current_screen == Screen.PROJECTS
+
+    (card,) = window.projects_page.cards
+    menu = card.build_menu()
+    next(a for a in menu.actions() if a.text() == "Meadas gastas").trigger()
+    dialog = _dialog(window)
+    assert _counts(dialog) == ["4", "4"]
+    dialog.take_box.setChecked(False)
+    dialog.save_button.click()
+
+    assert app.spent.informed(project_id) == {RED, BLUE}
+    window.close()
