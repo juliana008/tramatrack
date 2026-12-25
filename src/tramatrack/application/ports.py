@@ -11,8 +11,9 @@ from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.folder import Folder
 from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
 from tramatrack.domain.session import EmbroiderySession
+from tramatrack.domain.stash import Stock
 from tramatrack.domain.stitch_chart import StitchChart
-from tramatrack.domain.threads import Thread
+from tramatrack.domain.threads import Thread, ThreadKey
 from tramatrack.domain.view_state import ViewState
 
 
@@ -571,6 +572,23 @@ class ThreadCatalogReader(Protocol):
         Raises:
             UnreadableCatalogError: If the file cannot be opened.
             NoColorChartError: If the file has no thread color chart.
+        """
+        ...
+
+
+class StashRepository(Protocol):
+    """Saves the skeins the person has, apart from the catalog (RF41)."""
+
+    def load(self) -> dict[ThreadKey, Stock]:
+        """Return the stock of every color that is not empty."""
+        ...
+
+    def save(self, key: ThreadKey, stock: Stock) -> None:
+        """Save the stock of one color.
+
+        Args:
+            key: The color.
+            stock: What the person has of it; an empty one removes the color.
         """
         ...
 

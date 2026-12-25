@@ -149,6 +149,16 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE project ADD COLUMN strands INTEGER
         CHECK (strands BETWEEN 1 AND 12);
     """,
+    # 15: skeins the person has (RF41). Apart from the thread table, so that
+    # importing another catalog keeps it; brand and code as in thread_key.
+    """
+    CREATE TABLE stash (
+        brand TEXT NOT NULL,
+        code TEXT NOT NULL,
+        skeins INTEGER NOT NULL CHECK (skeins BETWEEN 0 AND 999),
+        PRIMARY KEY (brand, code)
+    ) WITHOUT ROWID;
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

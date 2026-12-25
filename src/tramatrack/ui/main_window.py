@@ -43,6 +43,7 @@ from tramatrack.application.progress import KeepProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.application.settings import ManageSettings, TextSize
+from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
@@ -132,6 +133,7 @@ class MainWindow(QMainWindow):
         thread_catalog: ManageThreadCatalog | None = None,
         choose_catalog: Callable[[], Path | None] | None = None,
         thread_changer: ChangeChartThread | None = None,
+        stash: ManageStash | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -183,6 +185,8 @@ class MainWindow(QMainWindow):
                 system file dialog.
             thread_changer: Use case that changes the thread of a color of a
                 saved project. Without it nothing changes.
+            stash: Use cases for the skeins the person has. Without them the
+                Linhas screen counts nothing.
         """
         super().__init__()
         self._ask_folder_name = ask_folder_name or self._folder_name_dialog
@@ -306,7 +310,9 @@ class MainWindow(QMainWindow):
         self._threads_presenter = (
             None
             if thread_catalog is None
-            else ThreadsPresenter(self.threads_page, thread_catalog, choose_catalog)
+            else ThreadsPresenter(
+                self.threads_page, thread_catalog, choose_catalog, stash
+            )
         )
         self._connect()
         self.show_screen(Screen.PROJECTS)
@@ -358,8 +364,11 @@ class MainWindow(QMainWindow):
         Args:
             screen: Screen to show.
         """
+        if screen == Screen.THREADS and self._threads_presenter is not None:
+            # A backup imported meanwhile may have added skeins.
+            self._threads_presenter.refresh()
         if screen in SIDEBAR_SCREENS:
-            self.threads_page.set_back_visible(False)
+            self.threads_page.set_back(None)
             self.sidebar.select(screen)
             self._areas.setCurrentWidget(self._pages[screen])
             self._root.setCurrentWidget(self._shell)
@@ -1023,7 +1032,7 @@ class MainWindow(QMainWindow):
 
     def _open_threads_from_project(self) -> None:
         self.show_screen(Screen.THREADS)
-        self.threads_page.set_back_visible(True)
+        self.threads_page.set_back(self.project_page.title_label.text())
 
     def _connect(self) -> None:
         self.sidebar.area_selected.connect(self._open_area)

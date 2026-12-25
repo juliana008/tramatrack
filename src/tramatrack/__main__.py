@@ -19,6 +19,7 @@ from tramatrack.application.progress import KeepProgress, MeasureProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.application.settings import ManageSettings
+from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.infrastructure.data_folder import DataFolder
@@ -44,6 +45,7 @@ from tramatrack.infrastructure.sqlite_session_repository import (
 from tramatrack.infrastructure.sqlite_settings_repository import (
     SqliteSettingsRepository,
 )
+from tramatrack.infrastructure.sqlite_stash_repository import SqliteStashRepository
 from tramatrack.infrastructure.sqlite_thread_repository import SqliteThreadRepository
 from tramatrack.infrastructure.sqlite_view_state_repository import (
     SqliteViewStateRepository,
@@ -108,6 +110,7 @@ def main() -> None:
             thread_catalog=ManageThreadCatalog(
                 PdfThreadCatalogReader(), SqliteThreadRepository(database)
             ),
+            stash=ManageStash(SqliteStashRepository(database)),
         )
         window.show()
         window.welcome_on_first_run()

@@ -638,6 +638,19 @@ QFrame#divider {{
 QScrollArea#pageScroll, QScrollArea#pageScroll > QWidget > QWidget {{
     background: transparent;
 }}
+QPushButton[role="step"] {{
+    min-height: 30px;
+    max-height: 30px;
+    min-width: 30px;
+    max-width: 30px;
+    padding: 0;
+    border: 1px solid #C9BBA4;
+    background: #FFFFFF;
+    font-size: 18px;
+}}
+QPushButton[role="step"]:hover {{
+    background: {BACKGROUND};
+}}
 QPushButton[role="choice"] {{
     padding: 0 12px;
 }}
