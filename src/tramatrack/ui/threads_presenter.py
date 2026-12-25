@@ -8,14 +8,21 @@ from pathlib import Path
 from PySide6.QtWidgets import QFileDialog
 
 from tramatrack.application.ports import NoColorChartError, UnreadableCatalogError
+from tramatrack.application.shopping_list import SaveShoppingList
 from tramatrack.application.skeins_needed import CountSkeinsNeeded, ProjectNeed
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
-from tramatrack.domain.coverage import colors_left_out, skeins_to_buy
+from tramatrack.domain.coverage import (
+    Purchase,
+    colors_left_out,
+    shopping_list,
+    skeins_to_buy,
+)
 from tramatrack.domain.skeins_needed import skeins_of_thread
 from tramatrack.domain.stash import Stash, Stock, owned_threads, stock_of
 from tramatrack.domain.threads import Thread, search_threads, thread_key
 from tramatrack.ui.color_step import plural
+from tramatrack.ui.shopping_dialog import NOTHING_TO_BUY, ShoppingDialog
 from tramatrack.ui.threads_page import ThreadsPage
 from tramatrack.ui.widgets import wait_cursor
 
@@ -30,7 +37,6 @@ UNREADABLE = (
 NOT_SAVED = "Não foi possível salvar o catálogo."
 STOCK_NOT_SAVED = "Não foi possível salvar as meadas."
 NONE_OWNED = "Nenhuma linha com meadas ainda."
-NOTHING_TO_BUY = "Nada falta comprar."
 
 
 def left_out_text(projects: Sequence[tuple[str, Sequence[str]]]) -> str:
@@ -69,6 +75,8 @@ class ThreadsPresenter:
         choose_catalog: Callable[[], Path | None] | None = None,
         stash: ManageStash | None = None,
         skein_counter: CountSkeinsNeeded | None = None,
+        list_saver: SaveShoppingList | None = None,
+        choose_list_target: Callable[[str], Path | None] | None = None,
     ) -> None:
         """Connect the page and show the saved catalog.
 
@@ -81,12 +89,19 @@ class ThreadsPresenter:
             skein_counter: Counts the skeins the open projects ask for.
                 Without it none is shown. The charts are only read by
                 refresh, not here, so the app does not start slower.
+            list_saver: Saves the shopping list. Without it the list can only
+                be copied.
+            choose_list_target: Asks where to save the shopping list. Defaults
+                to the system file dialog.
         """
         self._page = page
         self._catalog = catalog
         self._choose_catalog = choose_catalog or self._ask_catalog
         self._stash = stash
         self._skein_counter = skein_counter
+        self._list_saver = list_saver
+        self._choose_list_target = choose_list_target
+        self.shopping_dialog: ShoppingDialog | None = None
         self._needs: list[ProjectNeed] = []
         self._threads: list[Thread] = []
         self._stock: Stash = {}
@@ -95,6 +110,7 @@ class ThreadsPresenter:
         page.search_changed.connect(self._search)
         page.filter_changed.connect(self._search)
         page.project_changed.connect(self._choose_project)
+        page.shopping_requested.connect(self._open_shopping_list)
         page.skeins_requested.connect(self._add_skeins)
         page.started_requested.connect(self._set_started)
         self._show_catalog()
@@ -136,15 +152,38 @@ class ThreadsPresenter:
         )
         # Without a catalog there is no count to leave colors out of.
         self._page.show_left_out(
-            left_out_text(
-                [
-                    (item.project.name, colors_left_out(item.colors, self._threads))
-                    for item in projects
-                ]
-            )
-            if self._threads
-            else ""
+            self._left_out_warning(projects) if self._threads else ""
         )
+
+    def _left_out_warning(self, projects: Sequence[ProjectNeed]) -> str:
+        return left_out_text(
+            [
+                (item.project.name, colors_left_out(item.colors, self._threads))
+                for item in projects
+            ]
+        )
+
+    def _open_shopping_list(self) -> None:
+        chosen = self._page.project_id
+        everyone = {item.project.id for item in self._needs}
+        dialog = ShoppingDialog(
+            [(item.project.id, item.project.name) for item in self._needs],
+            everyone if chosen is None else {chosen},
+            self._count_shopping,
+            None if self._list_saver is None else self._list_saver.run,
+            self._choose_list_target,
+            self._page.window(),
+        )
+        self.shopping_dialog = dialog
+        dialog.finished.connect(dialog.deleteLater)
+        dialog.open()
+
+    def _count_shopping(self, ids: set[int]) -> tuple[list[Purchase], str]:
+        projects = [item for item in self._needs if item.project.id in ids]
+        purchases = shopping_list(
+            [item.need for item in projects], self._threads, self._stock
+        )
+        return purchases, self._left_out_warning(projects)
 
     def _choose_project(self) -> None:
         self._show_needs()

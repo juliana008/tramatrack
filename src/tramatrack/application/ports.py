@@ -564,6 +564,22 @@ class SettingsRepository(Protocol):
         ...
 
 
+class TextFileWriter(Protocol):
+    """Writes a text to a file the person chose."""
+
+    def write(self, path: Path, text: str) -> None:
+        """Write the text, replacing the file if it exists.
+
+        Args:
+            path: Where to write.
+            text: What to write.
+
+        Raises:
+            OSError: If the file cannot be written.
+        """
+        ...
+
+
 class ThreadCatalogError(Exception):
     """A thread catalog could not be imported."""
 
