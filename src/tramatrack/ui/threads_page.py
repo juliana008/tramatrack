@@ -1,4 +1,4 @@
-"""The "Linhas" screen: the catalog threads and the stash (RF39, RF41 to RF44)."""
+"""The "Linhas" screen: the catalog threads and the stash (RF39, RF41 to RF45)."""
 
 from collections.abc import Sequence
 
@@ -9,14 +9,12 @@ from PySide6.QtWidgets import (
     QBoxLayout,
     QButtonGroup,
     QComboBox,
-    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QMenu,
     QPushButton,
-    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -26,6 +24,7 @@ from PySide6.QtWidgets import (
 from tramatrack.domain.stash import MAX_STARTED, Stock
 from tramatrack.domain.threads import Thread
 from tramatrack.ui.color_step import SWATCH_PX, plural, swatch_icon
+from tramatrack.ui.left_out_notice import LeftOutNotice
 from tramatrack.ui.responsive import NARROW_PAGE
 from tramatrack.ui.style import ACCENT_HOVER, MUTED
 from tramatrack.ui.toast import Toast
@@ -43,8 +42,6 @@ NEED_WIDTH = 170
 STATUS_WIDTH = 140
 COL_COLOR, COL_THREAD, COL_HAVE, COL_NEED, COL_STATUS = range(5)
 COVERED = "Tudo certo"
-NOTICE_HEIGHT = 72
-"""Tallest the colors left out get before they scroll."""
 SUMMARY = "Quantas meadas você tem e quantas os projetos abertos vão pedir."
 ALL_PROJECTS = "Todos os projetos"
 BACK_WIDTH = 420
@@ -84,6 +81,9 @@ class ThreadsPage(QWidget):
     filter_changed = Signal()
     """Emitted when the person chooses "Todas", "Tenho" or "Falta comprar"."""
 
+    shopping_requested = Signal()
+    """Emitted when the person asks for the shopping list."""
+
     project_changed = Signal()
     """Emitted when the person chooses a project, or all of them."""
 
@@ -118,11 +118,18 @@ class ThreadsPage(QWidget):
         self.summary.setWordWrap(True)
         titles.addWidget(self.summary)
         self._header = QBoxLayout(QBoxLayout.Direction.LeftToRight)
-        self._header.addLayout(titles, 1)
-        header = QHBoxLayout()
-        header.addStretch(1)
+        # Beside the title, so that a small window needs no line for it.
+        self.shopping_button = make_button("Lista de compras", "header")
+        self.shopping_button.clicked.connect(self.shopping_requested)
+        top = QHBoxLayout()
+        top.setSpacing(0)
+        top.addLayout(titles, 1)
+        top.addWidget(self.shopping_button, alignment=Qt.AlignmentFlag.AlignTop)
+        self._header.addLayout(top, 1)
         self.change_button = make_button("Trocar catálogo", "quiet")
         self.change_button.clicked.connect(self.import_requested)
+        header = QHBoxLayout()
+        header.addStretch(1)
         header.addWidget(self.change_button, alignment=Qt.AlignmentFlag.AlignTop)
         self.all_button = make_button("Todas", "choice")
         self.owned_button = make_button("Tenho", "choice")
@@ -162,7 +169,9 @@ class ThreadsPage(QWidget):
         tools.addWidget(self.project_box, 1)
         layout.addLayout(tools)
 
-        self.left_out = self._build_left_out()
+        self.left_out = LeftOutNotice()
+        self.left_out_text = self.left_out.label
+        self.left_out_scroll = self.left_out.scroller
         layout.addWidget(self.left_out)
 
         self.table = self._build_table()
@@ -265,38 +274,7 @@ class ThreadsPage(QWidget):
         Args:
             text: The warning, or empty to hide it.
         """
-        self.left_out_text.setText(text)
-        self.left_out.setVisible(bool(text))
-        self._fit_left_out()
-
-    def _fit_left_out(self) -> None:
-        # As tall as the text, up to a few lines; more than that scrolls.
-        scroll = self.left_out_scroll
-        height = self.left_out_text.heightForWidth(scroll.viewport().width())
-        scroll.setFixedHeight(min(max(height, 0), NOTICE_HEIGHT))
-
-    def _build_left_out(self) -> QFrame:
-        notice = QFrame()
-        notice.setObjectName("leftOutNotice")
-        notice.setAccessibleName("Aviso de cores fora da conta")
-        row = QHBoxLayout(notice)
-        row.setContentsMargins(16, 10, 16, 10)
-        row.setSpacing(12)
-        row.addWidget(make_label("ⓘ", "note-icon"), 0, Qt.AlignmentFlag.AlignTop)
-        self.left_out_text = make_label("", None)
-        self.left_out_text.setWordWrap(True)
-        # The names come from the person: never read them as rich text.
-        self.left_out_text.setTextFormat(Qt.TextFormat.PlainText)
-        self.left_out_text.setAlignment(Qt.AlignmentFlag.AlignTop)
-        scroll = self.left_out_scroll = QScrollArea()
-        scroll.setObjectName("leftOutScroll")
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(self.left_out_text)
-        row.addWidget(scroll, 1)
-        notice.hide()
-        return notice
+        self.left_out.show_text(text)
 
     def _show_last_columns(self) -> None:
         for column in (COL_NEED, COL_STATUS):
@@ -333,6 +311,7 @@ class ThreadsPage(QWidget):
             label.setText(stock_text(stock))
         total = len(threads)
         for widget in (
+            self.shopping_button,
             self.change_button,
             self.all_button,
             self.owned_button,
@@ -527,7 +506,7 @@ class ThreadsPage(QWidget):
             )
             for row in range(len(self._threads)):
                 self._write_row(row)
-        self._fit_left_out()
+        self.left_out.fit()
         self.toast.reposition()
 
     def _build_table(self) -> QTableWidget:

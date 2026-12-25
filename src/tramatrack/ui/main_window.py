@@ -43,6 +43,7 @@ from tramatrack.application.progress import KeepProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.application.settings import ManageSettings, TextSize
+from tramatrack.application.shopping_list import SaveShoppingList
 from tramatrack.application.skeins_needed import CountSkeinsNeeded
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
@@ -141,6 +142,8 @@ class MainWindow(QMainWindow):
         thread_changer: ChangeChartThread | None = None,
         stash: ManageStash | None = None,
         skein_counter: CountSkeinsNeeded | None = None,
+        list_saver: SaveShoppingList | None = None,
+        choose_list_target: Callable[[str], Path | None] | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -196,6 +199,10 @@ class MainWindow(QMainWindow):
                 Linhas screen counts nothing.
             skein_counter: Use case that counts the skeins the open projects
                 ask for. Without it the Linhas screen shows none.
+            list_saver: Use case that saves the shopping list. Without it the
+                list can only be copied.
+            choose_list_target: Asks where to save the shopping list. Defaults
+                to the system file dialog.
         """
         super().__init__()
         self._ask_folder_name = ask_folder_name or self._folder_name_dialog
@@ -326,6 +333,8 @@ class MainWindow(QMainWindow):
                 choose_catalog,
                 stash,
                 skein_counter,
+                list_saver,
+                choose_list_target,
             )
         )
         self._connect()

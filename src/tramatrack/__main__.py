@@ -19,6 +19,7 @@ from tramatrack.application.progress import KeepProgress, MeasureProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
 from tramatrack.application.settings import ManageSettings
+from tramatrack.application.shopping_list import SaveShoppingList
 from tramatrack.application.skeins_needed import CountSkeinsNeeded
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
@@ -51,6 +52,7 @@ from tramatrack.infrastructure.sqlite_thread_repository import SqliteThreadRepos
 from tramatrack.infrastructure.sqlite_view_state_repository import (
     SqliteViewStateRepository,
 )
+from tramatrack.infrastructure.text_file_writer import Utf8TextFileWriter
 from tramatrack.infrastructure.zip_backup_archive import ZipBackupArchive
 from tramatrack.ui.logo import app_icon
 from tramatrack.ui.main_window import MainWindow
@@ -121,6 +123,7 @@ def main() -> None:
                 progress_repository,
                 settings.default_fabric_setup,
             ),
+            list_saver=SaveShoppingList(Utf8TextFileWriter()),
         )
         window.show()
         window.welcome_on_first_run()

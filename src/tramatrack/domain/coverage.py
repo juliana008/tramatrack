@@ -1,11 +1,12 @@
-"""Whether the stash covers what the projects ask for (RF44)."""
+"""Whether the stash covers what the projects ask for (RF44, RF45)."""
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from fractions import Fraction
 
-from tramatrack.domain.skeins_needed import ColorLeft
-from tramatrack.domain.stash import QUARTERS, Stock
+from tramatrack.domain.skeins_needed import ColorLeft, SkeinNeed, skeins_of_thread
+from tramatrack.domain.stash import QUARTERS, Stash, Stock, stock_of
 from tramatrack.domain.threads import Thread, thread_key
 
 
@@ -40,3 +41,40 @@ def colors_left_out(
     """
     known = {thread_key(thread.brand, thread.code) for thread in catalog}
     return tuple(color.name for color in colors if color.thread not in known)
+
+
+@dataclass(frozen=True)
+class Purchase:
+    """What is still to buy of one thread.
+
+    Attributes:
+        thread: The thread.
+        skeins: Whole skeins to buy, at least 1.
+    """
+
+    thread: Thread
+    skeins: int
+
+
+def shopping_list(
+    needs: Sequence[SkeinNeed], catalog: Iterable[Thread], stash: Stash
+) -> list[Purchase]:
+    """Return what is still to buy for some projects (RF45).
+
+    The projects are added up before rounding, and the stash is taken off once.
+
+    Args:
+        needs: What each project asks for.
+        catalog: Threads of the catalog.
+        stash: What the person has.
+
+    Returns:
+        The threads that are missing, in the order of the catalog.
+    """
+    purchases = []
+    for thread in catalog:
+        needed = skeins_of_thread(needs, thread_key(thread.brand, thread.code))
+        skeins = skeins_to_buy(needed, stock_of(stash, thread))
+        if skeins:
+            purchases.append(Purchase(thread, skeins))
+    return purchases
