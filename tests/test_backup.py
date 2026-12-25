@@ -28,6 +28,7 @@ from tramatrack.domain.colors import HalfStitch
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.project import DesignerCredit, ProjectStatus
 from tramatrack.domain.session import EmbroiderySession
+from tramatrack.domain.stash import Stock
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.domain.view_state import ViewState
 from tramatrack.infrastructure import zip_backup_archive
@@ -46,6 +47,7 @@ from tramatrack.infrastructure.sqlite_project_repository import (
 from tramatrack.infrastructure.sqlite_session_repository import (
     SqliteSessionRepository,
 )
+from tramatrack.infrastructure.sqlite_stash_repository import SqliteStashRepository
 from tramatrack.infrastructure.sqlite_view_state_repository import (
     SqliteViewStateRepository,
 )
@@ -84,6 +86,7 @@ class App:
         self.sessions = SqliteSessionRepository(database)
         self.views = SqliteViewStateRepository(database)
         folders = SqliteFolderRepository(database)
+        self.stash = SqliteStashRepository(database)
         self.files = ProjectChartFiles(self.folder)
         self.projects = ManageProjects(self.repository, self.files, lambda: NOW)
         self.folders = ManageFolders(folders, self.repository)
@@ -95,6 +98,7 @@ class App:
             self.progress,
             self.sessions,
             self.views,
+            self.stash,
             self.files,
             self.store,
             ZipBackupArchive(),
@@ -268,6 +272,57 @@ def test_everything_includes_the_trash_with_a_new_deadline(
     assert item.project.name == "Apagado"
     assert item.project.trashed_at == NOW
     assert item.days_left == 30
+
+
+def test_everything_includes_the_skeins_and_the_import_keeps_the_ones_here(
+    app: App, other: App, path: Path
+) -> None:
+    app.stash.save(("anchor", "901"), Stock(3))
+    app.stash.save(("anchor", "902"), Stock(1))
+    other.stash.save(("anchor", "902"), Stock(5))
+
+    app.backups.export_all(path)
+    other.backups.import_backup(path)
+
+    with zipfile.ZipFile(path) as archive:
+        assert json.loads(archive.read("backup.json"))["version"] == 2
+    assert other.stash.load() == {
+        ("anchor", "901"): Stock(3),
+        ("anchor", "902"): Stock(5),
+    }
+
+
+def test_the_backup_of_one_project_has_no_skeins(app: App, path: Path) -> None:
+    app.stash.save(("anchor", "901"), Stock(3))
+
+    app.backups.export_project(app.projects.create("Rosa").id, path)
+
+    with zipfile.ZipFile(path) as archive:
+        assert "estoque.json" not in archive.namelist()
+
+
+@pytest.mark.parametrize(
+    "skeins",
+    [
+        [["anchor", "901", -1]],
+        [["anchor", "901", 1000]],
+        [["anchor", "901", 1], ["anchor", "0901", 2]],
+        [["", "901", 1]],
+        "nothing",
+    ],
+    ids=["negative", "too-many", "repeated", "no-brand", "not-a-list"],
+)
+def test_a_backup_with_wrong_skeins_is_refused(
+    app: App, other: App, path: Path, skeins: object
+) -> None:
+    app.stash.save(("anchor", "901"), Stock(1))
+    app.add_full("Rosa")
+    app.backups.export_all(path)
+
+    rewrite(path, lambda data: data.update(skeins=skeins), "estoque.json")
+
+    refuses(other, path)
+    assert other.stash.load() == {}
 
 
 def test_import_keeps_what_exists_and_renames_repeated_names(
@@ -447,7 +502,7 @@ def test_a_damaged_backup_is_refused(full: Path, other: App) -> None:
 
 
 def test_a_newer_version_is_told_apart(full: Path, other: App) -> None:
-    rewrite(full, lambda d: d.update(version=2, projects="?"), "backup.json")
+    rewrite(full, lambda d: d.update(version=3, projects="?"), "backup.json")
 
     with pytest.raises(BackupTooNewError):
         other.backups.import_backup(full)
@@ -662,7 +717,7 @@ def test_messages_of_the_failures(
         page.import_button.click()
     assert page.toast.message.text() == "Nada foi importado."
 
-    rewrite(path, lambda d: d.update(version=2), "backup.json")
+    rewrite(path, lambda d: d.update(version=3), "backup.json")
     page.import_button.click()
     assert page.toast.message.text() == (
         "Este backup foi feito por uma versão mais nova do TramaTrack. "
@@ -671,5 +726,6 @@ def test_messages_of_the_failures(
 
 
 def test_an_imported_name_is_the_only_change(full: Path) -> None:
-    with ZipBackupArchive().read(full) as (backup,):
+    with ZipBackupArchive().read(full) as contents:
+        (backup,) = contents.projects
         assert replace(backup, files=()).done == DONE

@@ -1,4 +1,4 @@
-"""The "Linhas" screen: the threads of the imported catalog (RF39)."""
+"""The "Linhas" screen: the catalog threads and the stash (RF39, RF41)."""
 
 from collections.abc import Sequence
 
@@ -6,9 +6,12 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QButtonGroup,
     QHBoxLayout,
     QHeaderView,
+    QLabel,
     QLineEdit,
+    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -23,7 +26,10 @@ from tramatrack.ui.widgets import make_button, make_label
 
 ROW_HEIGHT = 58
 COLOR_WIDTH = 84
-COL_COLOR, COL_THREAD = range(2)
+HAVE_WIDTH = 170
+COL_COLOR, COL_THREAD, COL_HAVE = range(3)
+BACK_WIDTH = 420
+"""Widest the project name gets in the way back, before it is cut."""
 
 
 class ThreadsPage(QWidget):
@@ -39,6 +45,12 @@ class ThreadsPage(QWidget):
     search_changed = Signal(str)
     """Emitted with the text typed in the search."""
 
+    filter_changed = Signal()
+    """Emitted when the person chooses "Todas" or "Tenho"."""
+
+    skeins_requested = Signal(object, int)
+    """Emitted with a Thread and the skeins to add, or take when negative."""
+
     def __init__(self) -> None:
         """Build the page showing the empty state."""
         super().__init__()
@@ -46,7 +58,9 @@ class ThreadsPage(QWidget):
         layout.setContentsMargins(40, 32, 40, 32)
         layout.setSpacing(18)
 
-        self.back_button = make_button("Voltar para o projeto", "link")
+        self._threads: list[Thread] = []
+        self._counts: list[QLabel] = []
+        self.back_button = make_button("", "header")
         self.back_button.hide()
         layout.addWidget(self.back_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
@@ -61,6 +75,15 @@ class ThreadsPage(QWidget):
         self.change_button = make_button("Trocar catálogo", "quiet")
         self.change_button.clicked.connect(self.import_requested)
         header.addWidget(self.change_button, alignment=Qt.AlignmentFlag.AlignTop)
+        self.all_button = make_button("Todas", "choice")
+        self.owned_button = make_button("Tenho", "choice")
+        group = QButtonGroup(self)
+        for button in (self.all_button, self.owned_button):
+            button.setCheckable(True)
+            group.addButton(button)
+            header.addWidget(button, alignment=Qt.AlignmentFlag.AlignTop)
+            button.clicked.connect(self.filter_changed)
+        self.all_button.setChecked(True)
         layout.addLayout(header)
 
         self.search = QLineEdit()
@@ -74,7 +97,7 @@ class ThreadsPage(QWidget):
 
         self.table = self._build_table()
         layout.addWidget(self.table, 1000)
-        self.no_match = make_label("Nenhuma linha com esse código.", "muted")
+        self.no_match = make_label("", "muted")
         layout.addWidget(self.no_match)
 
         self.nothing = self._build_nothing()
@@ -82,25 +105,114 @@ class ThreadsPage(QWidget):
         layout.addStretch(1)
 
         self.toast = Toast(self)
-        self.show_threads([], 0)
+        self.show_catalog([], [])
+        self.show_found([])
 
-    def set_back_visible(self, visible: bool) -> None:
-        """Show the link back to the project when opened from it.
+    @property
+    def owned_only(self) -> bool:
+        """Whether "Tenho" is chosen."""
+        return self.owned_button.isChecked()
 
-        Args:
-            visible: Whether the link back to the project is shown.
-        """
-        self.back_button.setVisible(visible)
-
-    def show_threads(self, threads: Sequence[Thread], total: int) -> None:
-        """Show the threads found, or the empty state without a catalog.
+    def set_back(self, project: str | None) -> None:
+        """Show the way back to the project the screen was opened from.
 
         Args:
-            threads: The threads that match the search, in order.
-            total: How many threads the catalog has.
+            project: Name of the project, or None to hide the way back.
         """
-        self.table.setRowCount(len(threads))
-        for row, thread in enumerate(threads):
+        if project is not None:
+            name = self.back_button.fontMetrics().elidedText(
+                project, Qt.TextElideMode.ElideRight, BACK_WIDTH
+            )
+            # A single "&" would be taken as a keyboard shortcut.
+            self.back_button.setText(f"‹ Voltar para {name}".replace("&", "&&"))
+        self.back_button.setVisible(project is not None)
+
+    def show_catalog(self, threads: Sequence[Thread], skeins: Sequence[int]) -> None:
+        """Fill the table with the catalog, or show the empty state without one.
+
+        The rows are built only when the catalog changes; searching and
+        filtering only hide them, which stays quick with hundreds of colors.
+
+        Args:
+            threads: Every thread of the catalog, in order.
+            skeins: How many skeins the person has of each one.
+        """
+        if list(threads) != self._threads:
+            self._build_rows(threads)
+        for label, count in zip(self._counts, skeins, strict=True):
+            label.setText(str(count))
+        total = len(threads)
+        self.summary.setText(plural(total, "cor no catálogo", "cores no catálogo"))
+        for widget in (
+            self.summary,
+            self.change_button,
+            self.all_button,
+            self.owned_button,
+            self.search,
+        ):
+            widget.setVisible(total > 0)
+        self.nothing.setVisible(total == 0)
+
+    def show_skeins(self, thread: Thread, skeins: int) -> None:
+        """Update the number of skeins of one thread.
+
+        Args:
+            thread: A thread of the table.
+            skeins: How many the person has now.
+        """
+        self._counts[self._threads.index(thread)].setText(str(skeins))
+
+    def show_found(self, found: Sequence[Thread], *, none_owned: bool = False) -> None:
+        """Show only the rows of the threads found.
+
+        Args:
+            found: Threads that match the search and the filter.
+            none_owned: Whether "Tenho" is chosen and there are no skeins.
+        """
+        wanted = set(found)
+        for row, thread in enumerate(self._threads):
+            self.table.setRowHidden(row, thread not in wanted)
+        self.table.setVisible(bool(found))
+        self.no_match.setText(
+            "Nenhuma linha com meadas ainda."
+            if none_owned
+            else "Nenhuma linha com esse código."
+        )
+        self.no_match.setVisible(bool(self._threads) and not found)
+
+    def scroll_to_top(self) -> None:
+        """Go back to the first row, as after a new search."""
+        self.table.scrollToTop()
+
+    def step_buttons(self, row: int) -> tuple[QPushButton, QPushButton]:
+        """Return the "−" and "+" buttons of a row.
+
+        Args:
+            row: Row of the table.
+
+        Returns:
+            The two buttons.
+        """
+        minus, plus = self.table.cellWidget(row, COL_HAVE).findChildren(QPushButton)
+        return minus, plus
+
+    def skeins_text(self, row: int) -> str:
+        """Return the number of skeins shown in a row.
+
+        Args:
+            row: Row of the table.
+
+        Returns:
+            The text.
+        """
+        return self._counts[row].text()
+
+    def _build_rows(self, threads: Sequence[Thread]) -> None:
+        self._threads = list(threads)
+        self._counts = []
+        self.table.setRowCount(0)
+        self.table.setRowCount(len(self._threads))
+        for row, thread in enumerate(self._threads):
             self.table.setItem(
                 row, COL_COLOR, QTableWidgetItem(swatch_icon(thread.rgb), "")
             )
@@ -109,13 +221,31 @@ class ThreadsPage(QWidget):
             font.setBold(True)
             name.setFont(font)
             self.table.setItem(row, COL_THREAD, name)
-        self.table.scrollToTop()
-        self.summary.setText(plural(total, "cor no catálogo", "cores no catálogo"))
-        for widget in (self.summary, self.change_button, self.search):
-            widget.setVisible(total > 0)
-        self.table.setVisible(bool(threads))
-        self.no_match.setVisible(total > 0 and not threads)
-        self.nothing.setVisible(total == 0)
+            # The item draws the line under the buttons.
+            self.table.setItem(row, COL_HAVE, QTableWidgetItem())
+            self.table.setCellWidget(row, COL_HAVE, self._build_stepper(thread))
+
+    def _build_stepper(self, thread: Thread) -> QWidget:
+        stepper = QWidget()
+        layout = QHBoxLayout(stepper)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        count = make_label("0", "summary")
+        count.setMinimumWidth(28)
+        count.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._counts.append(count)
+        layout.addStretch(1)
+        for text, delta, verb in (("−", -1, "Tirar"), ("+", 1, "Somar")):
+            button = make_button(text, "step")
+            button.setAccessibleName(f"{verb} uma meada de {thread.name}")
+            button.clicked.connect(
+                lambda _=False, d=delta: self.skeins_requested.emit(thread, d)
+            )
+            layout.addWidget(button)
+            if delta < 0:
+                layout.addWidget(count)
+        layout.addStretch(1)
+        return stepper
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
         """Use smaller margins in a small window and keep the notice in place.
@@ -129,10 +259,10 @@ class ThreadsPage(QWidget):
         self.toast.reposition()
 
     def _build_table(self) -> QTableWidget:
-        table = QTableWidget(0, 2)
+        table = QTableWidget(0, 3)
         table.setObjectName("colorTable")
         table.setAccessibleName("Linhas do catálogo")
-        table.setHorizontalHeaderLabels(["COR", "LINHA"])
+        table.setHorizontalHeaderLabels(["COR", "LINHA", "TENHO"])
         table.verticalHeader().hide()
         table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
         header = table.horizontalHeader()
@@ -142,6 +272,11 @@ class ThreadsPage(QWidget):
         header.setDefaultAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
+        header.setSectionResizeMode(COL_HAVE, QHeaderView.ResizeMode.Fixed)
+        header.resizeSection(COL_HAVE, HAVE_WIDTH)
+        title = table.horizontalHeaderItem(COL_HAVE)
+        assert title is not None
+        title.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         header.setHighlightSections(False)
         table.setIconSize(QSize(SWATCH_PX, SWATCH_PX))
         table.setShowGrid(False)

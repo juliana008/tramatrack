@@ -1,4 +1,4 @@
-"""Connects the "Linhas" screen to the thread catalog use cases (RF39)."""
+"""Connects the "Linhas" screen to the catalog and stash use cases."""
 
 import sqlite3
 from collections.abc import Callable
@@ -7,7 +7,10 @@ from pathlib import Path
 from PySide6.QtWidgets import QFileDialog
 
 from tramatrack.application.ports import NoColorChartError, UnreadableCatalogError
+from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
+from tramatrack.domain.stash import Stash, owned_threads, stock_of
+from tramatrack.domain.threads import Thread, search_threads
 from tramatrack.ui.color_step import plural
 from tramatrack.ui.threads_page import ThreadsPage
 from tramatrack.ui.widgets import wait_cursor
@@ -21,6 +24,7 @@ UNREADABLE = (
     "Ele pode estar danificado, protegido por senha ou não ser um PDF."
 )
 NOT_SAVED = "Não foi possível salvar o catálogo."
+STOCK_NOT_SAVED = "Não foi possível salvar as meadas."
 
 
 class ThreadsPresenter:
@@ -35,6 +39,7 @@ class ThreadsPresenter:
         page: ThreadsPage,
         catalog: ManageThreadCatalog,
         choose_catalog: Callable[[], Path | None] | None = None,
+        stash: ManageStash | None = None,
     ) -> None:
         """Connect the page and show the saved catalog.
 
@@ -43,20 +48,53 @@ class ThreadsPresenter:
             catalog: Use cases for the thread catalog.
             choose_catalog: Asks for the catalog to import, or returns None on
                 cancel. Defaults to the system file dialog.
+            stash: Use cases for the skeins. Without them nothing is counted.
         """
         self._page = page
         self._catalog = catalog
         self._choose_catalog = choose_catalog or self._ask_catalog
+        self._stash = stash
+        self._threads: list[Thread] = []
+        self._stock: Stash = {}
         page.import_requested.connect(self._import)
-        page.search_changed.connect(self.refresh)
+        page.search_changed.connect(self._search)
+        page.filter_changed.connect(self._search)
+        page.skeins_requested.connect(self._add_skeins)
         self.refresh()
 
     def refresh(self) -> None:
-        """Show the threads that match the search."""
-        self._page.show_threads(
-            self._catalog.search(self._page.search.text()),
-            len(self._catalog.threads()),
+        """Show the saved catalog and stash, with the search and the filter."""
+        self._threads = self._catalog.threads()
+        self._stock = {} if self._stash is None else self._stash.stash()
+        self._page.show_catalog(
+            self._threads,
+            [stock_of(self._stock, thread).skeins for thread in self._threads],
         )
+        self._filter()
+
+    def _search(self) -> None:
+        self._filter()
+        self._page.scroll_to_top()
+
+    def _filter(self) -> None:
+        found = search_threads(self._threads, self._page.search.text())
+        none_owned = False
+        if self._page.owned_only:
+            none_owned = not owned_threads(self._threads, self._stock)
+            found = owned_threads(found, self._stock)
+        self._page.show_found(found, none_owned=none_owned)
+
+    def _add_skeins(self, thread: Thread, skeins: int) -> None:
+        if self._stash is None:
+            return
+        try:
+            stock = self._stash.add_skeins(thread, skeins)
+            self._stock = self._stash.stash()
+        except sqlite3.Error:
+            self._page.toast.show_message(STOCK_NOT_SAVED, can_undo=False)
+            return
+        self._page.show_skeins(thread, stock.skeins)
+        self._filter()
 
     def _import(self) -> None:
         path = self._choose_catalog()

@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 
 from tramatrack.application.ports import BackupFile, ProjectBackup
+from tramatrack.domain.stash import Stash
 from tramatrack.infrastructure.sqlite_chart_repository import write_chart
 from tramatrack.infrastructure.sqlite_database import Database
 from tramatrack.infrastructure.sqlite_progress_repository import write_done
@@ -27,6 +28,7 @@ class SqliteBackupStore:
         projects: Sequence[ProjectBackup],
         trashed_at: datetime,
         add_files: Callable[[int, Sequence[BackupFile]], None],
+        stash: Stash,
     ) -> None:
         """Add the projects, in no folder, in a single transaction.
 
@@ -35,6 +37,8 @@ class SqliteBackupStore:
             trashed_at: When the projects in the trash went there.
             add_files: Keeps the chart files of a new project. If it fails,
                 no project is added.
+            stash: Skeins of the backup. A color that already has skeins here
+                keeps them.
         """
         with self._database.transaction() as conn:
             # Backwards, so that the first project gets the last identifier
@@ -68,3 +72,8 @@ class SqliteBackupStore:
                 if project.view is not None:
                     write_view_state(conn, project_id, project.view)
                 add_files(project_id, project.files)
+            conn.executemany(
+                "INSERT INTO stash (brand, code, skeins) VALUES (?, ?, ?) "
+                "ON CONFLICT (brand, code) DO NOTHING",
+                [(*key, stock.skeins) for key, stock in stash.items()],
+            )

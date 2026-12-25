@@ -47,6 +47,23 @@ class Thread:
         return f"{self.brand} {self.code}"
 
 
+ThreadKey = tuple[str, str]
+"""Brand and code of a thread, however a legend or a catalog writes them."""
+
+
+def thread_key(brand: str, code: str) -> ThreadKey:
+    """Return the key of a thread, which ignores case and leading zeros.
+
+    Args:
+        brand: Brand of the thread.
+        code: Code of the color.
+
+    Returns:
+        The key, the same for "Anchor 00046" and "anchor 46".
+    """
+    return brand.casefold(), code.casefold().lstrip("0") or "0"
+
+
 def search_threads(threads: Iterable[Thread], text: str) -> list[Thread]:
     """Return the threads whose brand and code have every word of a search.
 
@@ -79,12 +96,12 @@ def find_thread(threads: Iterable[Thread], brand: str, code: str) -> Thread | No
     Returns:
         The thread, or None when there is none.
     """
-    wanted = (brand.casefold(), _code_key(code))
+    wanted = thread_key(brand, code)
     return next(
         (
             thread
             for thread in threads
-            if (thread.brand.casefold(), _code_key(thread.code)) == wanted
+            if thread_key(thread.brand, thread.code) == wanted
         ),
         None,
     )
@@ -101,7 +118,3 @@ def nearest_threads(threads: Iterable[Thread], rgb: Rgb) -> list[Thread]:
         The threads, the most alike first.
     """
     return sorted(threads, key=lambda thread: color_distance(thread.rgb, rgb))
-
-
-def _code_key(code: str) -> str:
-    return code.casefold().lstrip("0") or "0"

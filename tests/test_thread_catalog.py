@@ -16,6 +16,7 @@ from tramatrack.infrastructure.pdf_thread_catalog import PdfThreadCatalogReader
 from tramatrack.infrastructure.sqlite_database import Database
 from tramatrack.infrastructure.sqlite_thread_repository import SqliteThreadRepository
 from tramatrack.ui.main_window import MainWindow
+from tramatrack.ui.threads_page import ThreadsPage
 
 ROWS = 20
 
@@ -173,6 +174,16 @@ def test_an_invalid_thread_is_refused(brand: str, code: str, rgb: Rgb) -> None:
         Thread(brand, code, rgb)
 
 
+def _shown(page: ThreadsPage) -> list[str]:
+    """Return the names of the rows that are not hidden."""
+    names = []
+    for row in range(page.table.rowCount()):
+        item = page.table.item(row, 1)
+        if item is not None and not page.table.isRowHidden(row):
+            names.append(item.text())
+    return names
+
+
 def test_the_screen_imports_shows_and_searches_the_catalog(
     qapp: QApplication, tmp_path: Path, catalog: ManageThreadCatalog
 ) -> None:
@@ -201,7 +212,7 @@ def test_the_screen_imports_shows_and_searches_the_catalog(
     assert item is not None and item.text() == "Anchor 10001"
 
     page.search.setText("10040")
-    assert page.table.rowCount() == 1
+    assert _shown(page) == ["Anchor 10040"]
     page.search.setText("999")
     assert page.table.isHidden() and not page.no_match.isHidden()
     assert not page.change_button.isHidden()

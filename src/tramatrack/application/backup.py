@@ -15,6 +15,7 @@ from tramatrack.application.ports import (
     ProjectFiles,
     ProjectRepository,
     SessionRepository,
+    StashRepository,
     ViewStateRepository,
 )
 from tramatrack.application.projects import (
@@ -24,6 +25,7 @@ from tramatrack.application.projects import (
 )
 from tramatrack.domain.backup import backup_file_name, imported_name
 from tramatrack.domain.project import Project
+from tramatrack.domain.stash import Stash
 
 EVERYTHING = "tudo"
 """What the suggested file name says when every project is exported."""
@@ -40,6 +42,7 @@ class ManageBackups:
         progress: ProgressRepository,
         sessions: SessionRepository,
         views: ViewStateRepository,
+        stash: StashRepository,
         files: ProjectFiles,
         store: BackupStore,
         archive: BackupArchive,
@@ -54,6 +57,7 @@ class ManageBackups:
             progress: Where the stitches done are saved.
             sessions: Where the embroidery sessions are saved.
             views: Where the view states are saved.
+            stash: Where the skeins the person has are saved.
             files: Local copies of the chart files.
             store: Adds the imported projects, all or none.
             archive: Writes and reads the backup file.
@@ -65,6 +69,7 @@ class ManageBackups:
         self._progress = progress
         self._sessions = sessions
         self._views = views
+        self._stash = stash
         self._files = files
         self._store = store
         self._archive = archive
@@ -106,7 +111,7 @@ class ManageBackups:
         return self._export([self._outside(project_id)], path)
 
     def export_all(self, path: Path) -> bool:
-        """Export every project, the ones in the trash included.
+        """Export every project, the ones in the trash included, and the stash.
 
         Args:
             path: Backup file to write, as in export_project.
@@ -122,10 +127,13 @@ class ManageBackups:
             *self._projects.list_outside_trash(),
             *self._projects.list_trashed(),
         ]
-        return self._export(projects, path)
+        return self._export(projects, path, self._stash.load())
 
     def import_backup(self, path: Path) -> int:
         """Add every project of a backup as a new project, or none of them.
+
+        The skeins of the backup are added only for the colors that have none
+        here.
 
         Nothing that already exists is changed. The projects go to no folder,
         and the ones that were in the trash go to the trash as of now.
@@ -141,22 +149,24 @@ class ManageBackups:
             BackupTooNewError: If a newer version of the application made it.
             OSError: If the chart files cannot be saved.
         """
-        with self._archive.read(path) as backups:
+        with self._archive.read(path) as contents:
             taken = self._projects.names_outside_trash() | {
                 project.name for project in self._projects.list_trashed()
             }
             renamed: list[ProjectBackup] = []
-            for backup in backups:
+            for backup in contents.projects:
                 name = imported_name(backup.name, taken)
                 taken.add(name)
                 renamed.append(replace(backup, name=name))
             with self._files.adding() as add_files:
-                self._store.add_all(renamed, self._clock(), add_files)
+                self._store.add_all(renamed, self._clock(), add_files, contents.stash)
             return len(renamed)
 
-    def _export(self, projects: Sequence[Project], path: Path) -> bool:
+    def _export(
+        self, projects: Sequence[Project], path: Path, stash: Stash | None = None
+    ) -> bool:
         has_files = any(self._files.list(project.id) for project in projects)
-        self._archive.write(path, self._collect(projects))
+        self._archive.write(path, self._collect(projects), stash or {})
         return has_files
 
     def _collect(self, projects: Sequence[Project]) -> Iterator[ProjectBackup]:
