@@ -67,7 +67,8 @@ class ColorGroup:
     """One color of the list: a color found, or several joined into one.
 
     Attributes:
-        name: Name given to the color.
+        name: Name of the color: the one its thread has in the catalog, "Cor 1"
+            and so on without one, or the one the person typed.
         rgb: The color shown. A merged color keeps the one of its first part.
         sources: Indexes, in the palette found, of the colors it stands for.
         count: Number of cells of this color.
@@ -86,6 +87,8 @@ class ColorGroup:
             when it gives none. A merged color adds up those of its parts.
         half_count: Number of half stitches of this color, apart from count
             (RF17).
+        renamed: Whether the person typed the name, so it no longer follows
+            the thread.
     """
 
     name: str
@@ -101,6 +104,7 @@ class ColorGroup:
     half_count: int = 0
     suggested: bool = False
     legend_dmc: str = ""
+    renamed: bool = False
 
     @property
     def merged(self) -> bool:
@@ -225,7 +229,11 @@ class ColorList:
             if not group.code:
                 nearest = nearest_threads(threads, group.rgb)[0]
                 return replace(
-                    group, brand=nearest.brand, code=nearest.code, suggested=True
+                    group,
+                    name=_thread_name(group, nearest),
+                    brand=nearest.brand,
+                    code=nearest.code,
+                    suggested=True,
                 )
             if group.brand.casefold() == DMC.casefold():
                 thread = anchor_equivalent(group.code, threads, dmc_threads, group.rgb)
@@ -233,6 +241,7 @@ class ColorList:
                     written = find_thread(dmc_threads, DMC, group.code)
                     return replace(
                         group,
+                        name=_thread_name(group, thread),
                         brand=thread.brand,
                         code=thread.code,
                         suggested=True,
@@ -241,7 +250,12 @@ class ColorList:
             known = find_thread(threads, group.brand, group.code)
             if known is None:
                 return group
-            return replace(group, brand=known.brand, code=known.code)
+            return replace(
+                group,
+                name=_thread_name(group, known),
+                brand=known.brand,
+                code=known.code,
+            )
 
         return replace(self, groups=tuple(linked(group) for group in self.groups))
 
@@ -257,10 +271,22 @@ class ColorList:
         """
         brand, code = ("", "") if thread is None else (thread.brand, thread.code)
         group = self.groups[index]
-        changed = replace(group, brand=brand, code=code, suggested=False)
+        changed = replace(
+            group,
+            name=_thread_name(group, thread),
+            brand=brand,
+            code=code,
+            suggested=False,
+        )
         # A merged color shows the thread of its first part, so they go together.
         if group.parts:
-            first = replace(group.parts[0], brand=brand, code=code, suggested=False)
+            first = replace(
+                group.parts[0],
+                name=_thread_name(group.parts[0], thread),
+                brand=brand,
+                code=code,
+                suggested=False,
+            )
             changed = replace(changed, parts=(first, *group.parts[1:]))
         return self._with(index, changed)
 
@@ -475,7 +501,7 @@ class ColorList:
         name = name.strip()
         if not name or name == self.groups[index].name:
             return self
-        return self._with(index, replace(self.groups[index], name=name))
+        return self._with(index, replace(self.groups[index], name=name, renamed=True))
 
     def symbols_in_use(self, index: int) -> frozenset[str]:
         """Symbols taken by the other colors, hidden parts included.
@@ -552,6 +578,7 @@ class ColorList:
         parts = tuple(part for group in picked for part in (group.parts or (group,)))
         joined = ColorGroup(
             name=first.name,
+            renamed=first.renamed,
             rgb=first.rgb,
             sources=tuple(sorted(s for group in picked for s in group.sources)),
             count=sum(group.count for group in picked),
@@ -601,6 +628,15 @@ class ColorList:
     def _with(self, index: int, group: ColorGroup) -> "ColorList":
         groups = self.groups[:index] + (group,) + self.groups[index + 1 :]
         return replace(self, groups=groups)
+
+
+def _thread_name(group: ColorGroup, thread: Thread | None) -> str:
+    """Return the name a color takes with a thread, unless the person typed one."""
+    if group.renamed:
+        return group.name
+    if thread is not None and thread.color_name:
+        return thread.color_name
+    return f"Cor {group.sources[0] + 1}"
 
 
 def _match_legend(

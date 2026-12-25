@@ -348,6 +348,16 @@ QFrame#leftOutNotice {{
     border: 1px solid #E8CF9B;
     border-radius: 10px;
 }}
+QFrame#doubtNotice[done="true"] {{
+    background: #EEF3EE;
+    border: 1px solid #BFD0C3;
+}}
+QFrame#doubtNotice[done="true"] QLabel[role="note-icon"] {{
+    color: {FOCUS};
+}}
+QFrame#doubtNotice[done="true"] QPushButton[role="note"] {{
+    border-color: #8FA896;
+}}
 QLabel[role="note-icon"] {{
     color: #8A6414;
     font-size: 18px;
