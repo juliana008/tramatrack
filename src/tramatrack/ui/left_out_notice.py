@@ -1,10 +1,10 @@
 """Warning about the colors that are not counted (RF44, RF45)."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea
 
-from tramatrack.ui.widgets import make_label
+from tramatrack.ui.widgets import make_button, make_label
 
 NOTICE_HEIGHT = 72
 """Tallest the text gets before it scrolls."""
@@ -13,8 +13,14 @@ NOTICE_HEIGHT = 72
 class LeftOutNotice(QFrame):
     """Yellow notice, hidden while there is nothing to warn about."""
 
-    def __init__(self) -> None:
-        """Build the notice, hidden."""
+    close_requested = Signal()
+
+    def __init__(self, closable: bool = False) -> None:
+        """Build the notice, hidden.
+
+        Args:
+            closable: Whether it has a button to close it.
+        """
         super().__init__()
         self.setObjectName("leftOutNotice")
         self.setAccessibleName("Aviso de cores fora da conta")
@@ -36,6 +42,12 @@ class LeftOutNotice(QFrame):
         )
         self.scroller.setWidget(self.label)
         row.addWidget(self.scroller, 1)
+        self.close_button = make_button("×", "note-close")
+        self.close_button.setAccessibleName("Fechar aviso")
+        self.close_button.setToolTip("Fechar aviso")
+        self.close_button.clicked.connect(self.close_requested)
+        self.close_button.setVisible(closable)
+        row.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
         self.hide()
 
     def show_text(self, text: str) -> None:

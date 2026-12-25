@@ -356,6 +356,21 @@ QLabel[role="note-icon"] {{
 QScrollArea#leftOutScroll, QScrollArea#leftOutScroll > QWidget > QWidget {{
     background: transparent;
 }}
+QPushButton[role="note-close"] {{
+    min-width: 32px;
+    max-width: 32px;
+    min-height: 32px;
+    max-height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #8A6414;
+    font-size: 20px;
+}}
+QPushButton[role="note-close"]:hover, QPushButton[role="note-close"]:focus {{
+    border-color: #C9A65A;
+}}
 QPushButton[role="note"] {{
     min-height: 36px;
     padding: 0 14px;

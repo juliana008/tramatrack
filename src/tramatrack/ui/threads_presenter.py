@@ -2,12 +2,14 @@
 
 import sqlite3
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog
 
 from tramatrack.application.ports import NoColorChartError, UnreadableCatalogError
+from tramatrack.application.settings import ManageSettings
 from tramatrack.application.shopping_list import SaveShoppingList
 from tramatrack.application.skeins_needed import CountSkeinsNeeded, ProjectNeed
 from tramatrack.application.stash import ManageStash
@@ -84,6 +86,7 @@ class ThreadsPresenter:
         list_saver: SaveShoppingList | None = None,
         choose_list_target: Callable[[str], Path | None] | None = None,
         show_equivalent: Callable[[], bool] = lambda: True,
+        settings: ManageSettings | None = None,
     ) -> None:
         """Connect the page and show the saved catalog.
 
@@ -101,6 +104,8 @@ class ThreadsPresenter:
             choose_list_target: Asks where to save the shopping list. Defaults
                 to the system file dialog.
             show_equivalent: Whether the person wants to see the equivalents.
+            settings: Remembers the closed warning. Without them it is only
+                remembered until the app is closed.
         """
         self._page = page
         self._catalog = catalog
@@ -110,6 +115,11 @@ class ThreadsPresenter:
         self._list_saver = list_saver
         self._choose_list_target = choose_list_target
         self._show_equivalent = show_equivalent
+        self._settings = settings
+        self._dismissed: set[tuple[int, str]] = (
+            set() if settings is None else settings.dismissed_left_out()
+        )
+        self._warned: set[tuple[int, str]] = set()
         self.shopping_dialog: ShoppingDialog | None = None
         self._needs: list[ProjectNeed] = []
         self._threads: list[Thread] = []
@@ -123,6 +133,7 @@ class ThreadsPresenter:
         page.shopping_requested.connect(self._open_shopping_list)
         page.skeins_requested.connect(self._add_skeins)
         page.started_requested.connect(self._set_started)
+        page.left_out.close_requested.connect(self._dismiss_left_out)
         self._show_catalog()
 
     def refresh(self) -> None:
@@ -180,11 +191,26 @@ class ThreadsPresenter:
             ]
         )
         # Without a catalog there is no count to leave colors out of.
+        self._warned = set()
+        if self._threads and self._page.brand == ANCHOR:
+            anchor = self._catalog.threads()
+            self._warned = {
+                (item.project.id, name)
+                for item in projects
+                for name in colors_left_out(item.colors, anchor)
+            }
+        # A closed warning only comes back for a color it did not have.
         self._page.show_left_out(
-            self._left_out_warning(projects)
-            if self._threads and self._page.brand == ANCHOR
-            else ""
+            "" if self._warned <= self._dismissed else self._left_out_warning(projects)
         )
+
+    def _dismiss_left_out(self) -> None:
+        self._dismissed |= self._warned
+        self._page.show_left_out("")
+        if self._settings is not None:
+            # Not saved: it stays closed until the app is closed.
+            with suppress(sqlite3.Error):
+                self._settings.dismiss_left_out(self._warned)
 
     def _left_out_warning(self, projects: Sequence[ProjectNeed]) -> str:
         anchor = self._catalog.threads()

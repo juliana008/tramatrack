@@ -214,7 +214,7 @@ class ThreadsPage(QWidget):
         tools.addWidget(self.project_box, 1)
         layout.addLayout(tools)
 
-        self.left_out = LeftOutNotice()
+        self.left_out = LeftOutNotice(closable=True)
         self.left_out_text = self.left_out.label
         self.left_out_scroll = self.left_out.scroller
         layout.addWidget(self.left_out)
