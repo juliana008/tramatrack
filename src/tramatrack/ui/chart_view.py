@@ -1,8 +1,9 @@
 """The chart of a project, to zoom, pan and read on the embroider screen.
 
-Only the cells in sight are painted: the colors come from an image with one
-pixel per cell, scaled up without smoothing, and the symbols from one small
-picture per color. This keeps a 300 x 300 chart smooth (RNF07).
+Only the cells in sight that need repainting are painted: the colors come from
+an image with one pixel per cell, scaled up without smoothing, and the symbols
+and the cross of the done stitches from small pictures drawn once per zoom.
+This keeps a 300 x 300 chart smooth (RNF07).
 
 The row and column numbers sit next to the chart and stay on the edges of
 the view when the chart is scrolled past them (RF24).
@@ -115,6 +116,8 @@ SYMBOL_MIN_CELL = 6.0
 """Symbols are drawn from this cell size on."""
 WHEEL_NOTCH = 120
 """Wheel angle of one notch, in eighths of a degree."""
+REDRAW_ALL_ABOVE = 2000
+"""Changing more stitches than this redraws the whole cell image."""
 NOTCH_PIXELS = 60
 """How far one wheel notch scrolls, in screen pixels."""
 KEY_PIXELS = 40
@@ -369,6 +372,8 @@ class ChartView(QAbstractScrollArea):
         self._mode = ViewMode.COLOR_SYMBOLS
         self._glyphs: dict[int, QPixmap] = {}
         self._glyph_size = 0
+        self._cross: QPixmap | None = None
+        self._cross_cell = 0.0
         self._cell = 1.0
         self._fitted = True
         self._pending_center: tuple[float, float] | None = None
@@ -911,6 +916,12 @@ class ChartView(QAbstractScrollArea):
         chart, progress = self._chart, self._progress
         if chart is None or progress is None:
             return
+        if len(cells) > REDRAW_ALL_ABOVE:
+            # Faster than one pixel at a time for a large area.
+            self._image = chart_image(
+                chart, self._mode, progress, self._active, self._fabric
+            )
+            cells = []
         for row, col in cells:
             color = chart.colors[chart.cells[row][col]]
             r, g, b = cell_rgb(
@@ -1088,22 +1099,26 @@ class ChartView(QAbstractScrollArea):
         col1 = min(cols, math.ceil((view.width() - origin.x()) / cell))
         row0 = max(0, math.floor(-origin.y() / cell))
         row1 = min(rows, math.ceil((view.height() - origin.y()) / cell))
-        if col0 < col1 and row0 < row1:
+        # Only the cells under the area to repaint, so that marking one
+        # stitch does not redraw the whole view. The margin covers the lines.
+        dirty = event.rect().adjusted(-3, -3, 3, 3)
+        left = max(col0, math.floor((dirty.left() - origin.x()) / cell))
+        right = min(col1, math.ceil((dirty.right() - origin.x()) / cell))
+        top = max(row0, math.floor((dirty.top() - origin.y()) / cell))
+        bottom = min(row1, math.ceil((dirty.bottom() - origin.y()) / cell))
+        if left < right and top < bottom:
             painter.drawImage(
                 QRectF(
-                    origin.x() + col0 * cell,
-                    origin.y() + row0 * cell,
-                    (col1 - col0) * cell,
-                    (row1 - row0) * cell,
+                    origin.x() + left * cell,
+                    origin.y() + top * cell,
+                    (right - left) * cell,
+                    (bottom - top) * cell,
                 ),
                 self._image,
-                QRectF(col0, row0, col1 - col0, row1 - row0),
+                QRectF(left, top, right - left, bottom - top),
             )
-            if cell >= SYMBOL_MIN_CELL and self._mode is not ViewMode.ORIGINAL:
-                self._paint_symbols(painter, origin, (row0, row1), (col0, col1))
-            if cell >= GRID_MIN_CELL:
-                self._paint_done_lines(painter, origin, (row0, row1), (col0, col1))
-            self._paint_grid(painter, origin, (row0, row1), (col0, col1))
+            self._paint_stitches(painter, origin, (top, bottom), (left, right))
+            self._paint_grid(painter, origin, (top, bottom), (left, right))
         self._paint_focus(painter)
         self._paint_area(painter, origin)
         self._paint_arrows(painter, origin)
@@ -1198,47 +1213,6 @@ class ChartView(QAbstractScrollArea):
         painter.setPen(QColor("#FFFFFF"))
         painter.drawText(label, Qt.AlignmentFlag.AlignCenter, text)
 
-    def _paint_done_lines(
-        self,
-        painter: QPainter,
-        origin: QPointF,
-        rows: tuple[int, int],
-        cols: tuple[int, int],
-    ) -> None:
-        """A dark cross over every done stitch in sight."""
-        progress = self._progress
-        if progress is None or not progress.done_count:
-            return
-        cell = self._cell
-        lines: list[QLineF] = []
-        faded: list[QLineF] = []
-        for row in range(*rows):
-            y = origin.y() + row * cell
-            for col in range(*cols):
-                if progress.is_done(row, col):
-                    x = origin.x() + col * cell
-                    low, high = cell * DONE_INSET, cell * (1 - DONE_INSET)
-                    cross = (
-                        QLineF(x + low, y + high, x + high, y + low),
-                        QLineF(x + low, y + low, x + high, y + high),
-                    )
-                    (faded if self._is_dimmed(row, col) else lines).extend(cross)
-        width = max(1.0, cell * DONE_WIDTH)
-        pens = [QPen(DONE_LINE, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)]
-        if cell >= HALO_MIN_CELL:
-            halo = QPen(
-                DONE_HALO, width + 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap
-            )
-            pens.insert(0, halo)
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for group, opacity in ((lines, 1.0), (faded, DIM_OPACITY)):
-            painter.setOpacity(opacity)
-            for pen in pens:
-                painter.setPen(pen)
-                painter.drawLines(group)
-        painter.restore()
-
     def _paint_arrows(self, painter: QPainter, origin: QPointF) -> None:
         """Small triangles on the four sides, pointing at the middle row and column."""
         chart = self._chart
@@ -1271,31 +1245,78 @@ class ChartView(QAbstractScrollArea):
             painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y in points]))
         painter.setBrush(Qt.BrushStyle.NoBrush)
 
-    def _paint_symbols(
+    def _paint_stitches(
         self,
         painter: QPainter,
         origin: QPointF,
         rows: tuple[int, int],
         cols: tuple[int, int],
     ) -> None:
-        chart = self._chart
-        if chart is None:
+        """A dark cross on each done stitch, the symbol on each of the others."""
+        chart, progress = self._chart, self._progress
+        if chart is None or progress is None:
             return
-        glyphs = self._glyphs_for(painter)
         cell = self._cell
-        progress = self._progress
+        glyphs: dict[int, QPixmap] = {}
+        if cell >= SYMBOL_MIN_CELL and self._mode is not ViewMode.ORIGINAL:
+            glyphs = self._glyphs_for(painter)
+        cross = None
+        if cell >= GRID_MIN_CELL and progress.done_count:
+            cross = self._cross_for(painter)
+        if not glyphs and cross is None:
+            return
+        active = self._active
+        faded = [
+            active is not None and index != active and not color.fabric
+            for index, color in enumerate(chart.colors)
+        ]
+        # A picture per cell is many times faster than drawing lines and text,
+        # and the loop is kept small: it runs for tens of thousands of cells.
+        is_done = progress.is_done
+        draw = painter.drawPixmap
+        left = origin.x()
+        opaque = True
         for row in range(*rows):
             y = origin.y() + row * cell
             line = chart.cells[row]
             for col in range(*cols):
-                glyph = glyphs.get(line[col])
-                if glyph is not None and not (progress and progress.is_done(row, col)):
-                    faded = self._is_dimmed(row, col)
-                    if faded:
-                        painter.setOpacity(DIM_OPACITY)
-                    painter.drawPixmap(QPointF(origin.x() + col * cell, y), glyph)
-                    if faded:
-                        painter.setOpacity(1.0)
+                index = line[col]
+                mark = cross if is_done(row, col) else glyphs.get(index)
+                if mark is None:
+                    continue
+                if faded[index] == opaque:
+                    opaque = not opaque
+                    painter.setOpacity(1.0 if opaque else DIM_OPACITY)
+                draw(QPointF(left + col * cell, y), mark)
+        painter.setOpacity(1.0)
+
+    def _cross_for(self, painter: QPainter) -> QPixmap:
+        """The picture of the cross over a done stitch, at the current zoom."""
+        cell = self._cell
+        if self._cross is not None and cell == self._cross_cell:
+            return self._cross
+        ratio = painter.device().devicePixelRatioF() or 1.0
+        size = math.ceil(cell)
+        pixmap = QPixmap(round(size * ratio), round(size * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        low, high = cell * DONE_INSET, cell * (1 - DONE_INSET)
+        lines = [QLineF(low, high, high, low), QLineF(low, low, high, high)]
+        width = max(1.0, cell * DONE_WIDTH)
+        pens = [QPen(DONE_LINE, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)]
+        if cell >= HALO_MIN_CELL:
+            halo = QPen(
+                DONE_HALO, width + 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap
+            )
+            pens.insert(0, halo)
+        cross_painter = QPainter(pixmap)
+        cross_painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for pen in pens:
+            cross_painter.setPen(pen)
+            cross_painter.drawLines(lines)
+        cross_painter.end()
+        self._cross, self._cross_cell = pixmap, cell
+        return pixmap
 
     def _glyphs_for(self, painter: QPainter) -> dict[int, QPixmap]:
         """One picture per color with its symbol, at the current zoom."""
