@@ -17,6 +17,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QAbstractScrollArea, QFrame, QWidget
 
 from tramatrack.ui.style import ACCENT, MUTED, SURFACE, TEXT
+from tramatrack.ui.widgets import scaled_px
 
 WIDTH = 860
 PLOT_HEIGHT = 250
@@ -204,7 +205,7 @@ class HistoryChart(QAbstractScrollArea):
         painter = QPainter(self.viewport())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         font = QFont(self.font())
-        font.setPixelSize(13)
+        font.setPixelSize(scaled_px(self, 13))
         painter.setFont(font)
         end = self.viewport().width() - RIGHT
         top = self._top()

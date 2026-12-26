@@ -12,6 +12,8 @@ ACCENT = "#A04A28"
 ACCENT_HOVER = "#8C3F21"
 FOCUS = "#4F6B58"
 CONTROL_BORDER = "#D8CCB8"
+BASE_TEXT_PX = 15
+"""Body text size in the prototype, before "Tamanho do texto"."""
 
 STYLE_SHEET = f"""
 QMainWindow, QStackedWidget {{
@@ -27,7 +29,7 @@ QToolTip {{
 }}
 QWidget {{
     color: {TEXT};
-    font-size: 15px;
+    font-size: {BASE_TEXT_PX}px;
 }}
 QFrame#sidebar {{
     background: {SIDEBAR};
@@ -65,6 +67,10 @@ QPushButton {{
     border-radius: 8px;
     border: 1px solid {BORDER};
     background: {SURFACE};
+}}
+/* The focus ring of the app takes the place of the one Qt draws inside. */
+QPushButton {{
+    outline: none;
 }}
 QPushButton:hover {{
     background: {BACKGROUND};

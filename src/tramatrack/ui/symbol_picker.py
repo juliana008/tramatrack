@@ -68,6 +68,9 @@ class SymbolPicker(QFrame):
         """
         self.move(point)
         self.show()
+        start = next((b for b in self.buttons.values() if b.isChecked()), None)
+        if start is not None:
+            start.setFocus()
 
     def _pick(self, symbol: str) -> None:
         self.chosen.emit(symbol)

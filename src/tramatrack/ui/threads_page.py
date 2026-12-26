@@ -727,6 +727,8 @@ class ThreadsPage(QWidget):
         table.setShowGrid(False)
         table.setWordWrap(False)
         table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        # Tab goes from button to button and out of the list.
+        table.setTabKeyNavigation(False)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)

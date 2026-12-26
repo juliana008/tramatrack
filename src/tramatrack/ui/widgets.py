@@ -5,9 +5,15 @@ from contextlib import contextmanager
 
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPaintEvent, QPen
-from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QPushButton
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QApplication,
+    QLabel,
+    QPushButton,
+    QWidget,
+)
 
-from tramatrack.ui.style import CONTROL_BORDER, FOCUS, TEXT
+from tramatrack.ui.style import BASE_TEXT_PX, CONTROL_BORDER, FOCUS, TEXT
 
 SWITCH = QSize(44, 24)
 """Size of the track of a switch."""
@@ -56,6 +62,21 @@ def make_button(text: str, role: str | None = None) -> QPushButton:
     if role is not None:
         button.setProperty("role", role)
     return button
+
+
+def scaled_px(widget: QWidget, size: int) -> int:
+    """Grow a painted text size with the "Tamanho do texto" setting (RNF10).
+
+    Args:
+        widget: Widget that paints the text; its font follows the setting.
+        size: Size in pixels in the prototype.
+
+    Returns:
+        The size in pixels to paint with.
+    """
+    widget.ensurePolished()
+    base = widget.font().pixelSize()
+    return round(size * base / BASE_TEXT_PX) if base > 0 else size
 
 
 class SegmentButton(QPushButton):
