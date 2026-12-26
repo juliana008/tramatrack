@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QApplication
 
 from tramatrack.application.settings import ManageSettings
@@ -243,3 +244,35 @@ def test_a_closed_warning_only_comes_back_for_a_new_color(
 
     _add(database, "Segundo", _chart(MIXED[:3]))
     assert not notice().isHidden()
+
+
+def test_the_filter_buttons_fit_their_bold_text(
+    qapp: QApplication, database: Database
+) -> None:
+    button = _window(database).threads_page.missing_button
+    button.ensurePolished()
+    font = QFont(button.font())
+    font.setBold(True)
+
+    assert button.sizeHint().width() > QFontMetrics(font).horizontalAdvance(
+        button.text()
+    )
+
+
+def test_the_missing_filter_names_the_projects_of_each_thread(
+    qapp: QApplication, database: Database
+) -> None:
+    _red_project(database, "Primeiro")
+    _red_project(database, "Segundo")
+    window = _window(database)
+    page = window.threads_page
+    window.show_screen(Screen.THREADS)
+    item = page.table.item(0, COL_THREAD)
+    assert item is not None
+    assert "Primeiro" not in item.toolTip()
+
+    page.missing_button.click()
+    assert sorted(item.toolTip().split(" · ")) == ["Primeiro (2)", "Segundo (2)"]
+
+    page.all_button.click()
+    assert item.toolTip() == ""

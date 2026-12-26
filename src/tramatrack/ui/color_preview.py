@@ -7,7 +7,7 @@ going on.
 
 import numpy as np
 import numpy.typing as npt
-from PySide6.QtCore import QRectF, QSize
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QGraphicsPixmapItem, QGraphicsScene
 
@@ -30,8 +30,6 @@ DARK = (70, 66, 62)
 """Background used instead when a highlighted color is itself very light."""
 LIGHT_COLOR = 200
 """A color with a brightness above this is very light."""
-PREFERRED_PX = 200
-"""Side the preview asks for; the layout gives it whatever room there is."""
 
 
 def color_grid_image(
@@ -96,10 +94,6 @@ class ColorGridPreview(ZoomView):
         self.size_shown: tuple[int, int] = (0, 0)
         self.highlighted: frozenset[int] = frozenset()
         self._colors: ChartColors | None = None
-
-    def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
-        """Ask for little room, so a tall chart is fitted, never scrolled to."""
-        return QSize(PREFERRED_PX, PREFERRED_PX)
 
     def highlight(self, positions: frozenset[int]) -> None:
         """Make some colors stand out, keeping the zoom.
