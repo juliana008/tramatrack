@@ -235,6 +235,9 @@ class MainWindow(QMainWindow):
         self.settings_page.show_text_size(size)
         self.settings_page.show_fabric_setup(self._default_fabric_setup())
         self.settings_page.show_equivalent(self._show_equivalent())
+        self.settings_page.show_swatch_symbols(
+            settings is not None and bool(settings.swatch_symbols())
+        )
         if data_folder is not None:
             self.settings_page.show_data_folder(data_folder)
         self.help_page = HelpPage()
@@ -387,6 +390,36 @@ class MainWindow(QMainWindow):
     def _change_show_equivalent(self, show: bool) -> None:
         if self._settings is not None:
             self._settings.set_show_equivalent(show)
+
+    def _change_swatch_symbols(self, show: bool) -> None:
+        if self._settings is not None:
+            self._settings.set_swatch_symbols(show)
+
+    def _swatch_symbols(self) -> bool:
+        """Whether to show symbols on the color samples, asking the first time."""
+        if self._settings is None:
+            return False
+        show = self._settings.swatch_symbols()
+        if show is None:
+            show = self._ask_swatch_symbols()
+            self._change_swatch_symbols(show)
+            self.settings_page.show_swatch_symbols(show)
+        return show
+
+    def _ask_swatch_symbols(self) -> bool:
+        box = QMessageBox(self)
+        box.setWindowTitle("Conferir pontos")
+        box.setText("Quer ver os símbolos nas amostras de cor?")
+        box.setInformativeText(
+            "O símbolo de cada cor aparece nos quadradinhos de teste, o que "
+            "ajuda quem confunde cores. Dá para mudar depois em Configurações."
+        )
+        no = box.addButton("Sem símbolos", QMessageBox.ButtonRole.RejectRole)
+        yes = box.addButton("Mostrar símbolos", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(no)
+        box.setEscapeButton(no)
+        box.exec()
+        return box.clickedButton() is yes
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
         """Narrow the sidebar in a small window.
@@ -1056,7 +1089,9 @@ class MainWindow(QMainWindow):
         chart, grid, colors = self.imported_chart, self._read_grid, self.color_list
         if chart is None or grid is None or colors is None:
             return
-        dialog = DoubtReviewDialog(chart, grid, colors, self)
+        dialog = DoubtReviewDialog(
+            chart, grid, colors, self, symbols=self._swatch_symbols()
+        )
         dialog.setStyleSheet(self.styleSheet())
         dialog.cell_confirmed.connect(self._choose_cell_color)
         dialog.all_accepted.connect(self._accept_all_doubts)
@@ -1122,6 +1157,7 @@ class MainWindow(QMainWindow):
         self.sidebar.area_selected.connect(self._open_area)
         self.settings_page.text_size_chosen.connect(self._change_text_size)
         self.settings_page.show_equivalent_chosen.connect(self._change_show_equivalent)
+        self.settings_page.swatch_symbols_chosen.connect(self._change_swatch_symbols)
         self.settings_page.fabric_setup_chosen.connect(
             self._change_default_fabric_setup
         )

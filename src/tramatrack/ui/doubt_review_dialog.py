@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from tramatrack.application.chart_import import ChartImage
 from tramatrack.domain.color_list import ColorGroup, ColorList, DoubtfulCell
 from tramatrack.domain.grid import Grid
+from tramatrack.ui.chart_view import ink_for
 from tramatrack.ui.grid_preview import chart_pixmap
 from tramatrack.ui.style import FOCUS, MUTED, SURFACE, TEXT
 from tramatrack.ui.widgets import make_button, make_label
@@ -71,11 +72,6 @@ def point_label(cell: DoubtfulCell) -> str:
     """
     mark = "✓ " if cell.checked else ""
     return f"{mark}L{cell.row + 1} · C{cell.col + 1}"
-
-
-def _ink(rgb: tuple[int, int, int]) -> str:
-    red, green, blue = rgb
-    return "#2E2A26" if 0.299 * red + 0.587 * green + 0.114 * blue > 150 else "#FFFFFF"
 
 
 def _hex(rgb: tuple[int, int, int]) -> str:
@@ -202,6 +198,8 @@ class DoubtReviewDialog(QDialog):
         grid: Grid,
         colors: ColorList,
         parent: QWidget | None = None,
+        *,
+        symbols: bool = False,
     ) -> None:
         """Build the chart preview and the "Pontos a conferir" panel.
 
@@ -210,8 +208,11 @@ class DoubtReviewDialog(QDialog):
             grid: Where the cells lie on the chart.
             colors: The colors of the chart, with the cells in doubt.
             parent: Window the dialog belongs to.
+            symbols: Whether the color samples also show the symbol of the
+                color.
         """
         super().__init__(parent)
+        self._symbols = symbols
         self.setWindowTitle("Conferir pontos")
         self.resize(1180, 720)
         self._colors = colors
@@ -329,6 +330,7 @@ class DoubtReviewDialog(QDialog):
         testing.setSpacing(12)
         self.test_swatch = QLabel()
         self.test_swatch.setFixedSize(40, 40)
+        self.test_swatch.setAlignment(Qt.AlignmentFlag.AlignCenter)
         testing.addWidget(self.test_swatch)
         self.test_text = QLabel()
         self.test_text.setTextFormat(Qt.TextFormat.RichText)
@@ -419,8 +421,10 @@ class DoubtReviewDialog(QDialog):
         groups = self._colors.groups
         group = groups[tested]
         self.where.setText(self._where(cell))
+        self.test_swatch.setText(self._symbol(group))
         self.test_swatch.setStyleSheet(
             f"background: {_hex(group.rgb)}; border-radius: 8px;"
+            f" color: {ink_for(group.rgb)}; font-size: 20px;"
             " border: 1px solid rgba(46, 42, 38, 0.25);"
         )
         tag = (
@@ -433,6 +437,10 @@ class DoubtReviewDialog(QDialog):
         )
         self.reset_button.setVisible(tested != cell.group)
         self._show_swatches(tested)
+
+    def _symbol(self, group: ColorGroup) -> str:
+        """Symbol written on the sample of a color; the fabric has none."""
+        return group.symbol if self._symbols and not group.fabric else ""
 
     def _show_swatches(self, tested: int) -> None:
         groups = self._colors.groups
@@ -458,10 +466,11 @@ class DoubtReviewDialog(QDialog):
             name = color_label(group)
             button.setAccessibleName(f"Testar {name}")
             button.setToolTip(name)
+            button.setText(self._symbol(group))
             on = index == tested
             border = f"3px solid {FOCUS}" if on else "1px solid rgba(46, 42, 38, 0.25)"
             button.setStyleSheet(
-                f"background: {_hex(group.rgb)}; color: {_ink(group.rgb)};"
+                f"background: {_hex(group.rgb)}; color: {ink_for(group.rgb)};"
                 f" border: {border}; border-radius: 8px; padding: 0;"
                 f" min-height: {SWATCH_BUTTON_PX}px; max-height: {SWATCH_BUTTON_PX}px;"
             )
