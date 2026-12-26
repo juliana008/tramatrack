@@ -1073,7 +1073,7 @@ class ChartView(QAbstractScrollArea):
         progress = self._progress
         if progress is None:
             return
-        value = progress.toggle(row, col)
+        value = progress.toggle(row, col, self._active)
         if value is None:
             return
         self._marking = value
@@ -1143,7 +1143,7 @@ class ChartView(QAbstractScrollArea):
                 start.y() + (point.y() - start.y()) * t,
             )
             cell = self.cell_at(here)
-            if cell is not None and progress.set_done(*cell, value):
+            if cell is not None and progress.set_done(*cell, value, self._active):
                 self._repaint_cell(*cell)
                 changed = True
         self._mark_from = point

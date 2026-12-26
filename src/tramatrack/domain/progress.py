@@ -123,20 +123,25 @@ class StitchProgress:
         """Return the stitches done, as (row, col) pairs counted from 0."""
         return frozenset(self._done)
 
-    def can_mark(self, row: int, col: int) -> bool:
+    def can_mark(self, row: int, col: int, color: int | None = None) -> bool:
         """Tell whether a cell is a stitch that can be marked.
 
         Args:
             row: Row, counted from 0.
             col: Column, counted from 0.
+            color: Index of the only color that can change; None for all colors.
 
         Returns:
-            False for fabric and for cells outside the chart.
+            False for fabric, for cells outside the chart and for stitches of
+            another color.
         """
         grid = self._chart.grid
         if not (0 <= row < grid.rows and 0 <= col < grid.cols):
             return False
-        return not self._chart.colors[self._chart.cells[row][col]].fabric
+        index = self._chart.cells[row][col]
+        if color is not None and index != color:
+            return False
+        return not self._chart.colors[index].fabric
 
     def is_done(self, row: int, col: int) -> bool:
         """Tell whether a stitch is marked as done.
@@ -150,18 +155,22 @@ class StitchProgress:
         """
         return (row, col) in self._done
 
-    def set_done(self, row: int, col: int, done: bool) -> bool:
+    def set_done(
+        self, row: int, col: int, done: bool, color: int | None = None
+    ) -> bool:
         """Mark or unmark one stitch; outside an open step it is a step of its own.
 
         Args:
             row: Row, counted from 0.
             col: Column, counted from 0.
             done: The new state.
+            color: Index of the only color that can change; None for all colors.
 
         Returns:
-            Whether the state changed; False for fabric or no change.
+            Whether the state changed; False for fabric, another color or no
+            change.
         """
-        if not self.can_mark(row, col) or self.is_done(row, col) == done:
+        if not self.can_mark(row, col, color) or self.is_done(row, col) == done:
             return False
         self._redo.clear()
         if self._step is None:
@@ -262,11 +271,7 @@ class StitchProgress:
         start = -1 if after is None else after[0] * grid.cols + after[1]
         for step in range(1, total + 1):
             row, col = divmod((start + step) % total, grid.cols)
-            if (
-                self.can_mark(row, col)
-                and not self.is_done(row, col)
-                and (color is None or self._color_of(row, col) == color)
-            ):
+            if self.can_mark(row, col, color) and not self.is_done(row, col):
                 return row, col
         return None
 
@@ -296,9 +301,7 @@ class StitchProgress:
             (row, col)
             for row in rows
             for col in cols
-            if self.can_mark(row, col)
-            and self.is_done(row, col) != done
-            and (color is None or self._color_of(row, col) == color)
+            if self.can_mark(row, col, color) and self.is_done(row, col) != done
         ]
 
     def set_area(
@@ -329,17 +332,18 @@ class StitchProgress:
             self.end_step()
         return changed
 
-    def toggle(self, row: int, col: int) -> bool | None:
+    def toggle(self, row: int, col: int, color: int | None = None) -> bool | None:
         """Flip one stitch.
 
         Args:
             row: Row, counted from 0.
             col: Column, counted from 0.
+            color: Index of the only color that can change; None for all colors.
 
         Returns:
             The new state, or None when the cell cannot be marked.
         """
-        if not self.can_mark(row, col):
+        if not self.can_mark(row, col, color):
             return None
         done = not self.is_done(row, col)
         self.set_done(row, col, done)

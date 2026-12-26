@@ -230,16 +230,65 @@ def test_active_color_fades_the_others_and_keeps_marking(qapp: QApplication) -> 
     assert view.active_color == 2
     assert view._image.pixelColor(1, 0) == QColor(*dim_color((247, 245, 240)))
     assert view.cell_size == plain
-    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=_at(view, 0, 1))
-    assert view.progress is not None and view.progress.is_done(0, 1)
-    assert view._image.pixelColor(1, 0) == QColor(
-        *dim_color(done_color((247, 245, 240)))
-    )
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=_at(view, 0, 2))
+    assert view.progress is not None and view.progress.is_done(0, 2)
+    assert view._image.pixelColor(2, 0) == QColor(*done_color((179, 38, 46)))
 
     view.set_active_color(None)
 
-    assert view._image.pixelColor(2, 0) == QColor(179, 38, 46)
-    assert view._image.pixelColor(1, 0) == QColor(*done_color((247, 245, 240)))
+    assert view._image.pixelColor(2, 0) == QColor(*done_color((179, 38, 46)))
+    assert view._image.pixelColor(1, 0) == QColor(247, 245, 240)
+
+
+def test_progress_only_changes_stitches_of_the_given_color() -> None:
+    progress = StitchProgress(_chart())
+
+    assert progress.toggle(0, 1, color=2) is None
+    assert progress.set_done(0, 1, True, color=2) is False
+    assert not progress.can_undo
+    assert progress.toggle(0, 2, color=2) is True
+    assert progress.toggle(0, 2, color=1) is None
+    assert progress.done_cells() == {(0, 2)}
+
+
+def test_click_and_keyboard_leave_other_colors_alone(qapp: QApplication) -> None:
+    view = _view()
+    progress = view.progress
+    assert progress is not None
+    progress.set_done(0, 4, True)
+    view.set_active_color(2)
+    emitted: list[int] = []
+    view.marked.connect(lambda: emitted.append(1))
+
+    for col in (1, 4):
+        QTest.mouseClick(
+            view.viewport(), Qt.MouseButton.LeftButton, pos=_at(view, 0, col)
+        )
+        QTest.keyClick(view, Qt.Key.Key_Space)
+
+    assert progress.done_cells() == {(0, 4)}
+    assert emitted == []
+
+
+def test_drag_marks_and_unmarks_only_the_active_color(qapp: QApplication) -> None:
+    view = _view()
+    progress = view.progress
+    assert progress is not None
+    progress.set_done(0, 4, True)
+    view.set_active_color(2)
+    viewport = view.viewport()
+
+    def drag(start: int, end: int) -> None:
+        QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=_at(view, 0, start))
+        QTest.mouseMove(viewport, _at(view, 0, end))
+        QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=_at(view, 0, end))
+
+    drag(2, 8)
+    assert progress.done_cells() == {(0, 2), (0, 4), (0, 5), (0, 8)}
+    drag(1, 8)
+    assert progress.done_cells() == {(0, 2), (0, 4), (0, 5), (0, 8)}
+    drag(8, 1)
+    assert progress.done_cells() == {(0, 4)}
 
 
 SHIFT = Qt.KeyboardModifier.ShiftModifier

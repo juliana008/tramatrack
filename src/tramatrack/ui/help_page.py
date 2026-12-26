@@ -27,8 +27,9 @@ SHORTCUTS = (
 AREA_TEXTS = (
     "Segure Shift e arraste: o retângulo azul mostra “Marcar N pontos”. Com "
     "Ctrl + Shift, a borda fica tracejada e mostra “Desmarcar N pontos”.",
-    "Com uma cor escolhida, só os pontos dela mudam. Sem cor escolhida, mudam "
-    "todas as cores. O tecido nunca é marcado. Errou? Ctrl + Z desfaz.",
+    "Com uma cor escolhida, só os pontos dela mudam, também no clique, no "
+    "arraste e no teclado. Sem cor escolhida, mudam todas as cores. O tecido "
+    "nunca é marcado. Errou? Ctrl + Z desfaz.",
 )
 
 FIRST_STEPS = (
