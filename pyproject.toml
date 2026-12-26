@@ -30,6 +30,9 @@ dev = [
   "pre-commit",
   "conventional-pre-commit",
 ]
+build = [
+  "pyinstaller",
+]
 
 [project.gui-scripts]
 tramatrack = "tramatrack.__main__:main"
