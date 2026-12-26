@@ -1,5 +1,7 @@
+import pytest
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QWheelEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QGraphicsScene
 
 from tramatrack.ui.zoom_view import ZoomButtons, ZoomView
@@ -39,15 +41,44 @@ def test_starts_with_the_whole_scene_in_sight(qapp: QApplication) -> None:
     assert view.zoom < 0.25
 
 
-def test_ctrl_and_the_wheel_zoom_in_and_out(qapp: QApplication) -> None:
+@pytest.mark.parametrize(
+    "modifiers",
+    [Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ControlModifier],
+)
+def test_the_wheel_zooms_in_and_out(
+    qapp: QApplication, modifiers: Qt.KeyboardModifier
+) -> None:
     view = _view()
     start = view.zoom
 
-    _wheel(view, Qt.KeyboardModifier.ControlModifier)
+    _wheel(view, modifiers)
     assert view.zoom > start
     assert not view.fitted
-    _wheel(view, Qt.KeyboardModifier.ControlModifier, notches=-2)
+    _wheel(view, modifiers, notches=-2)
     assert view.zoom < start
+
+
+@pytest.mark.parametrize(
+    "button", [Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton]
+)
+def test_right_and_middle_buttons_drag_the_chart(
+    qapp: QApplication, button: Qt.MouseButton
+) -> None:
+    view = _view()
+    for _ in range(4):
+        view.zoom_in()
+    hbar, vbar = view.horizontalScrollBar(), view.verticalScrollBar()
+    hbar.setValue(100)
+    vbar.setValue(100)
+    viewport = view.viewport()
+
+    QTest.mousePress(viewport, button, pos=QPoint(200, 150))
+    QTest.mouseMove(viewport, QPoint(170, 130))
+    QTest.mouseRelease(viewport, button, pos=QPoint(170, 130))
+
+    assert (hbar.value(), vbar.value()) == (130, 120)
+    QTest.mouseMove(viewport, QPoint(100, 100))
+    assert (hbar.value(), vbar.value()) == (130, 120)
 
 
 def test_shift_and_the_wheel_scroll_sideways(qapp: QApplication) -> None:

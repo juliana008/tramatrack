@@ -104,6 +104,9 @@ def test_picking_a_point_button_or_the_cell_on_the_chart(qapp: QApplication) -> 
 
     view = dialog.preview
     center = view.mapFromScene(*GRID.cell_center(0, 1))
+    # The right button only drags the chart.
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.RightButton, pos=QPoint(center))
+    assert dialog.current == 1
     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(center))
     assert dialog.current == 0
     dialog.close()
