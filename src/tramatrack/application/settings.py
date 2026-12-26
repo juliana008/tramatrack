@@ -13,6 +13,7 @@ FABRIC_COUNT = "fabric_count"
 STRANDS = "strands"
 SHOW_EQUIVALENT = "show_equivalent"
 LEFT_OUT_DISMISSED = "left_out_dismissed"
+SWATCH_SYMBOLS = "swatch_symbols"
 
 
 class TextSize(StrEnum):
@@ -82,6 +83,22 @@ class ManageSettings:
             show: The choice of the person.
         """
         self._settings.set(SHOW_EQUIVALENT, "yes" if show else "no")
+
+    def swatch_symbols(self) -> bool | None:
+        """Whether the color samples of "Conferir pontos" show symbols.
+
+        None while the person was never asked; they are not shown then.
+        """
+        saved = self._settings.get(SWATCH_SYMBOLS)
+        return None if saved is None else saved == "yes"
+
+    def set_swatch_symbols(self, show: bool) -> None:
+        """Save whether to show the symbols on the color samples.
+
+        Args:
+            show: The choice of the person.
+        """
+        self._settings.set(SWATCH_SYMBOLS, "yes" if show else "no")
 
     def dismissed_left_out(self) -> set[tuple[int, str]]:
         """Return the colors whose "not counted" warning was closed.

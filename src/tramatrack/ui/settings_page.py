@@ -66,6 +66,9 @@ class SettingsPage(QWidget):
     show_equivalent_chosen = Signal(bool)
     """Emitted when the person turns the suggested equivalent on or off."""
 
+    swatch_symbols_chosen = Signal(bool)
+    """Emitted when the person turns the symbols of the color samples on or off."""
+
     def __init__(self) -> None:
         """Build the page."""
         super().__init__()
@@ -139,6 +142,14 @@ class SettingsPage(QWidget):
         """
         self.equivalent_switch.setChecked(show)
 
+    def show_swatch_symbols(self, show: bool) -> None:
+        """Mark whether the color samples show symbols.
+
+        Args:
+            show: The choice in use.
+        """
+        self.symbols_switch.setChecked(show)
+
     def _fabric_changed(self) -> None:
         setup = self.fabric_chooser.setup()
         if setup is not None:
@@ -185,6 +196,9 @@ class SettingsPage(QWidget):
         row.addStretch(1)
         layout.addLayout(row)
         self.size_buttons[TextSize.NORMAL].setChecked(True)
+        self.symbols_switch = Switch("Símbolos nas amostras de “Conferir pontos”")
+        self.symbols_switch.clicked.connect(self.swatch_symbols_chosen)
+        layout.addWidget(self.symbols_switch)
         add_text(
             layout,
             "O tamanho dos quadradinhos do gráfico muda com o zoom, na tela de bordar.",

@@ -436,3 +436,80 @@ def test_a_darker_fabric_colors_only_the_fabric(qapp: QApplication) -> None:
     assert view._image.pixelColor(2, 0) == thread
     view.set_fabric("unknown")
     assert view.fabric == "raw"
+
+
+def test_the_arrows_move_a_cell_and_space_marks_it(qapp: QApplication) -> None:
+    view = _view()
+    progress = view.progress
+    assert progress is not None
+    told: list[object] = []
+    view.hovered.connect(told.append)
+    assert view.cursor_cell is None
+
+    QTest.keyClick(view, Qt.Key.Key_Right)
+    first = view.cursor_cell
+    assert first is not None
+    QTest.keyClick(view, Qt.Key.Key_Right)
+    cell = view.cursor_cell
+    assert cell == (first[0], first[1] + 1)
+    assert told[-1] == cell
+    assert view.chart is not None
+    fabric = view.chart.colors[view.chart.cells[cell[0]][cell[1]]].fabric
+    if fabric:
+        QTest.keyClick(view, Qt.Key.Key_Right)
+        cell = view.cursor_cell
+    assert cell is not None
+
+    QTest.keyClick(view, Qt.Key.Key_Space)
+    assert progress.is_done(*cell)
+    QTest.keyClick(view, Qt.Key.Key_Space)
+    assert not progress.is_done(*cell)
+    view.undo()
+    assert progress.is_done(*cell)
+
+
+def test_the_cell_stops_at_the_edges(qapp: QApplication) -> None:
+    view = _view()
+    assert view.chart is not None
+    grid = view.chart.grid
+
+    for _ in range(grid.cols + grid.rows):
+        QTest.keyClick(view, Qt.Key.Key_Left)
+        QTest.keyClick(view, Qt.Key.Key_Up)
+    assert view.cursor_cell == (0, 0)
+
+
+def test_tab_reaches_the_chart_and_a_click_hides_the_cell(
+    qapp: QApplication,
+) -> None:
+    view = _view()
+    assert view.focusPolicy() == Qt.FocusPolicy.StrongFocus
+    view.activateWindow()
+    qapp.processEvents()
+    view.clearFocus()
+    view.setFocus(Qt.FocusReason.TabFocusReason)
+    qapp.processEvents()
+    assert view.cursor_cell is not None
+    progress = view.progress
+    assert progress is not None
+    assert not progress.done_count
+
+    point = view.cell_rect(0, 1).center().toPoint()
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+    assert view.cursor_cell is None
+    assert progress.is_done(0, 1)
+    # The first key only shows the cell again, where the click was.
+    QTest.keyClick(view, Qt.Key.Key_Space)
+    assert view.cursor_cell == (0, 1)
+    assert progress.is_done(0, 1)
+
+
+def test_the_cell_goes_to_the_next_missing_stitch(qapp: QApplication) -> None:
+    view = _view()
+    found = view.go_to_next_missing()
+    assert found is not None
+    assert view.cursor_cell is None
+
+    QTest.keyClick(view, Qt.Key.Key_Space)
+
+    assert view.cursor_cell == found

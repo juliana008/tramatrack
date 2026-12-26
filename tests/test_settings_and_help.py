@@ -88,3 +88,41 @@ def test_help_lists_the_shortcuts_and_the_license(qapp: QApplication) -> None:
 
     assert "Ctrl + Z / Ctrl + Y" in texts
     assert "AGPL-3.0-or-later" in texts
+
+
+def test_symbols_of_the_samples_are_off_until_chosen(
+    qapp: QApplication, settings: ManageSettings
+) -> None:
+    window = MainWindow(settings=settings)
+    assert settings.swatch_symbols() is None
+    assert not window.settings_page.symbols_switch.isChecked()
+
+    window.settings_page.symbols_switch.click()
+
+    assert settings.swatch_symbols() is True
+    assert MainWindow(settings=settings).settings_page.symbols_switch.isChecked()
+    window.settings_page.symbols_switch.click()
+    assert settings.swatch_symbols() is False
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_the_symbols_are_asked_only_once(
+    qapp: QApplication,
+    settings: ManageSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: bool,
+) -> None:
+    asked: list[bool] = []
+
+    def ask(window: MainWindow) -> bool:
+        asked.append(answer)
+        return answer
+
+    monkeypatch.setattr(MainWindow, "_ask_swatch_symbols", ask)
+    window = MainWindow(settings=settings)
+
+    assert window._swatch_symbols() is answer
+    assert window._swatch_symbols() is answer
+    assert MainWindow(settings=settings)._swatch_symbols() is answer
+    assert len(asked) == 1
+    assert window.settings_page.symbols_switch.isChecked() is answer

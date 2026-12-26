@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from tramatrack.ui.style import BASE_TEXT_PX, CONTROL_BORDER, FOCUS, TEXT
+from tramatrack.ui.style import BASE_TEXT_PX, FOCUS, STRONG_BORDER, TEXT
 
 SWITCH = QSize(44, 24)
 """Size of the track of a switch."""
@@ -149,7 +149,7 @@ class Switch(QAbstractButton):
         top = (self.height() - SWITCH.height()) / 2
         track = QRectF(1, top, SWITCH.width(), SWITCH.height())
         painter.setPen(QPen(QColor(TEXT), 1) if self.hasFocus() else Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(FOCUS if self.isChecked() else CONTROL_BORDER))
+        painter.setBrush(QColor(FOCUS if self.isChecked() else STRONG_BORDER))
         painter.drawRoundedRect(track, track.height() / 2, track.height() / 2)
         margin = (SWITCH.height() - KNOB) / 2
         left = track.right() - margin - KNOB if self.isChecked() else 1 + margin

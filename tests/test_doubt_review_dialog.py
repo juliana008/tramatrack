@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -148,3 +149,17 @@ def test_accept_all_confirms_every_cell_with_one_click(qapp: QApplication) -> No
     assert not dialog.done_box.isHidden()
     assert dialog.accept_all_button.isHidden()
     assert dialog.progress.text() == "2 de 2 conferidos"
+
+
+@pytest.mark.parametrize("symbols", [True, False])
+def test_the_samples_show_symbols_only_when_wanted(
+    qapp: QApplication, symbols: bool
+) -> None:
+    colors = ColorList.of(FOUND)
+    dialog = DoubtReviewDialog(CHART, GRID, colors, symbols=symbols)
+
+    for button, group in zip(dialog.swatches, colors.groups, strict=True):
+        wanted = group.symbol if symbols and not group.fabric else ""
+        assert button.text() == wanted
+    tested = colors.groups[dialog.tested()]
+    assert dialog.test_swatch.text() == (tested.symbol if symbols else "")

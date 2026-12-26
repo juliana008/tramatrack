@@ -12,6 +12,9 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QFocusEvent,
+    QKeyEvent,
+    QMouseEvent,
     QPainter,
     QPen,
 )
@@ -31,6 +34,7 @@ from tramatrack.application.chart_import import ChartImage
 from tramatrack.application.grid_calibration import CalibrateGrid
 from tramatrack.domain.grid import Grid, InvalidGridError, Point
 from tramatrack.ui.grid_preview import GRID_COLOR, chart_pixmap, grid_path
+from tramatrack.ui.style import TEXT
 from tramatrack.ui.widgets import make_button, make_label
 from tramatrack.ui.zoom_view import ZoomButtons, ZoomView
 
@@ -42,6 +46,21 @@ SAME_ROW = {0: 1, 1: 0, 2: 3, 3: 2}
 """Corner on the same top or bottom side, by corner (top left is 0)."""
 SAME_COLUMN = {0: 3, 3: 0, 1: 2, 2: 1}
 """Corner on the same left or right side, by corner."""
+CORNER_NAMES = (
+    "superior esquerdo",
+    "superior direito",
+    "inferior direito",
+    "inferior esquerdo",
+)
+ARROW_STEPS = {
+    Qt.Key.Key_Left: (-1, 0),
+    Qt.Key.Key_Right: (1, 0),
+    Qt.Key.Key_Up: (0, -1),
+    Qt.Key.Key_Down: (0, 1),
+}
+"""Direction each arrow key moves the chosen corner, on the screen."""
+BIG_STEP = 10
+"""Screen pixels moved with Shift and an arrow; 1 without Shift."""
 
 
 class _Handle(QGraphicsEllipseItem):
@@ -53,8 +72,7 @@ class _Handle(QGraphicsEllipseItem):
         )
         self._bounds = bounds
         self._owner = owner
-        self.setBrush(QBrush(QColor(255, 255, 255, 200)))
-        self.setPen(QPen(GRID_COLOR, 2))
+        self.mark(False)
         self.setZValue(2)
         self.setCursor(Qt.CursorShape.SizeAllCursor)
         self.setFlags(
@@ -62,6 +80,12 @@ class _Handle(QGraphicsEllipseItem):
             | QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations
             | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges
         )
+
+    def mark(self, chosen: bool) -> None:
+        """Fill the corner the arrow keys move, with a dark edge."""
+        fill = GRID_COLOR if chosen else QColor(255, 255, 255, 200)
+        self.setBrush(QBrush(fill))
+        self.setPen(QPen(QColor(TEXT), 3) if chosen else QPen(GRID_COLOR, 2))
 
     def itemChange(  # noqa: N802
         self, change: QGraphicsItem.GraphicsItemChange, value: object
@@ -94,6 +118,8 @@ class CalibrationView(ZoomView):
         self.cols = grid.cols
         self.rows = grid.rows
         self._syncing = False
+        self._chosen: int | None = None
+        self.setAccessibleName("Gráfico com os cantos do grid")
         (x0, y0), (x1, y1) = grid.corners[0], grid.corners[1]
         angle = math.atan2(y1 - y0, x1 - x0)
         self._across = (math.cos(angle), math.sin(angle))
@@ -122,6 +148,87 @@ class CalibrationView(ZoomView):
         """Corners as placed now, in image pixels."""
         points = [(h.pos().x(), h.pos().y()) for h in self.handles]
         return points[0], points[1], points[2], points[3]
+
+    @property
+    def chosen_corner(self) -> int | None:
+        """Corner the arrow keys move (top left is 0, clockwise), or None."""
+        return self._chosen
+
+    def choose_corner(self, index: int | None) -> None:
+        """Pick the corner the arrow keys move, and bring it into sight.
+
+        Args:
+            index: The corner, or None for none.
+        """
+        self._chosen = index
+        for number, handle in enumerate(self.handles):
+            handle.mark(number == index)
+        if index is None:
+            self.setAccessibleDescription("")
+            return
+        self.setAccessibleDescription(f"Canto {CORNER_NAMES[index]}")
+        self._show_corner(index)
+
+    def _show_corner(self, index: int) -> None:
+        spot = self.handles[index].pos()
+        self.ensureVisible(QRectF(spot.x(), spot.y(), 1, 1), 20, 20)
+
+    def focusNextPrevChild(self, forward: bool) -> bool:  # noqa: N802 (Qt name)
+        """Let Tab go through the four corners before leaving the chart.
+
+        Args:
+            forward: True for Tab, False for Shift and Tab.
+
+        Returns:
+            Whether the focus moved, to a corner or to another control.
+        """
+        if self._chosen is None:
+            following = 0 if forward else -1
+        else:
+            following = self._chosen + (1 if forward else -1)
+        if 0 <= following < 4:
+            self.choose_corner(following)
+            return True
+        return super().focusNextPrevChild(forward)
+
+    def focusInEvent(self, event: QFocusEvent) -> None:  # noqa: N802 (Qt name)
+        """Start on the first or last corner when reached with Tab."""
+        super().focusInEvent(event)
+        if event.reason() == Qt.FocusReason.TabFocusReason:
+            self.choose_corner(0)
+        elif event.reason() == Qt.FocusReason.BacktabFocusReason:
+            self.choose_corner(3)
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:  # noqa: N802 (Qt name)
+        """Unmark the corner when the focus goes to another control."""
+        super().focusOutEvent(event)
+        if event.reason() != Qt.FocusReason.ActiveWindowFocusReason:
+            self.choose_corner(None)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt name)
+        """Choose the corner clicked, so the arrows can fine-tune it."""
+        item = self.itemAt(event.position().toPoint())
+        if isinstance(item, _Handle):
+            self.choose_corner(self.handles.index(item))
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt name)
+        """Move the chosen corner with the arrows, farther with Shift.
+
+        Args:
+            event: The key event.
+        """
+        step = ARROW_STEPS.get(Qt.Key(event.key()))
+        if step is None or self._chosen is None:
+            super().keyPressEvent(event)
+            return
+        shift = event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+        # In screen pixels, so zooming in gives finer adjustments.
+        length = (BIG_STEP if shift else 1) / self.zoom
+        x, y = self.corners[self._chosen]
+        self.set_corner(self._chosen, (x + step[0] * length, y + step[1] * length))
+        self._show_corner(self._chosen)
+        event.accept()
 
     def set_corner(self, index: int, point: Point) -> None:
         """Move a corner by code (top left is 0, then clockwise).
@@ -241,14 +348,16 @@ class GridCalibrationDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addWidget(make_label("Ajuste o grid à mão", "heading"))
-        layout.addWidget(
-            make_label(
-                "Arraste um canto até a borda do grid: o quadro continua "
-                "retangular. Informe quantas colunas e linhas ele tem. Ctrl e a "
-                "roda do mouse dão zoom; Shift e a roda andam para os lados.",
-                "muted",
-            )
+        instructions = make_label(
+            "Arraste um canto até a borda do grid: o quadro continua "
+            "retangular. Informe quantas colunas e linhas ele tem. Ctrl e a "
+            "roda do mouse dão zoom; Shift e a roda andam para os lados. Pelo "
+            "teclado: Tab escolhe o canto, as setas o movem e Shift + setas "
+            "movem mais.",
+            "muted",
         )
+        instructions.setWordWrap(True)
+        layout.addWidget(instructions)
         self.view = CalibrationView(chart, grid)
         layout.addWidget(self.view, 1)
 
