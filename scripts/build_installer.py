@@ -42,6 +42,11 @@ SCRIPT = ROOT / "packaging" / "tramatrack.iss"
 # Installed in some development environments, but not used by the application.
 EXCLUDED_MODULES = ("pymupdf4llm", "pymupdf.layout", "tkinter", "pytest", "mypy")
 
+# Data that PyInstaller copies with PyMuPDF and the installer must not carry: the
+# layout add-on is not a dependency and has its own license, and mupdf-devel
+# holds only C headers and libraries.
+UNUSED_FOLDERS = ("_internal/pymupdf/layout", "_internal/pymupdf/mupdf-devel")
+
 
 def read_version(pyproject: Path) -> str:
     """Return the project version written in pyproject.toml.
@@ -115,6 +120,16 @@ def pyinstaller_command() -> list[str]:
     return command
 
 
+def remove_unused(app_folder: Path) -> None:
+    """Delete from the built application the folders it does not use.
+
+    Args:
+        app_folder: The folder PyInstaller wrote.
+    """
+    for folder in UNUSED_FOLDERS:
+        shutil.rmtree(app_folder / folder, ignore_errors=True)
+
+
 def find_compiler(environment: Mapping[str, str]) -> Path:
     """Find the Inno Setup command line compiler.
 
@@ -174,6 +189,7 @@ def main() -> None:
     app.processEvents()
     del os.environ["QT_QPA_PLATFORM"]
     subprocess.run(pyinstaller_command(), check=True, cwd=ROOT)
+    remove_unused(APP_FOLDER)
     version = read_version(ROOT / "pyproject.toml")
     subprocess.run(installer_command(compiler, version), check=True, cwd=ROOT)
     installer = INSTALLER_FOLDER / f"{APP_NAME}-{version}-instalador.exe"

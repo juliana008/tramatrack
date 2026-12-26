@@ -37,6 +37,16 @@ def test_application_is_built_in_one_folder_without_console():
     assert "--windowed" in command
 
 
+def test_layout_add_on_is_left_out_of_the_application(tmp_path):
+    for folder in ("layout", "mupdf-devel", "kept"):
+        (tmp_path / "_internal" / "pymupdf" / folder).mkdir(parents=True)
+
+    build_installer.remove_unused(tmp_path)
+
+    left = [path.name for path in (tmp_path / "_internal" / "pymupdf").iterdir()]
+    assert left == ["kept"]
+
+
 def test_installer_gets_the_project_version():
     version = build_installer.read_version(build_installer.ROOT / "pyproject.toml")
 
