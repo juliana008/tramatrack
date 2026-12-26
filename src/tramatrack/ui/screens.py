@@ -72,7 +72,6 @@ NEW_FOLDER_ITEM = "+ Nova pasta…"
 _NEW_FOLDER = "new-folder"
 
 
-NEXT_TEXT = "Próximo ponto que falta"
 NO_PROJECT_NAME = "Digite um nome para o projeto."
 
 
@@ -1178,13 +1177,6 @@ class ProjectPage(QWidget):
         column = QVBoxLayout(panel)
         column.setContentsMargins(20, 20, 20, 16)
         column.setSpacing(10)
-        self.next_missing_button = _panel_button(NEXT_TEXT, "P")
-        self.next_missing_button.clicked.connect(self.go_to_next_missing)
-        self.color_cards.active_changed.connect(self._name_next_button)
-        column.addWidget(self.next_missing_button)
-        self.fit_button = _panel_button("Ver o gráfico inteiro", "0", show_key=False)
-        self.fit_button.clicked.connect(self.chart_view.fit)
-        column.addWidget(self.fit_button)
         column.addLayout(self._build_fabrics())
         column.addWidget(self.color_cards, 1)
         return panel
@@ -1325,7 +1317,6 @@ class ProjectPage(QWidget):
         self.color_cards.set_chart(chart, self.chart_view.progress)
         if chart is not None:
             self._restore_view(view)
-        self._name_next_button()
         self.saved_label.setText("")
         self._show_percent()
         self._update_undo_buttons()
@@ -1430,18 +1421,6 @@ class ProjectPage(QWidget):
             f"{color.symbol} {color.name}"
         )
 
-    def _name_next_button(self) -> None:
-        chart, active = self.chart_view.chart, self.chart_view.active_color
-        text = NEXT_TEXT
-        if chart is not None and active is not None:
-            text = f"{NEXT_TEXT} ({chart.colors[active].name.lower()})"
-        button = self.next_missing_button
-        button.setAccessibleName(text)
-        button.setToolTip(f"{text} (tecla P)")
-        label = button.findChild(QLabel)
-        if label is not None:
-            label.setText(text)
-
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt name)
         """P shows the next stitch to do, 0 the whole chart and Esc all colors.
 
@@ -1496,34 +1475,6 @@ def _icon_button(icon: str, text: str, keys: str) -> QPushButton:
     button.setFixedSize(44, 40)
     button.setAccessibleName(text)
     button.setToolTip(f"{text} ({keys})")
-    return button
-
-
-def _panel_button(text: str, key: str, show_key: bool = True) -> QPushButton:
-    """Create a side panel button with its key shown on the right.
-
-    Args:
-        text: What the button does.
-        key: The key that does the same.
-        show_key: Whether to write the key on the button; it is always in the
-            tooltip.
-
-    Returns:
-        The new button.
-    """
-    button = make_button("", "panel")
-    button.setAccessibleName(text)
-    button.setToolTip(f"{text} (tecla {key})")
-    row = QHBoxLayout(button)
-    row.setContentsMargins(12, 0, 12, 0)
-    row.setSpacing(10)
-    for label_text, role in ((text, None), (key, "key")):
-        if role == "key" and not show_key:
-            continue
-        label = make_label(label_text, role)
-        label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        label.setWordWrap(role is None)
-        row.addWidget(label, 1 if role is None else 0)
     return button
 
 

@@ -243,7 +243,7 @@ def test_ctrl_z_and_ctrl_y_undo_and_redo_wherever_the_focus_is(
 
     QTest.keyClick(view, Qt.Key.Key_Z, CTRL)
     assert not _progress(view).is_done(0, 1)
-    QTest.keyClick(page.fit_button, Qt.Key.Key_Y, CTRL)
+    QTest.keyClick(page.fabric_buttons["raw"], Qt.Key.Key_Y, CTRL)
     assert _progress(view).is_done(0, 1)
 
 

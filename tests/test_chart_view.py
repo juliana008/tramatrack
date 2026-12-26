@@ -279,10 +279,6 @@ def test_project_page_shows_the_chart_and_the_hovered_cell(
     )
     assert view.fitted
 
-    view.zoom_by(3)
-    page.fit_button.click()
-    assert view.fitted
-
 
 def test_view_modes_change_the_cell_colors() -> None:
     chart = _chart()
