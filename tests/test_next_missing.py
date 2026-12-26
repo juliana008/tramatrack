@@ -1,6 +1,6 @@
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication
 
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.progress import StitchProgress
@@ -55,7 +55,7 @@ def test_key_p_shows_each_missing_stitch(qapp: QApplication) -> None:
         project.hover_label.text()
         == "Próximo que falta: linha 1, coluna 2 · x Vermelho"
     )
-    project.next_missing_button.click()
+    QTest.keyClick(project.chart_view, Qt.Key.Key_P)
     assert project.chart_view.focused_cell == (0, 2)
     project.chart_view.fit()
     assert project.chart_view.focused_cell is None
@@ -66,22 +66,17 @@ def test_with_an_active_color_only_its_stitches_are_shown(
 ) -> None:
     project = page(chart())
     project.color_cards.set_active(2)
-    label = project.next_missing_button.findChild(QLabel)
-    assert label is not None
-    assert label.text() == "Próximo ponto que falta (verde)"
 
-    project.next_missing_button.click()
-    project.next_missing_button.click()
+    QTest.keyClick(project.chart_view, Qt.Key.Key_P)
+    QTest.keyClick(project.chart_view, Qt.Key.Key_P)
     assert project.chart_view.focused_cell == (1, 0)
 
     progress = project.chart_view.progress
     assert progress is not None
     progress.set_area((0, 0), (1, 2), True, 2)
-    project.next_missing_button.click()
+    QTest.keyClick(project.chart_view, Qt.Key.Key_P)
     assert project.chart_view.focused_cell is None
     assert project.hover_label.text() == "Não falta nenhum ponto desta cor."
-    project.color_cards.set_active(None)
-    assert label.text() == "Próximo ponto que falta"
 
 
 def test_the_view_moves_to_a_stitch_out_of_sight(qapp: QApplication) -> None:
@@ -91,6 +86,6 @@ def test_the_view_moves_to_a_stitch_out_of_sight(qapp: QApplication) -> None:
     view = project.chart_view
     view.zoom_by(20)
 
-    project.next_missing_button.click()
+    QTest.keyClick(view, Qt.Key.Key_P)
 
     assert QRectF(view.viewport().rect()).contains(view.cell_rect(199, 199))

@@ -594,16 +594,6 @@ QPushButton[role="segment"]:checked {{
     color: #FFFFFF;
     font-weight: 700;
 }}
-QPushButton[role="panel"] {{
-    min-height: 42px;
-    max-height: 42px;
-    padding: 0;
-    border-radius: 10px;
-    background: #FFFFFF;
-}}
-QPushButton[role="panel"]:hover {{
-    border-color: #C9BBA4;
-}}
 QLabel[role="key"] {{
     color: {MUTED};
     font-size: 13px;

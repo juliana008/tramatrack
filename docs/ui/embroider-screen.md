@@ -35,8 +35,8 @@ Out of scope for MVP 2: session time in the footer and the "Histórico" button (
 - One card per color: 32px swatch with the symbol, code in bold (e.g. "Anchor 00398") with "%" on the right, name with "<done> de <total>" on the right, then a 5px progress bar (#9C9384; sage when active). Active card: 2px #4F6B58 border, bg #EEF3EE. Clicking the active card again deactivates it.
 - With an active color, all other stitches drop to 20% opacity, with no extra button. Zoom and navigation keep working. Click, drag, area and keyboard only mark or unmark stitches of the active color; a drag that starts on another color or on the fabric marks nothing (#174).
 - Esc (outside a drag) returns to "Todas as cores". Tab moves between buttons and the chart; the active color is chosen in the side panel.
-- Button "Próximo ponto que falta" (or "… (<color>)" when a color is active), key P: jumps to the next missing stitch in reading order after the current one, scrolls to it, shows a blue ring (#2F6FB0) and the footer note "Próximo que falta: linha r, coluna c · <symbol> <name>", or "Não falta nenhum ponto." / "Não falta nenhum ponto desta cor."
-- Button "Ver o gráfico inteiro", key 0.
+- Key P: jumps to the next missing stitch in reading order after the current one, scrolls to it, shows a blue ring (#2F6FB0) and the footer note "Próximo que falta: linha r, coluna c · <symbol> <name>", or "Não falta nenhum ponto." / "Não falta nenhum ponto desta cor."
+- Key 0: shows the whole chart. P and 0 have no button in the panel (#175).
 - Bottom of the panel: "Projeto" with "<done> de <total> · <n>%" and a 6px terracotta bar (#A04A28).
 
 ## Reopen (#26)
