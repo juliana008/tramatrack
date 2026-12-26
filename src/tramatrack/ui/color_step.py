@@ -21,6 +21,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QIcon,
+    QKeyEvent,
     QPainter,
     QPen,
     QPixmap,
@@ -437,7 +438,10 @@ class ColorStep(QWidget):
         self.table.setItemDelegate(_RowBackground(self.table))
         self.table.setItemDelegateForColumn(COL_LINE, LineDelegate(self.table))
         self.table.setShowGrid(False)
-        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        # Tab only: a click keeps the look and behaviour it had.
+        self.table.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.table.setTabKeyNavigation(False)
+        self.table.installEventFilter(self)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.preview = ColorGridPreview()
@@ -695,7 +699,7 @@ class ColorStep(QWidget):
             if group.fabric:
                 select.setChecked(False)
             select.setEnabled(not group.fabric)
-            muted = QColor(139, 130, 120) if group.fabric else QColor(46, 42, 38)
+            muted = QColor(MUTED if group.fabric else TEXT)
             item = self.table.item(row, COL_POINTS)
             if item is not None:
                 item.setForeground(muted)
@@ -817,21 +821,39 @@ class ColorStep(QWidget):
         return picker
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        """Highlight a color when the person goes to its name.
+        """Highlight a color of a name field; give the list its keys.
 
         Args:
-            watched: The name field.
+            watched: A name field or the list of colors.
             event: The event.
 
         Returns:
-            False, so the field handles the event as usual.
+            True for a key that clicked a cell of the list; otherwise False,
+            so the widget handles the event as usual.
         """
+        if watched is self.table:
+            return self._table_event(event)
         if event.type() == QEvent.Type.FocusIn and isinstance(watched, QWidget):
             row = self._row_of(watched)
             if row >= 0:
                 self._clicked_row = row
                 self._showing_all = False
                 self._highlight()
+        return False
+
+    def _table_event(self, event: QEvent) -> bool:
+        """Enter or Space on the current cell do what a click does (RNF10)."""
+        if (
+            event.type() == QEvent.Type.FocusIn
+            and not self.table.currentIndex().isValid()
+        ):
+            self.table.setCurrentCell(0, COL_SYMBOL)
+        if event.type() == QEvent.Type.KeyPress and isinstance(event, QKeyEvent):
+            keys = (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space)
+            index = self.table.currentIndex()
+            if event.key() in keys and index.isValid():
+                self._cell_clicked(index.row(), index.column())
+                return True
         return False
 
     def _cell_clicked(self, row: int, col: int) -> None:

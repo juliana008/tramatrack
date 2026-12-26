@@ -36,6 +36,7 @@ from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.domain.view_state import DEFAULT_FABRIC
 from tramatrack.ui.style import BACKGROUND, MUTED
+from tramatrack.ui.widgets import scaled_px
 
 FABRIC = "#E9E2D4"
 """Fabric as approved in the prototype."""
@@ -1201,7 +1202,7 @@ class ChartView(QAbstractScrollArea):
         name = None if self._active is None else chart.colors[self._active].name
         text = area_label(count, self._area_unmark, name)
         font = QFont(self.font())
-        font.setPixelSize(12)
+        font.setPixelSize(scaled_px(self, 12))
         font.setBold(True)
         painter.setFont(font)
         width = painter.fontMetrics().horizontalAdvance(text) + 16
@@ -1364,7 +1365,7 @@ class ChartView(QAbstractScrollArea):
         """
         cell = self._cell
         font = QFont(self.font())
-        font.setPixelSize(12)
+        font.setPixelSize(scaled_px(self, 12))
         painter.setFont(font)
         band = QColor(BACKGROUND)
         band.setAlpha(255)

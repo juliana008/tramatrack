@@ -4,11 +4,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
+from tramatrack.ui.focus_ring import install_focus_ring
 from tramatrack.ui.style import BACKGROUND, FOCUS, MUTED, SURFACE, TEXT
 
 
 def apply_light_theme(app: QApplication) -> None:
-    """Give every window and dialog light backgrounds and dark text.
+    """Give every window light colors, dark text and a keyboard focus ring.
 
     Without this a system in dark mode paints dialogs and fields black, under
     the dark text of the app's style sheet.
@@ -34,3 +35,4 @@ def apply_light_theme(app: QApplication) -> None:
     ):
         palette.setColor(role, QColor(color))
     app.setPalette(palette)
+    install_focus_ring(app)
