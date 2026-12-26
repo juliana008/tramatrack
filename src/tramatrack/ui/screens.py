@@ -956,6 +956,36 @@ class ImportWizard(QWidget):
         box.exec()
         return box.clickedButton() is leave
 
+    def confirm_mixed_merge(
+        self, threads: tuple[str, ...], name: str, thread: str
+    ) -> bool:
+        """Ask whether to join colors that have different threads.
+
+        Args:
+            threads: The different threads of the colors.
+            name: Name of the color that stays, the first of the list.
+            thread: Its thread, or an empty text when it has none.
+
+        Returns:
+            True when the person chooses to join them anyway.
+        """
+        box = QMessageBox(self)
+        box.setWindowTitle("Importar gráfico")
+        # The names come from the person: never read them as rich text.
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText("Essas cores têm códigos diferentes")
+        kept = f"“{name}” ({thread})" if thread else f"“{name}”"
+        box.setInformativeText(
+            f"Você marcou {', '.join(threads)}. "
+            f"Juntar faz todos esses pontos virarem {kept}."
+        )
+        keep = box.addButton("Não juntar", QMessageBox.ButtonRole.RejectRole)
+        join = box.addButton("Juntar mesmo assim", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(keep)
+        box.setEscapeButton(keep)
+        box.exec()
+        return box.clickedButton() is join
+
     def _show_step(self, step: int) -> None:
         self.pages.setCurrentIndex(step)
         last = step == self.pages.count() - 1
