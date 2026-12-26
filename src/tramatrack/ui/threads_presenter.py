@@ -26,6 +26,7 @@ from tramatrack.domain.threads import (
     ANCHOR,
     DMC,
     Thread,
+    ThreadKey,
     search_threads,
     thread_key,
 )
@@ -67,6 +68,14 @@ def left_out_text(projects: Sequence[tuple[str, Sequence[str]]]) -> str:
     )
     names = "; ".join(f"{name} ({', '.join(colors)})" for name, colors in listed)
     return f"{colors_text} na conta: {names}"
+
+
+def _users_text(projects: Sequence[ProjectNeed], thread: ThreadKey) -> str:
+    """Name the projects that ask for a thread, with the skeins of each."""
+    asked = (
+        (item.project.name, skeins_of_thread([item.need], thread)) for item in projects
+    )
+    return " · ".join(f"{name} ({skeins})" for name, skeins in asked if skeins)
 
 
 class ThreadsPresenter:
@@ -184,6 +193,12 @@ class ThreadsPresenter:
             for thread in self._threads
         ]
         self._page.show_needs(self._asked)
+        self._page.show_users(
+            [
+                _users_text(projects, thread_key(thread.brand, thread.code))
+                for thread in self._threads
+            ]
+        )
         self._page.show_to_buy(
             [
                 skeins_to_buy(asked, stock_of(self._stock, thread))

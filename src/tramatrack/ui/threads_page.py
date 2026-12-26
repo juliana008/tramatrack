@@ -37,6 +37,10 @@ from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import SegmentButton, make_button, make_label
 
 ROW_HEIGHT = 58
+USERS_ROW_HEIGHT = 80
+"""Rows that also name the projects that ask for the thread."""
+USERS_LINE = 20
+"""Room for those names in a small window."""
 NARROW_ROW_HEIGHT = 76
 """Rows in a small window, with the count below the thread."""
 EQUIVALENT_ROW_HEIGHT = 96
@@ -134,6 +138,8 @@ class ThreadsPage(QWidget):
         self._stocks: list[Stock] = []
         self._needs: list[int] = []
         self._to_buy: list[int] = []
+        self._users: list[str] = []
+        self._users_shown = False
         self._equivalents: list[str] | None = None
         self._narrow = False
         self._inline = False
@@ -162,11 +168,14 @@ class ThreadsPage(QWidget):
         header = QHBoxLayout()
         header.addStretch(1)
         header.addWidget(self.change_button, alignment=Qt.AlignmentFlag.AlignTop)
-        self.all_button = make_button("Todas", "choice")
-        self.owned_button = make_button("Tenho", "choice")
-        self.missing_button = make_button("Falta comprar", "choice")
+        # Wide enough for the bold text of the filter chosen.
+        self.all_button = SegmentButton("Todas")
+        self.owned_button = SegmentButton("Tenho")
+        self.missing_button = SegmentButton("Falta comprar")
         group = QButtonGroup(self)
         for button in (self.all_button, self.owned_button, self.missing_button):
+            button.setProperty("role", "choice")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setCheckable(True)
             group.addButton(button)
             header.addWidget(button, alignment=Qt.AlignmentFlag.AlignTop)
@@ -288,6 +297,19 @@ class ThreadsPage(QWidget):
         for row in range(len(self._needs)):
             self._write_row(row)
 
+    def show_users(self, users: Sequence[str]) -> None:
+        """Set the projects that ask for each thread (RF45).
+
+        They are written only while "Falta comprar" is chosen.
+
+        Args:
+            users: Text naming the projects of each thread, in the order of the
+                catalog; empty when none asks for it.
+        """
+        self._users = list(users)
+        for row in range(len(self._users)):
+            self._write_row(row)
+
     def show_to_buy(self, to_buy: Sequence[int]) -> None:
         """Fill the "Situação" column.
 
@@ -356,8 +378,13 @@ class ThreadsPage(QWidget):
             title = f"{title}\npedem {asked}\n{text}"
         elif code and self._inline:
             title = f"{title} · DMC {code}"
+        users = self._users[row] if self._users_shown else ""
+        if self._narrow and users:
+            title = f"{title}\n{users}"
+        notes = "\n".join(filter(None, (thread.color_name, users)))
         name.setText(title)
-        name.setData(NOTE_ROLE, "" if self._narrow else thread.color_name)
+        name.setData(NOTE_ROLE, "" if self._narrow else notes)
+        name.setToolTip(users)
 
     def show_left_out(self, text: str) -> None:
         """Warn about the colors that are not counted.
@@ -372,6 +399,10 @@ class ThreadsPage(QWidget):
         if self._narrow:
             noted = self.brand == ANCHOR and self._equivalents is not None
             height = EQUIVALENT_ROW_HEIGHT if noted else NARROW_ROW_HEIGHT
+            if self._users_shown:
+                height += USERS_LINE
+        elif self._users_shown:
+            height = USERS_ROW_HEIGHT
         rows = self.table.verticalHeader()
         if rows.defaultSectionSize() != height:
             rows.setDefaultSectionSize(height)
@@ -457,6 +488,12 @@ class ThreadsPage(QWidget):
             empty: Why the filter alone leaves nothing, or empty when the
                 search is the reason.
         """
+        shown = self.missing_only and self.brand == ANCHOR
+        if shown != self._users_shown:
+            self._users_shown = shown
+            self._size_rows()
+            for row in range(len(self._threads)):
+                self._write_row(row)
         wanted = set(found)
         for row, thread in enumerate(self._threads):
             self.table.setRowHidden(row, thread not in wanted)
@@ -542,6 +579,7 @@ class ThreadsPage(QWidget):
         self._threads = list(threads)
         self._needs = [0] * len(self._threads)
         self._to_buy = [0] * len(self._threads)
+        self._users = [""] * len(self._threads)
         self._equivalents = None
         self._counts = []
         self.table.setRowCount(0)

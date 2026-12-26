@@ -147,9 +147,11 @@ class Thumbnail(QWidget):
             width: Width of the thumbnail.
 
         Returns:
-            Height that keeps the 16 by 10 proportion.
+            Height that keeps the 16 by 10 proportion. A width over the maximum
+            counts as the maximum: a layout may ask with the whole window, and
+            on a hidden page of a stack that height stretches the others.
         """
-        return width * THUMBNAIL_ROWS // THUMBNAIL_COLUMNS
+        return min(width, self.maximumWidth()) * THUMBNAIL_ROWS // THUMBNAIL_COLUMNS
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
         """Return a small default size."""

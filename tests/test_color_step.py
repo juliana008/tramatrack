@@ -11,7 +11,8 @@ from tramatrack.domain.colors import (
     Sensitivity,
 )
 from tramatrack.domain.legend import LegendEntry
-from tramatrack.ui.color_preview import PREFERRED_PX, ColorGridPreview
+from tramatrack.ui.chart_preview import Thumbnail
+from tramatrack.ui.color_preview import ColorGridPreview
 from tramatrack.ui.color_step import (
     COL_COLOR,
     COL_LINE,
@@ -22,6 +23,7 @@ from tramatrack.ui.color_step import (
     ColorStep,
     plural,
 )
+from tramatrack.ui.zoom_view import PREFERRED_PX
 
 WHITE = (255, 255, 255)
 RED = (200, 30, 40)
@@ -448,3 +450,28 @@ def test_the_preview_asks_for_little_room_however_tall_the_chart(
     preview.show_colors(ChartColors(((0, 0, 0),), ((0,),) * 200))
 
     assert preview.sizeHint().height() == PREFERRED_PX
+
+
+def test_a_thumbnail_never_asks_for_the_height_of_a_wider_one(
+    qapp: QApplication,
+) -> None:
+    thumbnail = Thumbnail()
+    thumbnail.setMaximumWidth(400)
+
+    assert thumbnail.heightForWidth(1800) == thumbnail.heightForWidth(400)
+
+
+def test_the_buttons_move_the_sensitivity_one_level_at_a_time(
+    qapp: QApplication,
+) -> None:
+    step = ColorStep()
+    asked: list[int] = []
+    step.sensitivity_changed.connect(asked.append)
+
+    step.more_button.click()
+    step.fewer_button.click()
+    assert asked == [DEFAULT_SENSITIVITY + 1, DEFAULT_SENSITIVITY]
+
+    step.slider.setValue(step.slider.minimum())
+    assert not step.fewer_button.isEnabled()
+    assert step.more_button.isEnabled()

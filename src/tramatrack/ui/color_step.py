@@ -4,6 +4,7 @@ A notice leads to the cells whose color is not sure (RF53).
 """
 
 from collections.abc import Callable
+from functools import partial
 
 from PySide6.QtCore import (
     QEvent,
@@ -239,7 +240,9 @@ class LineDelegate(_RowBackground):
                     if len(lines) == 1
                     else Qt.AlignmentFlag.AlignVCenter
                 ),
-                line,
+                painter.fontMetrics().elidedText(
+                    line, Qt.TextElideMode.ElideRight, area.width()
+                ),
             )
         painter.restore()
 
@@ -381,7 +384,18 @@ class ColorStep(QWidget):
         self.slider.setToolTip(
             "Mais cores separa tons parecidos; menos cores junta tons parecidos."
         )
+        self.fewer_button = make_button("−", "step")
+        self.more_button = make_button("+", "step")
+        for button, step, text in (
+            (self.fewer_button, -1, "Menos cores"),
+            (self.more_button, 1, "Mais cores"),
+        ):
+            button.setAccessibleName(text)
+            button.setToolTip(text)
+            button.clicked.connect(partial(self._step_sensitivity, step))
+        sensitivity_row.addWidget(self.fewer_button)
         sensitivity_row.addWidget(self.slider)
+        sensitivity_row.addWidget(self.more_button)
         sensitivity_row.addWidget(make_label("Mais cores", "hint"))
         controls.addWidget(self.sensitivity_controls)
         layout.addLayout(controls)
@@ -500,6 +514,7 @@ class ColorStep(QWidget):
         self.slider.blockSignals(True)
         self.slider.setValue(sensitivity.level)
         self.slider.blockSignals(False)
+        self._enable_steps()
         groups = colors.groups
         self.table.setRowCount(0)  # drop the widgets of the old rows
         self.table.setRowCount(len(groups))
@@ -625,6 +640,7 @@ class ColorStep(QWidget):
         self.slider.blockSignals(True)
         self.slider.setValue(DEFAULT_SENSITIVITY)
         self.slider.blockSignals(False)
+        self._enable_steps()
         self._show_exact(False)
         self.table.setRowCount(0)
         self.preview.show_colors(None)
@@ -934,7 +950,16 @@ class ColorStep(QWidget):
         elif typed != current:
             self.rename_requested.emit(row, typed)
 
+    def _step_sensitivity(self, step: int) -> None:
+        self.slider.setValue(self.slider.value() + step)
+
+    def _enable_steps(self) -> None:
+        """Turn off the button of the end the slider is already at."""
+        self.fewer_button.setEnabled(self.slider.value() > self.slider.minimum())
+        self.more_button.setEnabled(self.slider.value() < self.slider.maximum())
+
     def _value_changed(self, level: int) -> None:
+        self._enable_steps()
         # Dragging waits for the release; keys and clicks on the track do not.
         if not self.slider.isSliderDown():
             self.sensitivity_changed.emit(level)

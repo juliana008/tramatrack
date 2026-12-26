@@ -5,7 +5,7 @@ and the wheel zoom in or out around the pointer. The view starts with the
 whole chart in sight and keeps it so on resize until the person zooms.
 """
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QResizeEvent, QWheelEvent
 from PySide6.QtWidgets import QGraphicsView, QHBoxLayout, QPushButton, QWidget
 
@@ -20,6 +20,8 @@ MIN_FIT_SHARE = 0.5
 size (1) is always allowed."""
 WHEEL_NOTCH = 120
 """Wheel angle of one notch, in eighths of a degree."""
+PREFERRED_PX = 200
+"""Side a view asks for; the layout gives it whatever room there is."""
 
 
 class ZoomView(QGraphicsView):
@@ -32,6 +34,13 @@ class ZoomView(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
+        """Ask for little room, so a tall chart is fitted, never scrolled to.
+
+        Also matters for views on hidden pages, which stretch the whole stack.
+        """
+        return QSize(PREFERRED_PX, PREFERRED_PX)
 
     @property
     def zoom(self) -> float:
