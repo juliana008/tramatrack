@@ -2,27 +2,13 @@
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QBoxLayout, QFrame, QVBoxLayout, QWidget
 
 from tramatrack import __version__
 from tramatrack.ui.cards import add_text, make_card, make_scroll
 from tramatrack.ui.responsive import NARROW_PAGE
+from tramatrack.ui.shortcuts_button import EMBROIDER_SHORTCUTS, add_shortcut_rows
 from tramatrack.ui.widgets import make_button, make_label
-
-SHORTCUTS = (
-    ("Marcar ou desmarcar um ponto", "Clique ou Espaço"),
-    ("Escolher o ponto pelo teclado", "Tab até o gráfico, depois setas"),
-    ("Marcar vários pontos seguidos", "Arrastar"),
-    ("Marcar uma área", "Shift + arrastar"),
-    ("Desmarcar uma área", "Ctrl + Shift + arrastar"),
-    ("Zoom", "Rodinha do mouse, + ou −"),
-    ("Mover o gráfico", "Arrastar com o botão direito, ou setas"),
-    ("Próximo ponto que falta", "P"),
-    ("Ver o gráfico inteiro", "0"),
-    ("Cancelar a área; fora disso, todas as cores", "Esc"),
-    ("Desfazer / refazer", "Ctrl + Z / Ctrl + Y"),
-    ("Andar entre botões e campos", "Tab / Shift + Tab"),
-)
 
 AREA_TEXTS = (
     "Segure Shift e arraste: o retângulo azul mostra “Marcar N pontos”. Com "
@@ -116,17 +102,7 @@ class HelpPage(QWidget):
 
     def _build_shortcuts(self) -> QFrame:
         card, layout = make_card("Atalhos na tela de bordar")
-        for what, key in SHORTCUTS:
-            row = QHBoxLayout()
-            row.setSpacing(16)
-            label = make_label(what)
-            label.setWordWrap(True)
-            row.addWidget(label, 1)
-            keys = make_label(key, "summary")
-            keys.setWordWrap(True)
-            keys.setAlignment(Qt.AlignmentFlag.AlignRight)
-            row.addWidget(keys, 1)
-            layout.addLayout(row)
+        add_shortcut_rows(layout, EMBROIDER_SHORTCUTS)
         return card
 
     def _build_texts(self, title: str, texts: tuple[str, ...]) -> QFrame:
