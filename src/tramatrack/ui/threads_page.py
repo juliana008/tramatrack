@@ -71,6 +71,8 @@ NOTHING_TEXT = (
     "As cores lidas ficam só neste computador."
 )
 COVERED = "Tudo certo"
+NOT_ASKED = "—"
+"""No open project asks for the thread."""
 SUMMARY = "Quantas meadas você tem e quantas os projetos abertos vão pedir."
 ALL_PROJECTS = "Todos os projetos"
 SEARCH_MIN_WIDTH = 120
@@ -363,8 +365,8 @@ class ThreadsPage(QWidget):
         )
         assert name is not None and equivalent is not None
         assert need is not None and status is not None
-        need.setText(plural(asked, "meada", "meadas"))
-        text = f"Comprar {to_buy}" if to_buy else COVERED
+        need.setText(plural(asked, "meada", "meadas") if asked else NOT_ASKED)
+        text = f"Comprar {to_buy}" if to_buy else COVERED if asked else NOT_ASKED
         status.setText(text)
         status.setForeground(QColor(ACCENT_HOVER if to_buy else MUTED))
         font = status.font()
@@ -378,7 +380,8 @@ class ThreadsPage(QWidget):
         if self._narrow and self.brand == ANCHOR:
             if code:
                 title = f"{title}\n≈ DMC {code}"
-            title = f"{title}\npedem {asked}\n{text}"
+            counted = f"pedem {asked}\n{text}" if asked else f"pedem {NOT_ASKED}"
+            title = f"{title}\n{counted}"
         elif code and self._inline:
             title = f"{title} · DMC {code}"
         users = self._users[row] if self._users_shown else ""
@@ -453,8 +456,8 @@ class ThreadsPage(QWidget):
         if list(threads) != self._threads:
             self._build_rows(threads)
         self._stocks = list(stocks)
-        for label, stock in zip(self._counts, self._stocks, strict=True):
-            label.setText(stock_text(stock))
+        for row, stock in enumerate(self._stocks):
+            self._show_count(row, stock)
         total = len(threads)
         anchor = self.brand == ANCHOR
         imported = total > 0 or other_brand
@@ -483,7 +486,12 @@ class ThreadsPage(QWidget):
         """
         row = self._threads.index(thread)
         self._stocks[row] = stock
+        self._show_count(row, stock)
+
+    def _show_count(self, row: int, stock: Stock) -> None:
         self._counts[row].setText(stock_text(stock))
+        # "−" takes full skeins only, so at zero it has nothing to take.
+        self.step_buttons(row)[0].setEnabled(stock.skeins > 0)
 
     def show_found(self, found: Sequence[Thread], empty: str = "") -> None:
         """Show only the rows of the threads found.

@@ -74,7 +74,7 @@ def test_creates_a_folder_at_the_end(
     assert column.editor is None
 
 
-def test_empty_name_keeps_the_field_open_without_a_message(
+def test_empty_name_keeps_the_field_open_and_asks_for_one(
     column: FolderColumn, folders: ManageFolders
 ) -> None:
     _presenter = FolderPresenter(column, folders)
@@ -83,7 +83,7 @@ def test_empty_name_keeps_the_field_open_without_a_message(
     column.create_requested.emit("   ")
 
     assert column.editor is not None
-    assert column.editor.error.isHidden()
+    assert column.editor.error.text() == "Digite um nome."
     assert folders.overview().folders == ()
 
 
@@ -113,7 +113,8 @@ def test_renames_a_folder(column: FolderColumn, folders: ManageFolders) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "error"), [(" ", ""), ("PRESENTES", "Já existe uma pasta com esse nome.")]
+    ("name", "error"),
+    [(" ", "Digite um nome."), ("PRESENTES", "Já existe uma pasta com esse nome.")],
 )
 def test_refused_rename_keeps_the_field_open(
     column: FolderColumn, folders: ManageFolders, name: str, error: str

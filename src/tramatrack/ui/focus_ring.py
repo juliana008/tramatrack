@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QMenu,
+    QScrollArea,
     QWidget,
 )
 
@@ -24,6 +25,9 @@ WIDTH = 2
 also shows on sage and dark backgrounds."""
 OUTSIDE = 4
 """How far around a check box the ring goes, so the box is not covered."""
+
+RING_ONLY_WHEN_SCROLLABLE = "ringOnlyWhenScrollable"
+"""Property of a scroll area that gets no ring while all of it shows."""
 
 _KEYBOARD_REASONS = (
     Qt.FocusReason.TabFocusReason,
@@ -97,7 +101,9 @@ class FocusRing(QObject):
             reason = event.reason()
             if reason in _KEYBOARD_REASONS:
                 self._keyboard = True
-            if self._keyboard and not isinstance(watched, QMenu):
+            if self._keyboard and not (
+                isinstance(watched, QMenu) or _nothing_to_scroll(watched)
+            ):
                 self._attach(watched)
         elif kind == QEvent.Type.FocusOut and watched is self._target:
             self._remove()
@@ -161,6 +167,14 @@ class FocusRing(QObject):
             ring.setParent(None)
             ring.deleteLater()
         self._ring = self._target = None
+
+
+def _nothing_to_scroll(widget: QWidget) -> bool:
+    return (
+        isinstance(widget, QScrollArea)
+        and bool(widget.property(RING_ONLY_WHEN_SCROLLABLE))
+        and widget.verticalScrollBar().maximum() == 0
+    )
 
 
 def _reveal(widget: QWidget) -> None:

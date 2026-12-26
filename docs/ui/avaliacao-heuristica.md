@@ -39,24 +39,25 @@ Defeitos claros, sem escolha de interface.
 | C5 | H8 | Linhas, sem catálogo | 1 | Com texto "Muito grande" e janela pequena, o título era cortado ("Nenhum catálogo aind"). | O texto quebra em duas linhas. |
 | C6 | H10 | Ajuda, "Primeiros passos" | 1 | Os "pontos a conferir" apareciam no passo do grid, mas ficam no passo das cores. | Texto corrigido. |
 
-## Propostas (não implementadas)
+## Propostas
 
-Todas mudam a aparência ou o comportamento e precisam de decisão.
+Mudam a aparência ou o comportamento, então a decisão foi da Juliana (issue
+#67): fazer P1, P3 e de P4 a P12; recusar P2.
 
-| Nº | H | Tela | Sev. | O que a pessoa vê | Proposta |
-| --- | --- | --- | --- | --- | --- |
-| P1 | H9 | Importar, "Criar projeto" | 3 | Se o computador não conseguir salvar (disco cheio, arquivo em uso), o botão parece não fazer nada. O mesmo vale para ações do menu do cartão, como "Duplicar". (Visto no código.) | Aviso "Não foi possível salvar o projeto", com o que fazer, sem perder a importação. |
-| P2 | H5 | Importar, Cores | 2 | Dá para continuar sem marcar o tecido. Os quadrados brancos entram como pontos a bordar, e mudam o progresso e a conta de meadas. | Ao continuar sem nenhuma cor marcada como tecido, perguntar "Nenhuma cor é o tecido?". |
-| P3 | H3, H4 | Importar, passo Grid | 2 | "Cancelar" pergunta antes de sair, mas "Voltar" sai direto e perde o grid ajustado. | "Voltar" no primeiro passo faz a mesma pergunta. |
-| P4 | H1 | Importar, abrir o arquivo | 2 | Enquanto um PDF grande é aberto e o grid é procurado, nada indica que o app está trabalhando. (Visto no código.) | Cursor de espera, como na leitura das cores. |
-| P5 | H10 | Ajuda | 2 | A Ajuda só explica a importação e a tela de bordar. Nada sobre Linhas, catálogo, meadas, lista de compras ou backup. | Um cartão curto para Linhas e outro para Backup. |
-| P6 | H9 | Nova pasta e Renomear | 2 | Enter com o nome vazio não faz nada e não diz por quê. | Mostrar "Digite um nome." sob o campo. |
-| P7 | H2, H9 | Importar, erro de arquivo | 2 | "Cancelar" avisa que "o que você já conferiu neste gráfico será perdido", mas nada foi conferido. | Sair direto, sem perguntar. |
-| P8 | H9 | Importar, passo Projeto | 1 | Com o nome vazio, "Criar projeto" fica apagado sem explicação. | Texto "Digite um nome para o projeto." sob o campo. |
-| P9 | H1 | Linhas e Meadas gastas | 1 | O botão "−" continua ativo no zero; o clique não faz nada. | Desativar o "−" no zero. |
-| P10 | H2 | Tela de bordar | 1 | "Dados do gráfico" não diz que ali se anota o designer e a fonte. | Renomear para "Designer e fonte". |
-| P11 | H8 | Linhas | 1 | Toda linha sem estoque e sem pedido diz "0 meadas" e "Tudo certo", o que dilui o que importa. | Mostrar "—" quando nada é pedido. |
-| P12 | H8 | Boas-vindas e Meadas gastas | 1 | Uma moldura verde envolve a lista inteira; o título das boas-vindas e a primeira cor das meadas ficam colados nela. | Dar uma margem interna e não marcar o foco na área de rolagem. |
+| Nº | H | Tela | Sev. | O que a pessoa vê | Proposta | Resultado |
+| --- | --- | --- | --- | --- | --- | --- |
+| P1 | H9 | Importar, "Criar projeto" | 3 | Se o computador não conseguir salvar (disco cheio, arquivo em uso), o botão parece não fazer nada. O mesmo vale para ações do menu do cartão, como "Duplicar". (Visto no código.) | Aviso "Não foi possível salvar o projeto", com o que fazer, sem perder a importação. | Feito em “Criar projeto”. As ações do menu do cartão não mudaram. |
+| P2 | H5 | Importar, Cores | 2 | Dá para continuar sem marcar o tecido. Os quadrados brancos entram como pontos a bordar, e mudam o progresso e a conta de meadas. | Ao continuar sem nenhuma cor marcada como tecido, perguntar "Nenhuma cor é o tecido?". | Recusado: continuar sem marcar o tecido segue sem perguntar. |
+| P3 | H3, H4 | Importar, passo Grid | 2 | "Cancelar" pergunta antes de sair, mas "Voltar" sai direto e perde o grid ajustado. | "Voltar" no primeiro passo faz a mesma pergunta. | Feito. |
+| P4 | H1 | Importar, abrir o arquivo | 2 | Enquanto um PDF grande é aberto e o grid é procurado, nada indica que o app está trabalhando. (Visto no código.) | Cursor de espera, como na leitura das cores. | Feito. |
+| P5 | H10 | Ajuda | 2 | A Ajuda só explica a importação e a tela de bordar. Nada sobre Linhas, catálogo, meadas, lista de compras ou backup. | Um cartão curto para Linhas e outro para Backup. | Feito. |
+| P6 | H9 | Nova pasta e Renomear | 2 | Enter com o nome vazio não faz nada e não diz por quê. | Mostrar "Digite um nome." sob o campo. | Feito, também na janela “Nova pasta” da importação. |
+| P7 | H2, H9 | Importar, erro de arquivo | 2 | "Cancelar" avisa que "o que você já conferiu neste gráfico será perdido", mas nada foi conferido. | Sair direto, sem perguntar. | Feito. |
+| P8 | H9 | Importar, passo Projeto | 1 | Com o nome vazio, "Criar projeto" fica apagado sem explicação. | Texto "Digite um nome para o projeto." sob o campo. | Feito. |
+| P9 | H1 | Linhas e Meadas gastas | 1 | O botão "−" continua ativo no zero; o clique não faz nada. | Desativar o "−" no zero. | Feito. |
+| P10 | H2 | Tela de bordar | 1 | "Dados do gráfico" não diz que ali se anota o designer e a fonte. | Renomear para "Designer e fonte". | Feito, no botão e na janela. |
+| P11 | H8 | Linhas | 1 | Toda linha sem estoque e sem pedido diz "0 meadas" e "Tudo certo", o que dilui o que importa. | Mostrar "—" quando nada é pedido. | Feito em “Projetos pedem” e “Situação”. |
+| P12 | H8 | Boas-vindas e Meadas gastas | 1 | Uma moldura verde envolve a lista inteira; o título das boas-vindas e a primeira cor das meadas ficam colados nela. | Dar uma margem interna e não marcar o foco na área de rolagem. | Feito. |
 
 ## Pontos fortes observados
 

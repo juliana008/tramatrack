@@ -153,7 +153,7 @@ def test_the_situation_and_the_filter_follow_the_stash(
     window = _window(database)
     page = window.threads_page
     window.show_screen(Screen.THREADS)
-    assert _rows(page) == ["Comprar 2", "Tudo certo"]
+    assert _rows(page) == ["Comprar 2", "—"]
 
     page.missing_button.click()
     assert _rows(page) == ["Comprar 2"]
@@ -172,7 +172,7 @@ def test_the_situation_and_the_filter_follow_the_stash(
     page.step_buttons(0)[0].click()
     assert _rows(page) == ["Comprar 1"]
     page.all_button.click()
-    assert _rows(page) == ["Comprar 1", "Tudo certo"]
+    assert _rows(page) == ["Comprar 1", "—"]
 
 
 def test_the_warning_and_the_filter_follow_the_chosen_project(
@@ -216,7 +216,7 @@ def test_a_long_warning_scrolls_and_a_small_window_keeps_the_situation(
     assert page.table.isColumnHidden(COL_STATUS)
     name = page.table.item(0, COL_THREAD)
     assert name is not None
-    assert name.text() == "Anchor 00901\npedem 0\nTudo certo"
+    assert name.text() == "Anchor 00901\npedem —"
     page.started_menu(0).actions()[2].trigger()
     assert page.table.columnWidth(COL_THREAD) >= 140
 

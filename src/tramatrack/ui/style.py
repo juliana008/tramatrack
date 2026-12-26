@@ -708,6 +708,10 @@ QPushButton[role="step"] {{
 QPushButton[role="step"]:hover {{
     background: {BACKGROUND};
 }}
+QPushButton[role="step"]:disabled {{
+    color: #B8AD9B;
+    border-color: #E4D9C6;
+}}
 QPushButton[role="started"] {{
     min-height: 30px;
     max-height: 30px;

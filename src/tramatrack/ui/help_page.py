@@ -38,6 +38,21 @@ FIRST_STEPS = (
     "Dê um nome, escolha a pasta e pronto para bordar.",
 )
 
+THREADS_TEXTS = (
+    "Em Linhas, importe o PDF do catálogo Anchor ou DMC e marque com + e − as "
+    "meadas que você tem.",
+    "“Falta comprar” compara o seu estoque com o que os projetos abertos pedem, e "
+    "“Lista de compras” junta o que falta.",
+    "Na tela de bordar, “Meadas” registra as meadas que você gastou.",
+)
+
+BACKUP_TEXTS = (
+    "Em Configurações, “Exportar tudo” salva os projetos e as meadas em um arquivo "
+    ".zip. “Importar backup” traz tudo de volta, sem apagar o que já existe.",
+    "O catálogo de linhas não vai no backup: em outro computador, importe o PDF "
+    "de novo.",
+)
+
 ABOUT = (
     f"TramaTrack {__version__} · criado por Juliana (juliana008) · "
     "licença AGPL-3.0-or-later\nSeus gráficos ficam só neste computador."
@@ -70,8 +85,10 @@ class HelpPage(QWidget):
         self._columns.addLayout(left, 11)
         right = QVBoxLayout()
         right.setSpacing(20)
-        right.addWidget(self._build_area())
+        right.addWidget(self._build_texts("Marcar e desmarcar uma área", AREA_TEXTS))
         right.addWidget(self._build_first_steps())
+        for title, texts in (("Linhas", THREADS_TEXTS), ("Backup", BACKUP_TEXTS)):
+            right.addWidget(self._build_texts(title, texts))
         about = make_label(ABOUT, "muted")
         about.setWordWrap(True)
         right.addWidget(about)
@@ -111,9 +128,9 @@ class HelpPage(QWidget):
             layout.addLayout(row)
         return card
 
-    def _build_area(self) -> QFrame:
-        card, layout = make_card("Marcar e desmarcar uma área")
-        for text in AREA_TEXTS:
+    def _build_texts(self, title: str, texts: tuple[str, ...]) -> QFrame:
+        card, layout = make_card(title)
+        for text in texts:
             add_text(layout, text)
         return card
 

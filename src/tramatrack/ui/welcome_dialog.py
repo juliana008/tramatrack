@@ -5,6 +5,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from tramatrack.ui.cards import add_text, make_card, make_scroll
+from tramatrack.ui.focus_ring import RING_ONLY_WHEN_SCROLLABLE
 from tramatrack.ui.style import TEXT
 from tramatrack.ui.widgets import make_button, make_label
 
@@ -105,7 +106,7 @@ class WelcomeDialog(QDialog):
 
         content = QWidget()
         body = QVBoxLayout(content)
-        body.setContentsMargins(0, 0, 8, 0)
+        body.setContentsMargins(8, 8, 12, 8)
         body.setSpacing(14)
         body.addWidget(make_label("Boas-vindas ao TramaTrack", "panel-heading"))
         columns = QHBoxLayout()
@@ -132,7 +133,9 @@ class WelcomeDialog(QDialog):
         image.addStretch(1)
         columns.addWidget(card, 1)
         body.addStretch(1)
-        layout.addWidget(make_scroll(content), 1)
+        scroll = make_scroll(content)
+        scroll.setProperty(RING_ONLY_WHEN_SCROLLABLE, True)
+        layout.addWidget(scroll, 1)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -144,3 +147,5 @@ class WelcomeDialog(QDialog):
         buttons.addWidget(self.later_button)
         buttons.addWidget(self.import_button)
         layout.addLayout(buttons)
+        # Without this the list of texts would be the first to get the focus.
+        self.import_button.setFocus()

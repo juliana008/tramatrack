@@ -1,4 +1,4 @@
-"""Dialog "Dados do gráfico" to enter the designer credit (RNF04)."""
+"""Dialog "Designer e fonte" to enter the designer credit (RNF04)."""
 
 from PySide6.QtWidgets import (
     QDialog,
@@ -26,11 +26,11 @@ class CreditDialog(QDialog):
             parent: Parent widget.
         """
         super().__init__(parent)
-        self.setWindowTitle("Dados do gráfico")
+        self.setWindowTitle("Designer e fonte")
         self.setModal(True)
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
-        layout.addWidget(make_label("Dados do gráfico", "heading"))
+        layout.addWidget(make_label("Designer e fonte", "heading"))
         layout.addWidget(make_label("Designer (opcional)"))
         self.name_field = QLineEdit(credit.name)
         self.name_field.setAccessibleName("Designer")
