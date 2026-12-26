@@ -175,7 +175,8 @@ def test_keys_zoom_and_scroll(qapp: QApplication) -> None:
 
     view.zoom_by(4)
     view.verticalScrollBar().setValue(0)
-    QTest.keyClick(view, Qt.Key.Key_Down)
+    for _ in range(31):
+        QTest.keyClick(view, Qt.Key.Key_Down)
     assert view.verticalScrollBar().value() > 0
 
 

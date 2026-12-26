@@ -944,8 +944,9 @@ class ProjectPage(QWidget):
 
     HINTS = (
         "Clique ou arraste: marcar ponto a ponto · Shift + arrastar: marcar "
-        "área · Ctrl + Shift + arrastar: desmarcar área · P: próximo ponto que "
-        "falta · 0: gráfico inteiro · Esc: todas as cores"
+        "área · Ctrl + Shift + arrastar: desmarcar área · Setas e Espaço: marcar "
+        "pelo teclado · P: próximo ponto que falta · 0: gráfico inteiro · Esc: "
+        "todas as cores"
     )
     """Second line of the footer."""
 

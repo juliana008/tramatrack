@@ -1,6 +1,9 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from synthetic.files import save_image
@@ -113,3 +116,47 @@ def test_the_wizard_button_runs_the_calibration_and_keeps_the_grid(
     assert seen[0].cols == 10
     window.import_wizard.calibrate_button.click()
     assert seen[1] == answer
+
+
+def _shown_dialog(qapp: QApplication) -> GridCalibrationDialog:
+    dialog = GridCalibrationDialog(CHART, START)
+    dialog.show()
+    dialog.activateWindow()
+    dialog.view.setFocus(Qt.FocusReason.OtherFocusReason)
+    qapp.processEvents()
+    return dialog
+
+
+def test_tab_goes_through_the_corners_and_leaves(qapp: QApplication) -> None:
+    dialog = _shown_dialog(qapp)
+    view = dialog.view
+    assert view.chosen_corner is None
+
+    for corner in range(4):
+        QTest.keyClick(view, Qt.Key.Key_Tab)
+        assert view.chosen_corner == corner
+        assert view.hasFocus()
+    assert view.accessibleDescription() == "Canto inferior esquerdo"
+
+    QTest.keyClick(view, Qt.Key.Key_Tab)
+    assert not view.hasFocus()
+    assert view.chosen_corner is None
+
+    QTest.keyClick(dialog.focusWidget(), Qt.Key.Key_Backtab)
+    assert view.hasFocus()
+    assert view.chosen_corner == 3
+    dialog.close()
+
+
+def test_the_arrows_move_the_chosen_corner(qapp: QApplication) -> None:
+    dialog = _shown_dialog(qapp)
+    view = dialog.view
+    QTest.keyClick(view, Qt.Key.Key_Tab)
+    pixel = 1 / view.zoom
+
+    QTest.keyClick(view, Qt.Key.Key_Right)
+    assert view.corners[0] == pytest.approx((5.0 + pixel, 5.0))
+    QTest.keyClick(view, Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)
+    assert view.corners[0] == pytest.approx((5.0 + pixel, 5.0 + 10 * pixel))
+    assert view.corners[2] == pytest.approx((45.0, 35.0))
+    dialog.close()

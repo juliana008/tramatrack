@@ -10,12 +10,13 @@ from tramatrack.ui.responsive import NARROW_PAGE
 from tramatrack.ui.widgets import make_button, make_label
 
 SHORTCUTS = (
-    ("Marcar ou desmarcar um ponto", "Clique"),
+    ("Marcar ou desmarcar um ponto", "Clique ou Espaço"),
+    ("Escolher o ponto pelo teclado", "Tab até o gráfico, depois setas"),
     ("Marcar vários pontos seguidos", "Arrastar"),
     ("Marcar uma área", "Shift + arrastar"),
     ("Desmarcar uma área", "Ctrl + Shift + arrastar"),
     ("Zoom", "Ctrl + rodinha, + ou −"),
-    ("Mover o gráfico", "Rodinha, setas ou botão do meio"),
+    ("Mover o gráfico", "Rodinha, botão do meio ou setas"),
     ("Próximo ponto que falta", "P"),
     ("Ver o gráfico inteiro", "0"),
     ("Cancelar a área; fora disso, todas as cores", "Esc"),

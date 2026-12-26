@@ -16,6 +16,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
+    QFocusEvent,
     QFont,
     QImage,
     QKeyEvent,
@@ -122,7 +123,16 @@ REDRAW_ALL_ABOVE = 2000
 NOTCH_PIXELS = 60
 """How far one wheel notch scrolls, in screen pixels."""
 KEY_PIXELS = 40
-"""How far one arrow key scrolls, in screen pixels."""
+"""Step of the scroll bars, in screen pixels."""
+ARROW_STEPS = {
+    Qt.Key.Key_Up: (-1, 0),
+    Qt.Key.Key_Down: (1, 0),
+    Qt.Key.Key_Left: (0, -1),
+    Qt.Key.Key_Right: (0, 1),
+}
+"""Rows and columns each arrow key moves the highlighted cell."""
+CURSOR_INK = "#2E2A26"
+"""Dark line of the highlighted cell, between two white ones."""
 
 
 class ViewMode(Enum):
@@ -342,9 +352,10 @@ class ChartView(QAbstractScrollArea):
 
     The wheel scrolls up and down, Shift and the wheel scroll sideways, and
     Ctrl and the wheel (or a pinch) zoom around the pointer. A trackpad
-    scrolls both ways. The arrow keys scroll, "+" and "-" zoom, and the
-    middle button drags the chart. The view starts with the whole chart in
-    sight and keeps it so on resize until the person zooms.
+    scrolls both ways, and the middle button drags the chart. With the
+    keyboard, the arrow keys move a highlighted cell, which the view follows,
+    Space marks or unmarks it (RNF10), and "+" and "-" zoom. The view starts
+    with the whole chart in sight and keeps it so on resize until the person zooms.
     """
 
     hovered = Signal(object)
@@ -362,7 +373,7 @@ class ChartView(QAbstractScrollArea):
         """
         super().__init__(parent)
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName("Gráfico")
         self.viewport().setMouseTracking(True)
         self.horizontalScrollBar().setSingleStep(KEY_PIXELS)
@@ -387,6 +398,13 @@ class ChartView(QAbstractScrollArea):
         self._area: tuple[tuple[int, int], tuple[int, int]] | None = None
         self._area_unmark = False
         self._focused: tuple[int, int] | None = None
+        self._cursor: tuple[int, int] | None = None
+        self._cursor_shown = False
+
+    @property
+    def cursor_cell(self) -> tuple[int, int] | None:
+        """The cell highlighted for the keyboard, or None when none shows."""
+        return self._cursor if self._cursor_shown else None
 
     @property
     def focused_cell(self) -> tuple[int, int] | None:
@@ -500,6 +518,8 @@ class ChartView(QAbstractScrollArea):
         self._active = None
         self._fabric = DEFAULT_FABRIC
         self._focused = None
+        self._cursor = None
+        self._cursor_shown = False
         self._rebuild()
         self._set_hovered(None)
         self.fit()
@@ -609,6 +629,8 @@ class ChartView(QAbstractScrollArea):
             return None
         self._focused = self._progress.next_missing(self._focused, self._active)
         if self._focused is not None:
+            # The arrows and Space go on from the stitch found.
+            self._cursor = self._focused
             self._reveal(*self._focused)
         self.viewport().update()
         return self._focused
@@ -623,6 +645,97 @@ class ChartView(QAbstractScrollArea):
         self.scroll_by(rect.center().x() - middle.x(), rect.center().y() - middle.y())
         self._fitted = False
         self.view_changed.emit()
+
+    def _show_cursor(self, cell: tuple[int, int] | None = None) -> None:
+        """Highlight a cell, bring it into sight and tell which one it is.
+
+        Args:
+            cell: The cell; None keeps the last one, or takes the middle one.
+        """
+        if self._chart is None:
+            return
+        if cell is None:
+            cell = self._cursor
+        if cell is None:
+            cell = self._clamped_cell(QPointF(self.viewport().rect().center()))
+        self._cursor, self._cursor_shown = cell, True
+        self._keep_in_sight(*cell)
+        self._hovered = cell
+        self.hovered.emit(cell)
+        self.viewport().update()
+
+    def _keep_in_sight(self, row: int, col: int) -> None:
+        """Scroll just enough to show a cell clear of the edge numbers."""
+        rect = self.cell_rect(row, col)
+        view = self.viewport().size()
+        dx = min(0.0, rect.left() - MARGIN) or max(
+            0.0, rect.right() - (view.width() - MARGIN)
+        )
+        dy = min(0.0, rect.top() - MARGIN) or max(
+            0.0, rect.bottom() - (view.height() - MARGIN)
+        )
+        hbar, vbar = self.horizontalScrollBar(), self.verticalScrollBar()
+        before = hbar.value(), vbar.value()
+        self.scroll_by(dx, dy)
+        if (hbar.value(), vbar.value()) != before:
+            self._fitted = False
+            self.view_changed.emit()
+
+    def _move_cursor(self, rows: int, cols: int) -> None:
+        """Move the highlight; the first press only shows where it is."""
+        if self._chart is None:
+            return
+        if not self._cursor_shown or self._cursor is None:
+            self._show_cursor()
+            return
+        row, col = self._cursor
+        grid = self._chart.grid
+        self._show_cursor(
+            (
+                min(max(row + rows, 0), grid.rows - 1),
+                min(max(col + cols, 0), grid.cols - 1),
+            )
+        )
+
+    def _mark_cursor(self) -> None:
+        """Mark or unmark the highlighted cell, as one step."""
+        if self._progress is None or self._marking is not None:
+            return
+        if not self._cursor_shown or self._cursor is None:
+            self._show_cursor()
+            return
+        # The cell may have been scrolled away with the mouse.
+        self._show_cursor()
+        self._progress.begin_step()
+        self._start_marking(*self._cursor)
+        self._stop_marking()
+
+    def focusInEvent(self, event: QFocusEvent) -> None:  # noqa: N802 (Qt name)
+        """Highlight a cell when the chart is reached with Tab.
+
+        Args:
+            event: The focus event.
+        """
+        super().focusInEvent(event)
+        if event.reason() in (
+            Qt.FocusReason.TabFocusReason,
+            Qt.FocusReason.BacktabFocusReason,
+        ):
+            self._show_cursor()
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:  # noqa: N802 (Qt name)
+        """Remove the highlight when the focus goes to another control.
+
+        Args:
+            event: The focus event.
+        """
+        super().focusOutEvent(event)
+        if event.reason() not in (
+            Qt.FocusReason.ActiveWindowFocusReason,
+            Qt.FocusReason.PopupFocusReason,
+        ):
+            self._cursor_shown = False
+            self.viewport().update()
 
     def zoom_by(self, factor: float, at: QPointF | None = None) -> None:
         """Zoom in (factor above 1) or out, within limits.
@@ -817,7 +930,9 @@ class ChartView(QAbstractScrollArea):
         self.scroll_by(dx, dy)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt name)
-        """Zoom with "+" and "-"; the arrow keys scroll; Esc cancels an area.
+        """Arrows move the highlighted cell, Space marks it, "+" and "-" zoom.
+
+        Esc cancels an area being selected.
 
         Args:
             event: The key event.
@@ -825,6 +940,13 @@ class ChartView(QAbstractScrollArea):
         key = event.key()
         if key == Qt.Key.Key_Escape and self._area is not None:
             self.cancel_area()
+            event.accept()
+        elif key in ARROW_STEPS:
+            self._move_cursor(*ARROW_STEPS[Qt.Key(key)])
+            event.accept()
+        elif key == Qt.Key.Key_Space:
+            if not event.isAutoRepeat():
+                self._mark_cursor()
             event.accept()
         elif key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
             self.zoom_in()
@@ -854,7 +976,11 @@ class ChartView(QAbstractScrollArea):
                 event.accept()
                 return
             cell = self.cell_at(event.position())
+            if self._cursor_shown:
+                self._cursor_shown = False
+                self.viewport().update()
             if cell is not None:
+                self._cursor = cell
                 # The click and the whole drag that follows are one step.
                 self._progress.begin_step()
                 self._start_marking(*cell)
@@ -1121,6 +1247,7 @@ class ChartView(QAbstractScrollArea):
             self._paint_stitches(painter, origin, (top, bottom), (left, right))
             self._paint_grid(painter, origin, (top, bottom), (left, right))
         self._paint_focus(painter)
+        self._paint_cursor(painter)
         self._paint_area(painter, origin)
         self._paint_arrows(painter, origin)
         self._paint_numbers(painter, origin, (row0, row1), (col0, col1))
@@ -1176,6 +1303,19 @@ class ChartView(QAbstractScrollArea):
         painter.setPen(QPen(AREA_BLUE, 2))
         painter.drawRect(ring.adjusted(-2, -2, 2, 2))
 
+    def _paint_cursor(self, painter: QPainter) -> None:
+        """The highlight of the keyboard, dark and white to show on any color."""
+        cell = self.cursor_cell
+        if cell is None:
+            return
+        rect = self.cell_rect(*cell)
+        grow = max(0.0, (FOCUS_MIN_PX - rect.width()) / 2)
+        frame = rect.adjusted(-grow, -grow, grow, grow)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for color, width in (("#FFFFFF", 5), (CURSOR_INK, 3)):
+            painter.setPen(QPen(QColor(color), width))
+            painter.drawRect(frame)
+
     def _paint_area(self, painter: QPainter, origin: QPointF) -> None:
         """The area being selected, with the label of what it will do."""
         corners, chart, progress = self._area_corners(), self._chart, self._progress
@@ -1193,8 +1333,11 @@ class ChartView(QAbstractScrollArea):
         pen = QPen(AREA_BLUE, 2)
         if self._area_unmark:
             pen.setStyle(Qt.PenStyle.DashLine)
-        painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
+        # A white line beside the blue one, which fades on dark fabrics.
+        painter.setPen(QPen(QColor("#FFFFFF"), 2))
+        painter.drawRect(rect.adjusted(-2, -2, 2, 2))
+        painter.setPen(pen)
         painter.drawRect(rect)
         count = len(
             progress.area_changes(*corners, not self._area_unmark, self._active)
