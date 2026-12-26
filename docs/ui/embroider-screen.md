@@ -5,7 +5,8 @@ Out of scope for MVP 2: session time in the footer and the "Histórico" button (
 ## Layout
 - Header (60px, bg #FBF8F3, bottom border #E1D7C6): "‹ Projetos" back link, project name (Lora 21px), view-mode segmented control, flexible space, Undo and Redo icon buttons (44×40, aria-labels "Desfazer"/"Refazer").
 - Center: the chart. Right: side panel, 320px, bg #FBF8F3, left border #E1D7C6.
-- Footer (64px): line 1 = hover info in the middle, "<n>% concluído" on the right, and the discreet "Salvo às hh:mm" (grey #6B635A, small). Line 2, centered, 13px grey: "Clique ou arraste: marcar ponto a ponto · Shift + arrastar: marcar área · Ctrl + Shift + arrastar: desmarcar área · Roda do mouse: zoom · Botão direito: mover · Setas e Espaço: marcar pelo teclado · P: próximo ponto que falta · 0: gráfico inteiro · Esc: todas as cores".
+- Footer (48px): one line, with the hover info in the middle, "<n>% concluído" on the right, and the discreet "Salvo às hh:mm" (grey #6B635A, small). No shortcut line (#176).
+- Shortcuts: a discreet "?" button (44×40, aria-label "Atalhos") after Redo opens a pop-up list of the mouse and keyboard shortcuts, the same as in "Ajuda"; Esc or a click outside closes it. "Ajustar o grid" has the same button beside its heading (#176).
 
 ## Chart (#24, #25)
 - Fabric cells #E9E2D4 by default. The side panel offers darker ones (#9A958C, #7F8FA6, #5E7A66), kept per project, so light threads stand out. Grid lines black at 55% opacity, 1px; every 10th line 2px solid black; outer border 2px black.

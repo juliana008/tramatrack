@@ -267,7 +267,7 @@ QPushButton[role="session-text"] {{
 QPushButton[role="session-text"]:hover {{
     color: {TEXT};
 }}
-QFrame#sessionPopup {{
+QFrame#sessionPopup, QFrame#shortcutsPopup {{
     background: {SURFACE};
     border: 1px solid {CONTROL_BORDER};
     border-radius: 10px;

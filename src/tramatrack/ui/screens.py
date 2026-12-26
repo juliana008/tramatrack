@@ -53,6 +53,7 @@ from tramatrack.ui.grid_preview import GridPreview
 from tramatrack.ui.project_card import ProjectCard
 from tramatrack.ui.responsive import NARROW_PAGE, CurrentPageStack, WrappingRow
 from tramatrack.ui.session_popup import SessionPopup, session_text
+from tramatrack.ui.shortcuts_button import EMBROIDER_SHORTCUTS, ShortcutsButton
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import SegmentButton, make_button, make_label
 
@@ -1033,14 +1034,6 @@ class ProjectPage(QWidget):
     right, and a footer that tells what is under the pointer.
     """
 
-    HINTS = (
-        "Clique ou arraste: marcar ponto a ponto · Shift + arrastar: marcar "
-        "área · Ctrl + Shift + arrastar: desmarcar área · Roda do mouse: zoom · "
-        "Botão direito: mover · Setas e Espaço: marcar pelo teclado · P: próximo "
-        "ponto que falta · 0: gráfico inteiro · Esc: todas as cores"
-    )
-    """Second line of the footer."""
-
     def __init__(self) -> None:
         """Build the header, the chart, the side panel and the footer."""
         super().__init__()
@@ -1116,6 +1109,10 @@ class ProjectPage(QWidget):
         self.redo_button = _icon_button("↷", "Refazer", "Ctrl+Y")
         actions.addWidget(self.undo_button)
         actions.addWidget(self.redo_button)
+        self.shortcuts_button = ShortcutsButton(
+            "Atalhos na tela de bordar", EMBROIDER_SHORTCUTS
+        )
+        actions.addWidget(self.shortcuts_button)
         self.header = WrappingRow(left, right)
         self.header.setObjectName("projectHeader")
         return self.header
@@ -1220,12 +1217,9 @@ class ProjectPage(QWidget):
     def _build_footer(self) -> QFrame:
         footer = QFrame()
         footer.setObjectName("projectFooter")
-        footer.setMinimumHeight(64)
-        column = QVBoxLayout(footer)
-        column.setContentsMargins(20, 8, 20, 8)
-        column.setSpacing(4)
-        line = QHBoxLayout()
-        line.setContentsMargins(0, 0, 0, 0)
+        footer.setMinimumHeight(48)
+        line = QHBoxLayout(footer)
+        line.setContentsMargins(20, 8, 20, 8)
         self.hover_label = make_label(hover_text(None, None), "footer")
         self.hover_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.percent_label = make_label("", "footer")
@@ -1241,11 +1235,6 @@ class ProjectPage(QWidget):
         line.addWidget(self.hover_label, 3)
         line.addWidget(self.percent_label, 1)
         line.addWidget(self.saved_label, 1)
-        column.addLayout(line)
-        hints = make_label(self.HINTS, "hint")
-        hints.setWordWrap(True)
-        hints.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        column.addWidget(hints)
         return footer
 
     def _build_session(self) -> QHBoxLayout:

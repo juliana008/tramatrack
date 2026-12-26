@@ -34,6 +34,7 @@ from tramatrack.application.chart_import import ChartImage
 from tramatrack.application.grid_calibration import CalibrateGrid
 from tramatrack.domain.grid import Grid, InvalidGridError, Point
 from tramatrack.ui.grid_preview import GRID_COLOR, chart_pixmap, grid_path
+from tramatrack.ui.shortcuts_button import ShortcutsButton
 from tramatrack.ui.style import TEXT
 from tramatrack.ui.widgets import make_button, make_label
 from tramatrack.ui.zoom_view import ZoomButtons, ZoomView
@@ -101,6 +102,16 @@ class _Handle(QGraphicsEllipseItem):
         if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
             self._owner.corner_moved(self)
         return super().itemChange(change, value)
+
+
+SHORTCUTS = (
+    ("Zoom", "Rodinha do mouse"),
+    ("Mover o gráfico", "Arrastar com o botão direito"),
+    ("Escolher o canto", "Tab / Shift + Tab"),
+    ("Mover o canto escolhido", "Setas"),
+    ("Mover o canto mais", "Shift + setas"),
+)
+"""Listed by the "?" button of the dialog."""
 
 
 class CalibrationView(ZoomView):
@@ -348,13 +359,15 @@ class GridCalibrationDialog(QDialog):
         self.result_grid: Grid | None = None
 
         layout = QVBoxLayout(self)
-        layout.addWidget(make_label("Ajuste o grid à mão", "heading"))
+        top = QHBoxLayout()
+        top.addWidget(make_label("Ajuste o grid à mão", "heading"))
+        top.addStretch(1)
+        self.shortcuts_button = ShortcutsButton("Atalhos no ajuste do grid", SHORTCUTS)
+        top.addWidget(self.shortcuts_button)
+        layout.addLayout(top)
         instructions = make_label(
             "Arraste um canto até a borda do grid: o quadro continua "
-            "retangular. Informe quantas colunas e linhas ele tem. A roda do "
-            "mouse dá zoom; arraste com o botão direito para mover. Pelo "
-            "teclado: Tab escolhe o canto, as setas o movem e Shift + setas "
-            "movem mais.",
+            "retangular. Informe quantas colunas e linhas ele tem.",
             "muted",
         )
         instructions.setWordWrap(True)
