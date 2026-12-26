@@ -34,9 +34,9 @@ from tramatrack.domain.grid_size_hint import GridSizeHint
 from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.project import DesignerCredit, ProjectStatus
 from tramatrack.domain.stitch_chart import StitchChart
-from tramatrack.domain.view_state import ViewState
+from tramatrack.domain.view_state import DEFAULT_FABRIC, ViewState
 from tramatrack.ui.chart_preview import ChartPreview, Thumbnail
-from tramatrack.ui.chart_view import ChartView, ViewMode, hover_text
+from tramatrack.ui.chart_view import FABRICS, ChartView, ViewMode, hover_text
 from tramatrack.ui.color_cards import ColorCards
 from tramatrack.ui.color_step import ColorStep, plural
 from tramatrack.ui.fabric_chooser import FabricChooser, FabricDialog
@@ -1092,8 +1092,45 @@ class ProjectPage(QWidget):
         self.fit_button = _panel_button("Ver o gráfico inteiro", "0", show_key=False)
         self.fit_button.clicked.connect(self.chart_view.fit)
         column.addWidget(self.fit_button)
+        column.addLayout(self._build_fabrics())
         column.addWidget(self.color_cards, 1)
         return panel
+
+    def _build_fabrics(self) -> QHBoxLayout:
+        """One button for each fabric color, painted with it."""
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(make_label("Tecido", "summary"))
+        row.addStretch(1)
+        group = QButtonGroup(self)
+        self.fabric_buttons: dict[str, QPushButton] = {}
+        for name, (label, color) in FABRICS.items():
+            button = make_button("")
+            button.setCheckable(True)
+            button.setAccessibleName(f"Tecido {label.lower()}")
+            button.setToolTip(label)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setStyleSheet(
+                f"QPushButton {{ background: {color}; border: 1px solid #C9BBA4;"
+                " border-radius: 8px; min-width: 32px; max-width: 32px;"
+                " min-height: 32px; max-height: 32px; padding: 0; }"
+                " QPushButton:checked { border: 3px solid #2E2A26; }"
+            )
+            button.clicked.connect(lambda _=False, n=name: self.set_fabric(n))
+            group.addButton(button)
+            row.addWidget(button)
+            self.fabric_buttons[name] = button
+        self.fabric_buttons[DEFAULT_FABRIC].setChecked(True)
+        return row
+
+    def set_fabric(self, name: str) -> None:
+        """Change the color of the fabric and select its button.
+
+        Args:
+            name: One of FABRICS; an unknown one is the default.
+        """
+        self.chart_view.set_fabric(name)
+        self.fabric_buttons[self.chart_view.fabric].setChecked(True)
 
     def _build_footer(self) -> QFrame:
         footer = QFrame()
@@ -1221,6 +1258,7 @@ class ProjectPage(QWidget):
             col,
             row,
             self.chart_view.active_color,
+            self.chart_view.fabric,
         )
 
     def _restore_view(self, view: ViewState | None) -> None:
@@ -1228,6 +1266,7 @@ class ProjectPage(QWidget):
         modes = {mode.value: mode for mode in ViewMode}
         mode = ViewMode.COLOR_SYMBOLS if view is None else modes.get(view.mode)
         self.set_view_mode(mode or ViewMode.COLOR_SYMBOLS)
+        self.set_fabric(DEFAULT_FABRIC if view is None else view.fabric)
         if view is None:
             self.color_cards.set_active(None)
             return

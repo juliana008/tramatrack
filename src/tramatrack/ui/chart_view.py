@@ -33,9 +33,19 @@ from PySide6.QtWidgets import QAbstractScrollArea, QFrame, QWidget
 from tramatrack.domain.colors import Rgb
 from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
+from tramatrack.domain.view_state import DEFAULT_FABRIC
 from tramatrack.ui.style import BACKGROUND, MUTED
 
 FABRIC = "#E9E2D4"
+"""Fabric as approved in the prototype."""
+FABRICS = {
+    DEFAULT_FABRIC: ("Cru", FABRIC),
+    "gray": ("Cinza", "#9A958C"),
+    "blue": ("Azul acinzentado", "#7F8FA6"),
+    "green": ("Verde escuro", "#5E7A66"),
+}
+"""Fabric colors to choose from: what each one is called and its color. The
+darker ones make light threads stand out."""
 """Color of the cells left as fabric."""
 DARK_INK = "#2E2A26"
 """Symbol color on light cells."""
@@ -47,11 +57,20 @@ DONE_SYMBOLS_CELL = (0xA9, 0xC4, 0xB1)
 """Cell color of a done stitch in the symbols-only mode: a clear sage green."""
 DONE_BASE = (0xFB, 0xF8, 0xF3)
 """Color a done stitch is mixed with (#FBF8F3)."""
-DONE_MIX = 0.25
+DONE_MIX = 0.65
 """Share of the thread color kept in a done stitch."""
 DIM_OPACITY = 0.2
 """Opacity of the stitches of the colors that are not the active one."""
-DONE_LINE = QColor(46, 42, 38, 140)
+DONE_LINE = QColor(46, 42, 38)
+"""Ink of the cross over a done stitch."""
+DONE_HALO = QColor(255, 255, 255, 200)
+"""Edge around the cross, so it also reads on dark threads."""
+DONE_INSET = 0.18
+"""Room around the cross, as a share of the cell."""
+DONE_WIDTH = 0.12
+"""Thickness of the cross, as a share of the cell."""
+HALO_MIN_CELL = 10.0
+"""Smaller cells have no room for the edge of the cross."""
 """Thin diagonal line over a done stitch: rgba(46, 42, 38, 0.55)."""
 AREA_BLUE = QColor("#2F6FB0")
 """Border of the area being selected."""
@@ -206,7 +225,7 @@ def is_heavy_line(index: int, count: int) -> bool:
 
 
 def done_color(rgb: Rgb) -> Rgb:
-    """Return the color of a done stitch: the thread color mixed 25% with #FBF8F3.
+    """Return the color of a done stitch: the thread color mixed 65% with #FBF8F3.
 
     Args:
         rgb: Thread color.
@@ -240,7 +259,11 @@ def dim_color(rgb: Rgb) -> Rgb:
 
 
 def cell_rgb(
-    color: ChartColor, mode: ViewMode, done: bool = False, dimmed: bool = False
+    color: ChartColor,
+    mode: ViewMode,
+    done: bool = False,
+    dimmed: bool = False,
+    fabric: str = DEFAULT_FABRIC,
 ) -> Rgb:
     """Return the fill color of a cell in a view mode.
 
@@ -250,13 +273,17 @@ def cell_rgb(
         done: Whether the stitch is done.
         dimmed: Whether the stitch is faded because another color is active.
             Fabric is never faded.
+        fabric: Name of the fabric color chosen, one of FABRICS.
 
     Returns:
         The RGB of the cell.
     """
     if color.fabric:
-        fabric = QColor(SYMBOL_ONLY_CELL if mode is ViewMode.SYMBOLS else FABRIC)
-        return fabric.red(), fabric.green(), fabric.blue()
+        ground = QColor(FABRICS.get(fabric, FABRICS[DEFAULT_FABRIC])[1])
+        # The symbols-only mode is white until a fabric color is chosen.
+        if mode is ViewMode.SYMBOLS and fabric not in FABRICS.keys() - {DEFAULT_FABRIC}:
+            ground = QColor(SYMBOL_ONLY_CELL)
+        return ground.red(), ground.green(), ground.blue()
     if mode is ViewMode.SYMBOLS:
         rgb = DONE_SYMBOLS_CELL if done else (255, 255, 255)
     else:
@@ -269,6 +296,7 @@ def chart_image(
     mode: ViewMode = ViewMode.COLOR_SYMBOLS,
     progress: StitchProgress | None = None,
     active: int | None = None,
+    fabric: str = DEFAULT_FABRIC,
 ) -> QImage:
     """Draw the chart with one pixel per cell, fabric in its own color.
 
@@ -278,6 +306,7 @@ def chart_image(
         progress: The stitches done, drawn washed out; None for none.
         active: Index of the active color; the stitches of the others are
             faded to 20% opacity. None fades nothing.
+        fabric: Name of the fabric color chosen, one of FABRICS.
 
     Returns:
         An image as wide as the columns and as tall as the rows.
@@ -285,7 +314,7 @@ def chart_image(
     dimmed = [active is not None and i != active for i in range(len(chart.colors))]
     palette = np.array(
         [
-            cell_rgb(c, mode, dimmed=d)
+            cell_rgb(c, mode, dimmed=d, fabric=fabric)
             for c, d in zip(chart.colors, dimmed, strict=True)
         ],
         dtype=np.uint8,
@@ -294,7 +323,7 @@ def chart_image(
     pixels = np.ascontiguousarray(palette[cells])
     if progress is not None and progress.done_count:
         washed = [
-            cell_rgb(c, mode, done=True, dimmed=d)
+            cell_rgb(c, mode, done=True, dimmed=d, fabric=fabric)
             for c, d in zip(chart.colors, dimmed, strict=True)
         ]
         for row, col in progress.done_cells():
@@ -463,6 +492,7 @@ class ChartView(QAbstractScrollArea):
         self._mark_from = None
         self._area = None
         self._active = None
+        self._fabric = DEFAULT_FABRIC
         self._focused = None
         self._rebuild()
         self._set_hovered(None)
@@ -485,6 +515,25 @@ class ChartView(QAbstractScrollArea):
         if mode is self._mode:
             return
         self._mode = mode
+        self._rebuild()
+        self.viewport().update()
+        self.view_changed.emit()
+
+    @property
+    def fabric(self) -> str:
+        """Name of the fabric color chosen."""
+        return self._fabric
+
+    def set_fabric(self, name: str) -> None:
+        """Draw the fabric in another color, keeping zoom and position.
+
+        Args:
+            name: One of FABRICS; an unknown one is the default.
+        """
+        name = name if name in FABRICS else DEFAULT_FABRIC
+        if name == self._fabric:
+            return
+        self._fabric = name
         self._rebuild()
         self.viewport().update()
         self.view_changed.emit()
@@ -518,7 +567,9 @@ class ChartView(QAbstractScrollArea):
         self._image = (
             QImage()
             if chart is None
-            else chart_image(chart, self._mode, self._progress, self._active)
+            else chart_image(
+                chart, self._mode, self._progress, self._active, self._fabric
+            )
         )
         if chart is None:
             self._inks = []
@@ -867,6 +918,7 @@ class ChartView(QAbstractScrollArea):
                 self._mode,
                 progress.is_done(row, col),
                 self._is_dimmed(row, col),
+                self._fabric,
             )
             self._image.setPixelColor(col, row, QColor(r, g, b))
         self.viewport().update()
@@ -890,7 +942,11 @@ class ChartView(QAbstractScrollArea):
             return
         color = chart.colors[chart.cells[row][col]]
         r, g, b = cell_rgb(
-            color, self._mode, progress.is_done(row, col), self._is_dimmed(row, col)
+            color,
+            self._mode,
+            progress.is_done(row, col),
+            self._is_dimmed(row, col),
+            self._fabric,
         )
         self._image.setPixelColor(col, row, QColor(r, g, b))
         self.viewport().update(
@@ -1149,7 +1205,7 @@ class ChartView(QAbstractScrollArea):
         rows: tuple[int, int],
         cols: tuple[int, int],
     ) -> None:
-        """A thin diagonal line over every done stitch in sight."""
+        """A dark cross over every done stitch in sight."""
         progress = self._progress
         if progress is None or not progress.done_count:
             return
@@ -1161,14 +1217,27 @@ class ChartView(QAbstractScrollArea):
             for col in range(*cols):
                 if progress.is_done(row, col):
                     x = origin.x() + col * cell
-                    line = QLineF(x, y + cell, x + cell, y)
-                    (faded if self._is_dimmed(row, col) else lines).append(line)
-        painter.setPen(QPen(DONE_LINE, 1))
-        painter.drawLines(lines)
-        if faded:
-            painter.setOpacity(DIM_OPACITY)
-            painter.drawLines(faded)
-            painter.setOpacity(1.0)
+                    low, high = cell * DONE_INSET, cell * (1 - DONE_INSET)
+                    cross = (
+                        QLineF(x + low, y + high, x + high, y + low),
+                        QLineF(x + low, y + low, x + high, y + high),
+                    )
+                    (faded if self._is_dimmed(row, col) else lines).extend(cross)
+        width = max(1.0, cell * DONE_WIDTH)
+        pens = [QPen(DONE_LINE, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)]
+        if cell >= HALO_MIN_CELL:
+            halo = QPen(
+                DONE_HALO, width + 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap
+            )
+            pens.insert(0, halo)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for group, opacity in ((lines, 1.0), (faded, DIM_OPACITY)):
+            painter.setOpacity(opacity)
+            for pen in pens:
+                painter.setPen(pen)
+                painter.drawLines(group)
+        painter.restore()
 
     def _paint_arrows(self, painter: QPainter, origin: QPointF) -> None:
         """Small triangles on the four sides, pointing at the middle row and column."""
@@ -1215,15 +1284,12 @@ class ChartView(QAbstractScrollArea):
         glyphs = self._glyphs_for(painter)
         cell = self._cell
         progress = self._progress
-        symbols_only = self._mode is ViewMode.SYMBOLS
         for row in range(*rows):
             y = origin.y() + row * cell
             line = chart.cells[row]
             for col in range(*cols):
                 glyph = glyphs.get(line[col])
-                if glyph is not None and not (
-                    symbols_only and progress and progress.is_done(row, col)
-                ):
+                if glyph is not None and not (progress and progress.is_done(row, col)):
                     faded = self._is_dimmed(row, col)
                     if faded:
                         painter.setOpacity(DIM_OPACITY)

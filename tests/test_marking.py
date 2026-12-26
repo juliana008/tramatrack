@@ -8,6 +8,7 @@ from tramatrack.domain.progress import StitchProgress
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.ui.chart_view import (
     DONE_SYMBOLS_CELL,
+    FABRICS,
     ChartView,
     ViewMode,
     area_label,
@@ -67,7 +68,7 @@ def test_set_done_reports_whether_it_changed() -> None:
 
 
 def test_done_color_is_mixed_with_the_light_background() -> None:
-    assert done_color((0, 0, 0)) == (188, 186, 182)
+    assert done_color((0, 0, 0)) == (88, 87, 85)
 
 
 def test_chart_image_washes_out_done_stitches(qapp: QApplication) -> None:
@@ -423,3 +424,15 @@ def test_fabric_is_locked_and_keeps_the_normal_pointer(qapp: QApplication) -> No
 
     assert view.viewport().cursor().shape() == Qt.CursorShape.ArrowCursor
     assert progress.done_count == 0
+
+
+def test_a_darker_fabric_colors_only_the_fabric(qapp: QApplication) -> None:
+    view = _view()
+    thread = view._image.pixelColor(2, 0)
+
+    view.set_fabric("green")
+
+    assert view._image.pixelColor(0, 0) == QColor(FABRICS["green"][1])
+    assert view._image.pixelColor(2, 0) == thread
+    view.set_fabric("unknown")
+    assert view.fabric == "raw"

@@ -191,6 +191,10 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE thread ADD COLUMN color_name TEXT NOT NULL DEFAULT '';
     ALTER TABLE thread ADD COLUMN dmc TEXT NOT NULL DEFAULT '';
     """,
+    # 19: the color the fabric of each project is drawn with.
+    """
+    ALTER TABLE view_state ADD COLUMN fabric TEXT NOT NULL DEFAULT 'raw';
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 
