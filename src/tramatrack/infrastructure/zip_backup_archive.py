@@ -41,7 +41,7 @@ from tramatrack.domain.session import EmbroiderySession
 from tramatrack.domain.stash import MAX_SKEINS, MAX_STARTED, Stash, Stock
 from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.domain.threads import ThreadKey, thread_key
-from tramatrack.domain.view_state import ViewState
+from tramatrack.domain.view_state import DEFAULT_FABRIC, ViewState
 
 FORMAT = "tramatrack-backup"
 VERSION = 3
@@ -250,6 +250,7 @@ def _project_data(project: ProjectBackup, files: list[str]) -> dict[str, object]
             "center_col": view.center_col,
             "center_row": view.center_row,
             "active_color": view.active_color,
+            "fabric": view.fabric,
         },
         # Older applications ignore these two, so the version stays the same.
         "spent": [[*key, taken] for key, taken in project.spent],
@@ -519,6 +520,8 @@ def _view(data: Mapping[str, Any], colors: int) -> ViewState:
         center_col=_float(data["center_col"], -MAX_PIXELS, MAX_PIXELS),
         center_row=_float(data["center_row"], -MAX_PIXELS, MAX_PIXELS),
         active_color=None if active is None else _int(active, 0, colors - 1),
+        # Backups made before there was a choice of fabric have none.
+        fabric=_text(data.get("fabric", DEFAULT_FABRIC)),
     )
 
 

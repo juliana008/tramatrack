@@ -17,7 +17,7 @@ def write_view_state(
         state: The state to keep.
     """
     conn.execute(
-        "INSERT OR REPLACE INTO view_state VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO view_state VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             project_id,
             state.mode,
@@ -26,6 +26,7 @@ def write_view_state(
             state.center_col,
             state.center_row,
             state.active_color,
+            state.fabric,
         ),
     )
 
@@ -52,13 +53,13 @@ class SqliteViewStateRepository:
         """
         with self._database.transaction() as conn:
             row = conn.execute(
-                "SELECT mode, fitted, cell_size, center_col, center_row, active_color"
-                " FROM view_state WHERE project_id = ?",
+                "SELECT mode, fitted, cell_size, center_col, center_row, active_color,"
+                " fabric FROM view_state WHERE project_id = ?",
                 (project_id,),
             ).fetchone()
         if row is None:
             return None
-        mode, fitted, cell_size, center_col, center_row, active = row
+        mode, fitted, cell_size, center_col, center_row, active, fabric = row
         return ViewState(
             str(mode),
             bool(fitted),
@@ -66,6 +67,7 @@ class SqliteViewStateRepository:
             float(center_col),
             float(center_row),
             None if active is None else int(active),
+            str(fabric),
         )
 
     def save(self, project_id: int, state: ViewState) -> None:

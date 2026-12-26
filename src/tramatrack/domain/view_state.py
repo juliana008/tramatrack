@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 
+DEFAULT_FABRIC = "raw"
+"""Name of the fabric color of a project the person did not change."""
+
 
 @dataclass(frozen=True)
 class ViewState:
@@ -17,6 +20,7 @@ class ViewState:
         center_col: Column at the middle of the view, in cells from the left.
         center_row: Row at the middle of the view, in cells from the top.
         active_color: Index of the active color, or None for all colors.
+        fabric: Name of the color the fabric is drawn with.
     """
 
     mode: str
@@ -25,3 +29,4 @@ class ViewState:
     center_col: float = 0.0
     center_row: float = 0.0
     active_color: int | None = None
+    fabric: str = DEFAULT_FABRIC

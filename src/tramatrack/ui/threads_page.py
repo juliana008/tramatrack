@@ -56,6 +56,9 @@ EQUIVALENT_WIDTH = 180
 ROOM_FOR_EQUIVALENT = 1100
 """A narrower page writes the equivalent beside the code, not in a column."""
 COL_COLOR, COL_THREAD, COL_EQUIVALENT, COL_HAVE, COL_NEED, COL_STATUS = range(6)
+COL_NUMBER = 6
+"""Position of the row in the list shown; moved to be the first column."""
+NUMBER_WIDTH = 64
 BRANDS = (ANCHOR, DMC)
 NO_EQUIVALENT = "—"
 DMC_SUMMARY = "Quantas meadas DMC você tem. A conta dos projetos é feita só em Anchor."
@@ -408,6 +411,8 @@ class ThreadsPage(QWidget):
             rows.setDefaultSectionSize(height)
 
     def _show_last_columns(self) -> None:
+        # A small window leaves the room to the thread.
+        self.table.setColumnHidden(COL_NUMBER, self._narrow)
         anchor = self.brand == ANCHOR
         for column in (COL_NEED, COL_STATUS):
             self.table.setColumnHidden(column, self._narrow or not anchor)
@@ -495,8 +500,13 @@ class ThreadsPage(QWidget):
             for row in range(len(self._threads)):
                 self._write_row(row)
         wanted = set(found)
+        position = 0
         for row, thread in enumerate(self._threads):
             self.table.setRowHidden(row, thread not in wanted)
+            number = self.table.item(row, COL_NUMBER)
+            if thread in wanted and number is not None:
+                position += 1
+                number.setText(str(position))
         self.table.setVisible(bool(found))
         if not self._threads:
             empty = f"Nenhum catálogo {self.brand} ainda. Use “Importar catálogo”."
@@ -585,6 +595,9 @@ class ThreadsPage(QWidget):
         self.table.setRowCount(0)
         self.table.setRowCount(len(self._threads))
         for row, thread in enumerate(self._threads):
+            number = QTableWidgetItem(str(row + 1))
+            number.setForeground(QColor(MUTED))
+            self.table.setItem(row, COL_NUMBER, number)
             self.table.setItem(
                 row, COL_COLOR, QTableWidgetItem(swatch_icon(thread.rgb), "")
             )
@@ -673,16 +686,19 @@ class ThreadsPage(QWidget):
         self.toast.reposition()
 
     def _build_table(self) -> QTableWidget:
-        table = QTableWidget(0, 6)
+        table = QTableWidget(0, 7)
         table.setObjectName("colorTable")
         table.setAccessibleName("Linhas do catálogo")
         table.setHorizontalHeaderLabels(
-            ["COR", "LINHA", "EQUIVALENTE", "TENHO", "PROJETOS PEDEM", "SITUAÇÃO"]
+            ["COR", "LINHA", "EQUIVALENTE", "TENHO", "PROJETOS PEDEM", "SITUAÇÃO", "Nº"]
         )
         table.verticalHeader().hide()
         table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
         header = table.horizontalHeader()
         header.setSectionResizeMode(COL_COLOR, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(COL_NUMBER, QHeaderView.ResizeMode.Fixed)
+        header.resizeSection(COL_NUMBER, NUMBER_WIDTH)
+        header.moveSection(header.visualIndex(COL_NUMBER), 0)
         header.setSectionResizeMode(COL_THREAD, QHeaderView.ResizeMode.Stretch)
         header.resizeSection(COL_COLOR, COLOR_WIDTH)
         header.setDefaultAlignment(

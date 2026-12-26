@@ -36,7 +36,7 @@ from tramatrack.ui.left_out_notice import LeftOutNotice
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.responsive import MINIMUM_WINDOW
 from tramatrack.ui.screens import Screen
-from tramatrack.ui.threads_page import COL_STATUS, COL_THREAD, ThreadsPage
+from tramatrack.ui.threads_page import COL_NUMBER, COL_STATUS, COL_THREAD, ThreadsPage
 from tramatrack.ui.threads_presenter import left_out_text
 
 RED = Thread("Anchor", "00901", (180, 40, 40))
@@ -276,3 +276,24 @@ def test_the_missing_filter_names_the_projects_of_each_thread(
 
     page.all_button.click()
     assert item.toolTip() == ""
+
+
+def test_the_rows_are_numbered_as_the_list_shows_them(
+    qapp: QApplication, database: Database
+) -> None:
+    window = _window(database)
+    page = window.threads_page
+    window.show_screen(Screen.THREADS)
+
+    def numbers() -> list[str]:
+        items = [
+            page.table.item(row, COL_NUMBER)
+            for row in range(page.table.rowCount())
+            if not page.table.isRowHidden(row)
+        ]
+        return [item.text() for item in items if item is not None]
+
+    assert numbers() == ["1", "2"]
+    page.search.setText("902")
+    assert numbers() == ["1"]
+    assert page.table.horizontalHeader().visualIndex(COL_NUMBER) == 0

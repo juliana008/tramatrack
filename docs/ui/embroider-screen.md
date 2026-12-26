@@ -8,7 +8,7 @@ Out of scope for MVP 2: session time in the footer and the "Histórico" button (
 - Footer (64px): line 1 = hover info in the middle, "<n>% concluído" on the right, and the discreet "Salvo às hh:mm" (grey #6B635A, small). Line 2, centered, 13px grey: "Clique ou arraste: marcar ponto a ponto · Shift + arrastar: marcar área · Ctrl + Shift + arrastar: desmarcar área · P: próximo ponto que falta · 0: gráfico inteiro · Esc: todas as cores".
 
 ## Chart (#24, #25)
-- Fabric cells #E9E2D4. Grid lines black at 55% opacity, 1px; every 10th line 2px solid black; outer border 2px black.
+- Fabric cells #E9E2D4 by default. The side panel offers darker ones (#9A958C, #7F8FA6, #5E7A66), kept per project, so light threads stand out. Grid lines black at 55% opacity, 1px; every 10th line 2px solid black; outer border 2px black.
 - Row and column numbers at 1, 10, 20, … (12px, #6B635A), always visible on the edges while scrolling and zooming.
 - Center arrows (small triangles, #8C8172) on all four sides, pointing to the middle row and column.
 - Zoom and pan with mouse wheel, trackpad and keyboard. Key 0 fits the whole chart ("Ver o gráfico inteiro"). Must stay smooth on a 300×300 chart (RNF07).
@@ -20,7 +20,7 @@ Out of scope for MVP 2: session time in the footer and the "Histórico" button (
 
 ## Marking (#27, #23, #28, #29)
 - Click toggles a stitch. Drag: the first cell's new value is applied to every stitch the pointer enters. Fabric is never marked.
-- Done stitch: in the color modes, the color mixed 25% with #FBF8F3; in Símbolos, plain #FBF8F3 with no symbol; in every mode, a thin diagonal line (rgba(46,42,38,0.55)).
+- Done stitch: in the color modes, the color mixed 65% with #FBF8F3; in Símbolos, the done cell color; in every mode, no symbol and a thick dark cross (#2E2A26) with a light edge.
 - Shift + drag: area selection, blue #2F6FB0 2px solid border, fill rgba(47,111,176,0.14), live label above it "Marcar N pontos (todas as cores)" or "(<color name in lowercase>)". Ctrl + Shift + drag: unmark, dashed border, "Desmarcar N pontos …". Only stitches of the active color (or all colors when none is active) change; applied on mouse up. Esc during the drag cancels only the area.
 
 ## Saving (#48)
