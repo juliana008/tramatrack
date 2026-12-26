@@ -20,9 +20,15 @@ from tramatrack.domain.threads import Thread
 from tramatrack.ui.color_step import COL_COLOR, COL_LINE, COL_SYMBOL, ColorStep
 from tramatrack.ui.focus_ring import FocusRing, install_focus_ring
 from tramatrack.ui.main_window import MainWindow
-from tramatrack.ui.style import BACKGROUND, MUTED, SURFACE, style_sheet
+from tramatrack.ui.style import (
+    BACKGROUND,
+    MUTED,
+    STRONG_BORDER,
+    SURFACE,
+    style_sheet,
+)
 from tramatrack.ui.threads_page import COL_HAVE, ThreadsPage
-from tramatrack.ui.widgets import scaled_px
+from tramatrack.ui.widgets import Switch, scaled_px
 
 
 @pytest.fixture
@@ -201,3 +207,20 @@ def _contrast(first: str, second: str) -> float:
 @pytest.mark.parametrize("background", [BACKGROUND, SURFACE, "#FFFFFF"])
 def test_the_grey_text_is_readable(background: str) -> None:
     assert _contrast(MUTED, background) >= 4.5
+
+
+@pytest.mark.parametrize("background", [BACKGROUND, SURFACE, "#FFFFFF"])
+def test_the_darker_edges_and_tracks_can_be_seen(background: str) -> None:
+    assert _contrast(STRONG_BORDER, background) >= 3
+    sheet = style_sheet()
+    for rule in ("QSlider::groove:horizontal", "QLineEdit#colorName {"):
+        body = sheet.split(rule)[1].split("}")[0]
+        assert STRONG_BORDER in body
+
+
+def test_the_switched_off_switch_is_painted_darker(qapp: QApplication) -> None:
+    switch = Switch("Ligar")
+    switch.resize(switch.sizeHint())
+    image = switch.grab().toImage()
+    # A point of the track to the right of the knob.
+    assert image.pixelColor(36, switch.height() // 2).name() == STRONG_BORDER.lower()

@@ -12,6 +12,9 @@ ACCENT = "#A04A28"
 ACCENT_HOVER = "#8C3F21"
 FOCUS = "#4F6B58"
 CONTROL_BORDER = "#D8CCB8"
+STRONG_BORDER = "#8F8472"
+"""Edges and tracks that must be seen to be used: 3:1 or more on the white and
+cream backgrounds (RNF10)."""
 BASE_TEXT_PX = 15
 """Body text size in the prototype, before "Tamanho do texto"."""
 
@@ -164,6 +167,19 @@ QLineEdit[role="folder-field"] {{
     selection-background-color: {FOCUS};
     selection-color: #FFFFFF;
 }}
+QLineEdit#colorName {{
+    min-height: 34px;
+    margin: 7px 0;
+    padding: 0 8px;
+    border: 1px solid {STRONG_BORDER};
+    border-radius: 6px;
+    background: #FFFFFF;
+    selection-background-color: {FOCUS};
+    selection-color: #FFFFFF;
+}}
+QLineEdit#colorName:focus {{
+    border: 1px solid {FOCUS};
+}}
 QLineEdit[role="search"], QComboBox[role="status-filter"] {{
     min-height: 40px;
     padding: 0 10px;
@@ -211,7 +227,7 @@ QTableWidget#colorTable QHeaderView::section {{
 QSlider::groove:horizontal {{
     height: 4px;
     border-radius: 2px;
-    background: #D8CCB8;
+    background: {STRONG_BORDER};
 }}
 QSlider::sub-page:horizontal {{
     border-radius: 2px;
