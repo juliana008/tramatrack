@@ -135,29 +135,35 @@ def test_starts_with_the_whole_chart_in_sight(qapp: QApplication) -> None:
     assert last.bottom() <= viewport.height() - MARGIN + 1
 
 
-def test_ctrl_wheel_zooms_around_the_pointer(qapp: QApplication) -> None:
+@pytest.mark.parametrize(
+    "modifiers",
+    [Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ControlModifier],
+)
+def test_wheel_zooms_around_the_pointer(
+    qapp: QApplication, modifiers: Qt.KeyboardModifier
+) -> None:
     view = _view()
     before = view.cell_size
     pointer = view.cell_rect(10, 20).center()
 
-    _wheel(view, Qt.KeyboardModifier.ControlModifier, (0, 240), at=pointer)
+    _wheel(view, modifiers, (0, 240), at=pointer)
 
     assert view.cell_size > before
     assert not view.fitted
     assert view.cell_at(pointer) == (10, 20)
 
 
-def test_wheel_and_trackpad_scroll(qapp: QApplication) -> None:
+def test_shift_wheel_and_trackpad_scroll(qapp: QApplication) -> None:
     view = _view()
     view.zoom_by(4)
     vbar, hbar = view.verticalScrollBar(), view.horizontalScrollBar()
     vbar.setValue(0)
     hbar.setValue(0)
 
-    _wheel(view)
-    assert vbar.value() > 0
+    before = view.cell_size
     _wheel(view, Qt.KeyboardModifier.ShiftModifier)
     assert hbar.value() > 0
+    assert view.cell_size == before
 
     v, h = vbar.value(), hbar.value()
     _wheel(view, angle=(-30, -30), pixels=(-25, -15))
@@ -192,17 +198,27 @@ def test_zoom_has_limits(qapp: QApplication) -> None:
     assert view.cell_size == pytest.approx(80)
 
 
-def test_middle_button_drags_the_chart(qapp: QApplication) -> None:
+@pytest.mark.parametrize(
+    "button", [Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton]
+)
+def test_right_and_middle_buttons_drag_the_chart(
+    qapp: QApplication, button: Qt.MouseButton
+) -> None:
     view = _view()
     view.zoom_by(4)
     hbar = view.horizontalScrollBar()
     hbar.setValue(100)
     viewport = view.viewport()
 
-    QTest.mousePress(viewport, Qt.MouseButton.MiddleButton, pos=QPoint(300, 200))
-    QTest.mouseMove(viewport, QPoint(260, 200))
-    QTest.mouseRelease(viewport, Qt.MouseButton.MiddleButton, pos=QPoint(260, 200))
+    assert view.progress is not None
 
+    QTest.mousePress(viewport, button, pos=QPoint(300, 200))
+    QTest.mouseMove(viewport, QPoint(260, 200))
+    QTest.mouseRelease(viewport, button, pos=QPoint(260, 200))
+
+    assert hbar.value() == 140
+    assert not view.progress.done_cells()
+    QTest.mouseMove(viewport, QPoint(200, 200))
     assert hbar.value() == 140
 
 

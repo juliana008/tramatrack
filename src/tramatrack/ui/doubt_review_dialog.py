@@ -134,11 +134,12 @@ class DoubtPreview(ZoomView):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Pick the cell in doubt under the pointer."""
-        point = self.mapToScene(event.position().toPoint())
-        for index, polygon in enumerate(self._cells):
-            if self._near(polygon, point):
-                self.cell_clicked.emit(index)
-                return
+        if event.button() == Qt.MouseButton.LeftButton:
+            point = self.mapToScene(event.position().toPoint())
+            for index, polygon in enumerate(self._cells):
+                if self._near(polygon, point):
+                    self.cell_clicked.emit(index)
+                    return
         super().mousePressEvent(event)
 
     def show_cell(self, index: int) -> None:
@@ -233,7 +234,7 @@ class DoubtReviewDialog(QDialog):
         zoom_row = QHBoxLayout()
         zoom_row.addWidget(
             make_label(
-                "Ctrl e a roda do mouse dão zoom; Shift e a roda andam para os lados.",
+                "A roda do mouse dá zoom; arraste com o botão direito para mover.",
                 "hint",
             )
         )

@@ -106,6 +106,8 @@ NUMBER_WIDTH = 28
 NUMBER_EVERY = 10
 """The edges show 1 and every tenth row and column."""
 
+PAN_BUTTONS = (Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton)
+"""Mouse buttons that drag the chart."""
 ZOOM_STEP = 1.25
 """Zoom change of one wheel notch or one key press."""
 MAX_CELL = 80.0
@@ -350,9 +352,9 @@ def chart_image(
 class ChartView(QAbstractScrollArea):
     """The saved chart in one of three view modes, with zoom, pan and edge numbers.
 
-    The wheel scrolls up and down, Shift and the wheel scroll sideways, and
-    Ctrl and the wheel (or a pinch) zoom around the pointer. A trackpad
-    scrolls both ways, and the middle button drags the chart. With the
+    The wheel (or a pinch) zooms around the pointer, Shift and the wheel
+    scroll sideways, and a trackpad that reports pixels scrolls both ways. The
+    right or the middle button drags the chart. With the
     keyboard, the arrow keys move a highlighted cell, which the view follows,
     Space marks or unmarks it (RNF10), and "+" and "-" zoom. The view starts
     with the whole chart in sight and keeps it so on resize until the person zooms.
@@ -903,7 +905,7 @@ class ChartView(QAbstractScrollArea):
         return super().viewportEvent(event)
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 (Qt name)
-        """Ctrl zooms, Shift scrolls sideways, a trackpad scrolls both ways.
+        """The wheel zooms, Shift scrolls sideways, a trackpad scrolls both ways.
 
         Args:
             event: The wheel event.
@@ -911,12 +913,17 @@ class ChartView(QAbstractScrollArea):
         event.accept()
         angle = event.angleDelta()
         modifiers = event.modifiers()
-        if modifiers & Qt.KeyboardModifier.ControlModifier:
+        pixels = event.pixelDelta()
+        wheel = (
+            pixels.isNull()
+            and angle.y() != 0
+            and not modifiers & Qt.KeyboardModifier.ShiftModifier
+        )
+        if wheel or modifiers & Qt.KeyboardModifier.ControlModifier:
             amount = angle.y() or angle.x()
             if amount:
                 self.zoom_by(ZOOM_STEP ** (amount / WHEEL_NOTCH), event.position())
             return
-        pixels = event.pixelDelta()
         dx: float
         dy: float
         if not pixels.isNull():
@@ -956,12 +963,12 @@ class ChartView(QAbstractScrollArea):
             super().keyPressEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt name)
-        """Start dragging the chart with the middle button.
+        """Start dragging the chart with the right or the middle button.
 
         Args:
             event: The mouse event.
         """
-        if event.button() == Qt.MouseButton.MiddleButton:
+        if event.button() in PAN_BUTTONS:
             self._drag_from = event.position().toPoint()
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
@@ -1092,7 +1099,7 @@ class ChartView(QAbstractScrollArea):
         )
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt name)
-        """Follow the pointer, and drag the chart while the middle button is down.
+        """Follow the pointer, and drag the chart while a drag button is down.
 
         Args:
             event: The mouse event.
@@ -1149,7 +1156,7 @@ class ChartView(QAbstractScrollArea):
         Args:
             event: The mouse event.
         """
-        if event.button() == Qt.MouseButton.MiddleButton:
+        if event.button() in PAN_BUTTONS:
             self._drag_from = None
             self.viewport().unsetCursor()
             event.accept()

@@ -208,7 +208,8 @@ class CalibrationView(ZoomView):
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt name)
         """Choose the corner clicked, so the arrows can fine-tune it."""
         item = self.itemAt(event.position().toPoint())
-        if isinstance(item, _Handle):
+        left = event.button() == Qt.MouseButton.LeftButton
+        if left and isinstance(item, _Handle):
             self.choose_corner(self.handles.index(item))
         super().mousePressEvent(event)
 
@@ -350,8 +351,8 @@ class GridCalibrationDialog(QDialog):
         layout.addWidget(make_label("Ajuste o grid à mão", "heading"))
         instructions = make_label(
             "Arraste um canto até a borda do grid: o quadro continua "
-            "retangular. Informe quantas colunas e linhas ele tem. Ctrl e a "
-            "roda do mouse dão zoom; Shift e a roda andam para os lados. Pelo "
+            "retangular. Informe quantas colunas e linhas ele tem. A roda do "
+            "mouse dá zoom; arraste com o botão direito para mover. Pelo "
             "teclado: Tab escolhe o canto, as setas o movem e Shift + setas "
             "movem mais.",
             "muted",
