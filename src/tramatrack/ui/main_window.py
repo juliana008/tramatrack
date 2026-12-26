@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QHBoxLayout,
-    QInputDialog,
     QMainWindow,
     QMessageBox,
     QStackedWidget,
@@ -72,6 +71,7 @@ from tramatrack.ui.backup_presenter import BackupPresenter
 from tramatrack.ui.chart_preview import ChartPreview, ChartPreviews
 from tramatrack.ui.credit_dialog import CreditDialog
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
+from tramatrack.ui.folder_name_dialog import FolderNameDialog
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
 from tramatrack.ui.help_page import HelpPage
 from tramatrack.ui.history_page import HistoryPage
@@ -95,8 +95,16 @@ from tramatrack.ui.threads_presenter import ThreadsPresenter
 from tramatrack.ui.trash_page import TrashPage
 from tramatrack.ui.trash_presenter import TrashPresenter
 from tramatrack.ui.welcome_dialog import WelcomeDialog
+from tramatrack.ui.widgets import wait_cursor
 
 TEXT_SCALES = {TextSize.NORMAL: 1.0, TextSize.LARGE: 1.1, TextSize.LARGER: 1.2}
+
+PROJECT_NOT_SAVED = "Não foi possível salvar o projeto"
+PROJECT_NOT_SAVED_FIX = (
+    "Verifique se há espaço livre no disco e se o arquivo do gráfico continua "
+    "no mesmo lugar, e clique em “Criar projeto” de novo. O que você conferiu "
+    "continua aqui."
+)
 
 VIEW_SAVE_DELAY_MS = 500
 """How long the zoom and position must rest before they are saved."""
@@ -716,7 +724,10 @@ class MainWindow(QMainWindow):
         return folders
 
     def _folder_name_dialog(self) -> str | None:
-        name, accepted = QInputDialog.getText(self, "Nova pasta", "Nome da pasta:")
+        dialog = FolderNameDialog(self)
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        name = dialog.name
+        dialog.deleteLater()
         return name if accepted else None
 
     def _new_folder_in_import(self) -> None:
@@ -758,6 +769,10 @@ class MainWindow(QMainWindow):
                 wizard.fabric_chooser.setup(),
             )
         except InvalidProjectNameError:
+            return
+        except (OSError, sqlite3.Error):
+            # The import stays open, so nothing confirmed is lost.
+            QMessageBox.warning(self, PROJECT_NOT_SAVED, PROJECT_NOT_SAVED_FIX)
             return
         self._project = project
         self.chart = chart
@@ -826,7 +841,8 @@ class MainWindow(QMainWindow):
             self.imported_path = path
             hint = chart.size_hint
             self._typed_size = (hint.cols, hint.rows) if hint else None
-            self.grid = self._with_hint_size(self._detect_grid(chart), chart)
+            with wait_cursor():
+                self.grid = self._with_hint_size(self._detect_grid(chart), chart)
             self.color_reading = None
             self.color_list = None
             self._colors_before = None
@@ -859,7 +875,9 @@ class MainWindow(QMainWindow):
 
     def _run_import(self, importer: ImportChart, path: Path) -> ChartImage:
         try:
-            return importer.run(path)
+            # The cursor is back to normal before any question below.
+            with wait_cursor():
+                return importer.run(path)
         except PagesNotJoinedError as error:
             if self._ask_first_page(path):
                 return error.first_page

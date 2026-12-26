@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from tramatrack.application.folders import DeletedFolder, ManageFolders
 from tramatrack.domain.folder import DuplicateFolderNameError, InvalidFolderNameError
-from tramatrack.ui.folder_column import FolderColumn
+from tramatrack.ui.folder_column import EMPTY_NAME, FolderColumn
 
 DUPLICATE_NAME = "Já existe uma pasta com esse nome."
 
@@ -45,6 +45,7 @@ class FolderPresenter:
         try:
             self._folders.create(name)
         except InvalidFolderNameError:
+            self._column.show_error(EMPTY_NAME)
             return
         except DuplicateFolderNameError:
             self._column.show_error(DUPLICATE_NAME)
@@ -55,6 +56,7 @@ class FolderPresenter:
         try:
             self._folders.rename(folder_id, name)
         except InvalidFolderNameError:
+            self._column.show_error(EMPTY_NAME)
             return
         except DuplicateFolderNameError:
             self._column.show_error(DUPLICATE_NAME)

@@ -25,6 +25,9 @@ def _projects_text(count: int) -> str:
     return "1 projeto" if count == 1 else f"{count} projetos"
 
 
+EMPTY_NAME = "Digite um nome."
+
+
 class NameField(QLineEdit):
     """Text field that also reports the Esc key."""
 

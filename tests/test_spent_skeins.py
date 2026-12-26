@@ -298,6 +298,7 @@ def test_the_top_button_records_a_skein_at_once(
     dialog.minus_buttons[0].click()
     dialog.minus_buttons[0].click()
     assert _counts(dialog) == ["0", "0"]
+    assert not dialog.minus_buttons[0].isEnabled()
     assert app.stash.load() == {RED: Stock(2)}
     dialog.close_button.click()
     window.close()

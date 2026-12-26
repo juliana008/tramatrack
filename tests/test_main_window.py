@@ -98,8 +98,9 @@ def test_import_steps_lead_to_project(window: MainWindow) -> None:
 
 
 def test_import_back_returns_to_previous_step_then_projects(
-    window: MainWindow,
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(ImportWizard, "confirm_cancel", lambda self: True)
     wizard = window.import_wizard
     window.projects_page.choose_file_button.click()
     wizard.next_button.click()
@@ -112,7 +113,10 @@ def test_import_back_returns_to_previous_step_then_projects(
     assert window.current_screen is Screen.PROJECTS
 
 
-def test_import_restarts_at_first_step(window: MainWindow) -> None:
+def test_import_restarts_at_first_step(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ImportWizard, "confirm_cancel", lambda self: True)
     window.projects_page.choose_file_button.click()
     window.import_wizard.next_button.click()
     window.import_wizard.back_button.click()

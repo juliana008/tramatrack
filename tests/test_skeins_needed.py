@@ -241,19 +241,19 @@ def test_the_linhas_screen_shows_what_the_chosen_project_asks_for(
     assert _column(page) == ["2 meadas", "1 meada"]
 
     box.setCurrentIndex(box.findData(large))
-    assert _column(page) == ["2 meadas", "0 meadas"]
+    assert _column(page) == ["2 meadas", "—"]
 
     SqliteProgressRepository(database).apply(
         large, [(row, col) for row in range(10) for col in range(100)], []
     )
     window.show_screen(Screen.THREADS)
     assert page.project_id == large
-    assert _column(page) == ["1 meada", "0 meadas"]
+    assert _column(page) == ["1 meada", "—"]
 
     SqliteProjectRepository(database).move_to_trash(large, datetime.now(UTC))
     window.show_screen(Screen.THREADS)
     assert page.project_id is None
-    assert _column(page) == ["0 meadas", "1 meada"]
+    assert _column(page) == ["—", "1 meada"]
 
 
 def test_a_small_window_writes_the_skeins_below_the_thread(

@@ -73,6 +73,7 @@ _NEW_FOLDER = "new-folder"
 
 
 NEXT_TEXT = "Próximo ponto que falta"
+NO_PROJECT_NAME = "Digite um nome para o projeto."
 
 
 class Screen(StrEnum):
@@ -793,6 +794,7 @@ class ImportWizard(QWidget):
         return box
 
     def _update_next(self) -> None:
+        self.name_message.setVisible(not self.name_edit.text().strip())
         if self.step == 0:
             ready = self._grid_ready
         elif self.step == self.pages.count() - 1:
@@ -817,6 +819,9 @@ class ImportWizard(QWidget):
         self.name_edit.setMaximumWidth(560)
         self.name_edit.textChanged.connect(self._update_next)
         layout.addWidget(self.name_edit)
+        self.name_message = make_label(NO_PROJECT_NAME, "error")
+        self.name_message.setVisible(False)
+        layout.addWidget(self.name_message)
         layout.addWidget(make_label("Pasta"))
         self.folder_box = QComboBox()
         self.folder_box.setAccessibleName("Pasta")
@@ -972,7 +977,7 @@ class ImportWizard(QWidget):
 
     def _go_back(self) -> None:
         if self.step == 0:
-            self.closed.emit()
+            self._cancel()
         else:
             self._show_step(self.step - 1)
 
@@ -987,7 +992,8 @@ class ImportWizard(QWidget):
         self._show_step(self.step + 1)
 
     def _cancel(self) -> None:
-        if self.confirm_cancel():
+        # A file that failed to open left nothing to lose.
+        if self.showing_error or self.confirm_cancel():
             self.closed.emit()
 
 
@@ -1065,7 +1071,7 @@ class ProjectPage(QWidget):
         actions = QHBoxLayout(right)
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(8)
-        self.credit_button = make_button("Dados do gráfico", "header")
+        self.credit_button = make_button("Designer e fonte", "header")
         self.history_button = make_button("Histórico", "header")
         self.threads_button = make_button("Linhas", "header")
         self.spent_button = make_button("Meadas", "header")

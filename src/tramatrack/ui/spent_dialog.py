@@ -145,7 +145,7 @@ class SpentDialog(QDialog):
     def _build_list(self) -> QScrollArea:
         host = QWidget()
         rows = QVBoxLayout(host)
-        rows.setContentsMargins(0, 0, 8, 0)
+        rows.setContentsMargins(6, 6, 12, 6)
         rows.setSpacing(10)
         for row, color in enumerate(self._colors):
             rows.addLayout(self._build_row(row, color))
@@ -156,6 +156,8 @@ class SpentDialog(QDialog):
         scroller.setFrameShape(QFrame.Shape.NoFrame)
         scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroller.setWidget(host)
+        # Tab goes to the buttons, and the list scrolls to the one reached.
+        scroller.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         return scroller
 
     def _build_row(self, row: int, color: SpentColor) -> QHBoxLayout:
@@ -183,6 +185,7 @@ class SpentDialog(QDialog):
             button = make_button(text, "step")
             button.setAccessibleName(f"{verb} uma meada gasta de {thread.name}")
             button.clicked.connect(partial(self._change, row, delta))
+            button.setEnabled(delta > 0 or self._values[row] > 0)
             buttons.append(button)
             line.addWidget(button)
             if delta < 0:
@@ -204,6 +207,7 @@ class SpentDialog(QDialog):
             self.detail_labels[row].setText(_detail(color.estimate, stock))
         self._values[row] = value
         self.count_labels[row].setText(str(value))
+        self.minus_buttons[row].setEnabled(value > 0)
 
     def _save(self) -> None:
         counts = {

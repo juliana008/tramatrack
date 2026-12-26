@@ -19,7 +19,7 @@ from tramatrack.application.projects import ProjectSummary
 from tramatrack.domain.project import ProjectStatus
 from tramatrack.ui.chart_preview import ChartPreview, Thumbnail
 from tramatrack.ui.fabric_chooser import DIALOG_TITLE
-from tramatrack.ui.folder_column import RENAME_HINT, NameEditor
+from tramatrack.ui.folder_column import EMPTY_NAME, RENAME_HINT, NameEditor
 from tramatrack.ui.spent_dialog import TITLE as SPENT_TITLE
 from tramatrack.ui.widgets import make_button, make_label
 
@@ -300,6 +300,7 @@ class ProjectCard(QFrame):
             return
         text = self.editor.field.text()
         if not text.strip():
+            self.editor.show_error(EMPTY_NAME)
             return
         self.rename_requested.emit(self.project_id, text)
 
