@@ -1006,6 +1006,13 @@ class MainWindow(QMainWindow):
             after = before.merge(rows)
         except InvalidMergeError:
             return
+        threads = before.differing_threads(rows)
+        if threads:
+            kept = before.groups[min(rows)]
+            if not self.import_wizard.confirm_mixed_merge(
+                threads, kept.name, f"{kept.brand} {kept.code}" if kept.code else ""
+            ):
+                return
         names = [f"“{before.groups[row].name}”" for row in sorted(rows)]
         joined = ", ".join(names[:-1]) + f" e {names[-1]}"
         self._apply_colors(before, after, f"{joined} viraram uma cor só.")

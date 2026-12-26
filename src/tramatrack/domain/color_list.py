@@ -550,6 +550,26 @@ class ColorList:
             parts = (replace(parts[0], symbol=symbol), *parts[1:])
         return self._with(index, replace(group, symbol=symbol, parts=parts))
 
+    def differing_threads(self, indexes: list[int]) -> tuple[str, ...]:
+        """The threads of colors about to be joined, when they are not the same.
+
+        A suggested thread counts like any other, as it is the one the color
+        shows. A color with no thread is left out.
+
+        Args:
+            indexes: Positions of the colors in the list.
+
+        Returns:
+            Each thread once, such as "Anchor 00046", in the order of the
+            list. Empty when there are fewer than two different ones.
+        """
+        threads = dict.fromkeys(
+            f"{group.brand} {group.code}".strip()
+            for index in sorted(set(indexes))
+            if (group := self.groups[index]).code
+        )
+        return tuple(threads) if len(threads) > 1 else ()
+
     def merge(self, indexes: list[int]) -> "ColorList":
         """Join two or more colors into one.
 
