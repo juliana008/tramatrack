@@ -33,8 +33,8 @@ AREA_TEXTS = (
 
 FIRST_STEPS = (
     "Em Projetos, clique em Importar gráfico.",
-    "Confira o grid e os pontos a conferir.",
-    "Confira as cores, junte as repetidas e renomeie se quiser.",
+    "Confira o grid: os cantos e a quantidade de quadrados.",
+    "Confira as cores e os pontos a conferir, junte as repetidas e marque o tecido.",
     "Dê um nome, escolha a pasta e pronto para bordar.",
 )
 

@@ -741,13 +741,15 @@ class ThreadsPage(QWidget):
         layout.addStretch(1)
         self.import_button = make_button("Importar catálogo", "primary")
         self.import_button.clicked.connect(self.import_requested)
-        explanation = make_label(NOTHING_TEXT, "muted")
-        explanation.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        for widget in (
-            make_label("Nenhum catálogo ainda", "heading"),
-            explanation,
-            self.import_button,
+        # The texts take the whole width, to wrap instead of being cut.
+        for text, role in (
+            ("Nenhum catálogo ainda", "heading"),
+            (NOTHING_TEXT, "muted"),
         ):
-            layout.addWidget(widget, alignment=Qt.AlignmentFlag.AlignHCenter)
+            label = make_label(text, role)
+            label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        layout.addWidget(self.import_button, alignment=Qt.AlignmentFlag.AlignHCenter)
         layout.addStretch(1)
         return nothing

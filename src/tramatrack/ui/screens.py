@@ -3,9 +3,17 @@
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
+from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QKeyEvent, QKeySequence, QResizeEvent, QShortcut
+from PySide6.QtCore import QEvent, QMimeData, QObject, Qt, Signal
+from PySide6.QtGui import (
+    QDragEnterEvent,
+    QDropEvent,
+    QKeyEvent,
+    QKeySequence,
+    QResizeEvent,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -43,7 +51,7 @@ from tramatrack.ui.fabric_chooser import FabricChooser, FabricDialog
 from tramatrack.ui.folder_column import FolderColumn
 from tramatrack.ui.grid_preview import GridPreview
 from tramatrack.ui.project_card import ProjectCard
-from tramatrack.ui.responsive import NARROW_PAGE, WrappingRow
+from tramatrack.ui.responsive import NARROW_PAGE, CurrentPageStack, WrappingRow
 from tramatrack.ui.session_popup import SessionPopup, session_text
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import SegmentButton, make_button, make_label
@@ -93,6 +101,47 @@ class _Page(QWidget):
     def finish(self) -> None:
         """Push the page content to the top."""
         self.page_layout.addStretch(1)
+
+
+class DropArea(QFrame):
+    """Frame that takes one file dragged from the computer."""
+
+    file_dropped = Signal(Path)
+    """Emitted with the file the person dropped."""
+
+    def __init__(self) -> None:
+        """Build a frame that accepts drops."""
+        super().__init__()
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 (Qt name)
+        """Accept the drag of a single local file.
+
+        Args:
+            event: The drag event.
+        """
+        if _dragged_file(event.mimeData()) is not None:
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802 (Qt name)
+        """Tell which file was dropped.
+
+        Args:
+            event: The drop event.
+        """
+        path = _dragged_file(event.mimeData())
+        if path is not None:
+            event.acceptProposedAction()
+            self.file_dropped.emit(path)
+
+
+def _dragged_file(data: QMimeData) -> Path | None:
+    """Return the one local file being dragged, or None for anything else."""
+    urls = data.urls()
+    if len(urls) != 1 or not urls[0].isLocalFile():
+        return None
+    path = Path(urls[0].toLocalFile())
+    return path if path.is_file() else None
 
 
 class ProjectsPage(_Page):
@@ -182,7 +231,7 @@ class ProjectsPage(_Page):
         self.status_filter.currentIndexChanged.connect(self._emit_filters)
         self.page_layout.addLayout(body, 1)
 
-        drop_area = QFrame()
+        drop_area = self.drop_area = DropArea()
         drop_area.setObjectName("dropArea")
         drop_layout = QVBoxLayout(drop_area)
         drop_layout.setContentsMargins(40, 48, 40, 48)
@@ -510,7 +559,7 @@ class ImportWizard(QWidget):
         header.addWidget(self.cancel_button)
         layout.addLayout(header)
 
-        self.pages = QStackedWidget()
+        self.pages = CurrentPageStack()
         self.error_page = self._build_error_page()
         self.pages.addWidget(self._build_grid_page())
         self.color_step = ColorStep()
@@ -525,7 +574,7 @@ class ImportWizard(QWidget):
         self.color_step.review_requested.connect(self.review_requested)
         self.pages.addWidget(self.color_step)
         self.pages.addWidget(self._build_details_page())
-        self._body = QStackedWidget()
+        self._body = CurrentPageStack()
         self._body.addWidget(self.pages)
         self._body.addWidget(self.error_page)
         # What still does not fit in a small window is reached by scrolling.
@@ -594,9 +643,12 @@ class ImportWizard(QWidget):
         self.error_file.setText(file_name)
         self.error_why.setText(why)
         self.error_fix.setText(f"O que fazer: {fix}")
+        self._show_step(0)
         self._body.setCurrentWidget(self.error_page)
         self.footer.setVisible(False)
         self.step_labels[0].setText(f"! {self.STEPS[0]}")
+        for index, label in enumerate(self.step_labels):
+            self._mark_current(label, index == 0)
 
     def show_grid_preview(
         self,
@@ -910,9 +962,13 @@ class ImportWizard(QWidget):
             done = page_index < step
             name = self.STEPS[index]
             label.setText(f"✓ {name}" if done else f"{index + 1} {name}")
-            label.setProperty("current", page_index == step)
-            label.style().unpolish(label)
-            label.style().polish(label)
+            self._mark_current(label, page_index == step)
+
+    @staticmethod
+    def _mark_current(label: QLabel, current: bool) -> None:
+        label.setProperty("current", current)
+        label.style().unpolish(label)
+        label.style().polish(label)
 
     def _go_back(self) -> None:
         if self.step == 0:
