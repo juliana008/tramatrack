@@ -282,6 +282,7 @@ class MainWindow(QMainWindow):
         self._read_grid: Grid | None = None
         self._import_stitches: tuple[ColorStitches, ...] = ()
         self._import_factor = Fraction(1)
+        self._details_filled = False
         self._spent_skeins = spent_skeins
         self.spent_presenter = (
             None if spent_skeins is None else SpentPresenter(spent_skeins, self)
@@ -665,11 +666,23 @@ class MainWindow(QMainWindow):
         self.project_page.show_saved(saved_at)
 
     def _show_details(self) -> None:
-        """Fill the last import step with a name and the folders to choose."""
+        """Fill the last import step with a name and the folders to choose.
+
+        Coming back to the step keeps what the person had already chosen.
+        """
+        wizard = self.import_wizard
         name = self.imported_path.stem if self.imported_path is not None else ""
-        self.import_wizard.show_project_details(
-            name, self._folder_choices(), None, self._default_fabric_setup()
+        folder_id, setup = None, None
+        if self._details_filled:
+            name, folder_id = wizard.project_name, wizard.project_folder_id
+            setup = wizard.fabric_chooser.setup()
+        wizard.show_project_details(
+            name,
+            self._folder_choices(),
+            folder_id,
+            setup or self._default_fabric_setup(),
         )
+        self._details_filled = True
         grid, colors = self._read_grid, self.color_list
         chart = (
             None
@@ -818,6 +831,7 @@ class MainWindow(QMainWindow):
             self.color_list = None
             self._colors_before = None
             self._read_grid = None
+            self._details_filled = False
             self.import_wizard.restart()
             self.import_wizard.show_grid_preview(
                 chart, self.grid, chart.size_hint, has_guess=self._guess is not None
@@ -1167,6 +1181,10 @@ class MainWindow(QMainWindow):
         )
         self.projects_page.choose_file_button.clicked.connect(self._open_import)
         self.projects_page.import_button.clicked.connect(self._open_import)
+        # After the drop ends, so that a question does not hold the other app.
+        self.projects_page.drop_area.file_dropped.connect(
+            self._import_file, Qt.ConnectionType.QueuedConnection
+        )
         self.import_wizard.closed.connect(self._back_to_projects)
         self.import_wizard.choose_another.connect(self._open_import)
         self.import_wizard.calibrate_requested.connect(self._calibrate_grid)

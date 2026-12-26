@@ -2,7 +2,13 @@
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import QBoxLayout, QFrame, QSizePolicy, QWidget
+from PySide6.QtWidgets import (
+    QBoxLayout,
+    QFrame,
+    QSizePolicy,
+    QStackedWidget,
+    QWidget,
+)
 
 MINIMUM_WINDOW = QSize(680, 500)
 """Smallest window: half of a 1366 pixel wide screen."""
@@ -63,3 +69,41 @@ class WrappingRow(QFrame):
         if direction != self._row.direction():
             self._row.setDirection(direction)
             self.updateGeometry()
+
+
+class CurrentPageStack(QStackedWidget):
+    """A stack of pages that asks only for the room of the page shown.
+
+    A plain QStackedWidget asks for the size of its largest page, so in a
+    scroll area a short page inherits the height of a long one and pushes its
+    last controls out of sight.
+    """
+
+    def __init__(self) -> None:
+        """Build an empty stack."""
+        super().__init__()
+        self.currentChanged.connect(lambda _index: self.updateGeometry())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
+        """Ask for the size of the page shown."""
+        page = self.currentWidget()
+        return super().sizeHint() if page is None else page.sizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt name)
+        """Need only what the page shown needs."""
+        page = self.currentWidget()
+        return super().minimumSizeHint() if page is None else page.minimumSizeHint()
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802 (Qt name)
+        """Whether the height of the page shown depends on its width."""
+        page = self.currentWidget()
+        return page is not None and page.hasHeightForWidth()
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802 (Qt name)
+        """Height the page shown needs at a width.
+
+        Args:
+            width: The width, in pixels.
+        """
+        page = self.currentWidget()
+        return -1 if page is None else page.heightForWidth(width)
