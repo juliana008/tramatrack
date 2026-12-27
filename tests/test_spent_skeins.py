@@ -64,6 +64,12 @@ def test_only_the_colors_informed_are_compared() -> None:
     assert spent_report({RED: 3}, {}, [RED]) == SpentReport(0, 0)
 
 
+def test_a_color_left_at_zero_is_not_compared() -> None:
+    report = spent_report({RED: 3, BLUE: 0}, {RED: 4, BLUE: 2}, [RED, BLUE])
+
+    assert report == SpentReport(3, 4)
+
+
 def test_the_estimate_asks_for_the_adjusted_share() -> None:
     stitches = [ColorStitches(RED, Fraction(17500))]
     setup = FabricSetup(14, 2)
@@ -72,12 +78,12 @@ def test_the_estimate_asks_for_the_adjusted_share() -> None:
     assert skein_need(stitches, setup, Fraction(1, 2)).total == 6
 
 
-def test_the_window_starts_filled() -> None:
-    assert prefill(2, 5, completed=False, informed=False) == 2
-    assert prefill(0, 5, completed=False, informed=False) == 0
-    assert prefill(2, 5, completed=True, informed=False) == 3
-    assert prefill(0, 5, completed=True, informed=False) == 5
-    assert prefill(2, 5, completed=True, informed=True) == 2
+def test_a_color_with_no_record_starts_at_zero() -> None:
+    assert prefill(0, completed=False, informed=False) == 0
+    assert prefill(0, completed=True, informed=False) == 0
+    assert prefill(2, completed=False, informed=False) == 2
+    assert prefill(2, completed=True, informed=False) == 3
+    assert prefill(2, completed=True, informed=True) == 2
 
 
 def test_a_spent_skein_leaves_the_stash_and_undo_gives_it_back() -> None:
@@ -181,7 +187,7 @@ def test_the_sheet_of_a_project(app: App) -> None:
     app.progress.apply(project_id, [(r, c) for r in range(100) for c in range(100)], [])
     finished = app.manage.sheet(project_id)
     assert finished is not None
-    assert [c.value for c in finished.colors] == [3, 4]
+    assert [c.value for c in finished.colors] == [3, 0]
 
 
 def test_informing_takes_only_what_was_not_recorded(app: App) -> None:
@@ -317,11 +323,13 @@ def test_finishing_asks_for_the_skeins_and_then_leaves(
     _mark_last(qapp, window)
 
     dialog = _dialog(window)
-    assert _counts(dialog) == ["2", "4"]
+    assert _counts(dialog) == ["2", "0"]
     assert dialog.take_box.isChecked()
     assert dialog.close_button.text() == "Agora não"
     assert window.current_screen == Screen.PROJECT
-    dialog.minus_buttons[1].click()
+    assert not dialog.minus_buttons[1].isEnabled()
+    for _ in range(3):
+        dialog.plus_buttons[1].click()
     # Nothing is saved before "Salvar".
     assert app.spent.informed(project_id) == frozenset()
     dialog.save_button.click()
@@ -348,7 +356,7 @@ def test_the_question_can_be_skipped_and_answered_from_the_card(
     menu = card.build_menu()
     next(a for a in menu.actions() if a.text() == "Meadas gastas").trigger()
     dialog = _dialog(window)
-    assert _counts(dialog) == ["4", "4"]
+    assert _counts(dialog) == ["0", "0"]
     dialog.take_box.setChecked(False)
     dialog.save_button.click()
 

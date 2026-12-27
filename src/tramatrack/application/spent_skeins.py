@@ -151,7 +151,6 @@ class ManageSpentSkeins:
             asked = estimate.get(key, 0)
             value = prefill(
                 len(records.get(key, ())),
-                asked,
                 completed=completed,
                 informed=informed,
             )
