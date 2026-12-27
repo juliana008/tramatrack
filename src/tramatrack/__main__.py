@@ -5,6 +5,7 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from tramatrack import __version__
 from tramatrack.application.backup import ManageBackups
 from tramatrack.application.chart_import import ImportChart
 from tramatrack.application.charts import (
@@ -25,14 +26,15 @@ from tramatrack.application.skeins_needed import CountSkeinsNeeded
 from tramatrack.application.spent_skeins import ManageSpentSkeins
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
+from tramatrack.application.updates import ManageUpdates
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.infrastructure.bundled_threads import (
     BundledThreadRepository,
-    bundled_threads_path,
-    read_threads,
+    read_installed_threads,
 )
 from tramatrack.infrastructure.csv_thread_catalog import CsvThreadCatalogReader
 from tramatrack.infrastructure.data_folder import DataFolder
+from tramatrack.infrastructure.github_releases import GithubReleaseSource
 from tramatrack.infrastructure.image_reader import ImageChartReader
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
@@ -69,6 +71,7 @@ from tramatrack.infrastructure.sqlite_view_state_repository import (
     SqliteViewStateRepository,
 )
 from tramatrack.infrastructure.text_file_writer import Utf8TextFileWriter
+from tramatrack.infrastructure.update_installer import WindowsUpdateInstaller
 from tramatrack.infrastructure.zip_backup_archive import ZipBackupArchive
 from tramatrack.ui.logo import app_icon
 from tramatrack.ui.main_window import MainWindow
@@ -107,7 +110,7 @@ def main() -> None:
         settings = ManageSettings(SqliteSettingsRepository(database))
         spent_repository = SqliteSpentRepository(database)
         thread_repository = BundledThreadRepository(
-            SqliteThreadRepository(database), read_threads(bundled_threads_path())
+            SqliteThreadRepository(database), read_installed_threads()
         )
         spent_skeins = ManageSpentSkeins(
             project_repository,
@@ -172,8 +175,12 @@ def main() -> None:
             spent_skeins=spent_skeins,
             list_saver=SaveShoppingList(Utf8TextFileWriter()),
             photos=ManagePhotos(project_repository, photo_repository, photo_files),
+            updates=ManageUpdates(
+                __version__, GithubReleaseSource(), WindowsUpdateInstaller()
+            ),
         )
         window.show()
+        window.check_for_updates()
         window.welcome_on_first_run()
         code = app.exec()
     raise SystemExit(code)

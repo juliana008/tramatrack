@@ -18,6 +18,8 @@ from tramatrack.infrastructure.bundled_threads import (
     FOLDER,
     BundledThreadRepository,
     bundled_threads_path,
+    kept_threads_path,
+    read_installed_threads,
     read_threads,
     write_threads,
 )
@@ -151,3 +153,46 @@ def test_git_ignores_the_generated_list() -> None:
             ["git", "check-ignore", "-q", str(path)], cwd=root, check=False
         )
         assert ignored.returncode == 0
+
+
+def test_the_catalogs_of_the_earlier_version_are_kept(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert kept_threads_path() is None
+    assert read_installed_threads() == []
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "_internal"), raising=False)
+    kept = kept_threads_path()
+    bundled = bundled_threads_path()
+    assert kept == tmp_path / FOLDER / FILE_NAME
+    assert bundled is not None
+
+    write_threads(kept, BUNDLED)
+    assert read_installed_threads() == BUNDLED
+
+    newer = Thread("Anchor", "21", (9, 9, 9))
+    write_threads(bundled, [newer])
+    assert read_installed_threads() == [newer, BUNDLED[0]]
+
+
+def test_the_installer_keeps_the_lists_before_deleting_them() -> None:
+    script = build_installer.SCRIPT.read_text(encoding="utf-8")
+
+    assert f"'\\_internal\\{FOLDER}\\{FILE_NAME}'" in script
+    assert f"ProgramFolder + '\\{FOLDER}'" in script
+    # It runs before [InstallDelete] and can stop the installation.
+    assert (
+        "KeepThreadLists(ExpandConstant('{app}'))"
+        in script.split("function PrepareToInstall")[1]
+    )
+
+
+@pytest.mark.parametrize(
+    "options", [[], ["--without-catalogs", "--catalog", "invented.pdf"]]
+)
+def test_an_installer_without_lists_must_be_asked_for(
+    options: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        build_installer.main(options)
+
+    assert "--without-catalogs" in capsys.readouterr().err

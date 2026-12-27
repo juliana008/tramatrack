@@ -53,7 +53,8 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
-; Libraries of an earlier version, inside the program folder only.
+; Libraries of an earlier version, inside the program folder only. The thread
+; lists in there are kept by PrepareToInstall, below.
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
@@ -66,3 +67,28 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+{ Copy the thread lists of the installed version out of _internal, which is
+  deleted next, so that a version built without them does not take them away
+  (ADR 004). The app reads this copy for the brands it comes without. }
+function KeepThreadLists(const ProgramFolder: String): Boolean;
+var
+  Installed, Kept: String;
+begin
+  Installed := ProgramFolder + '\_internal\catalogs\bundled-threads.json';
+  Kept := ProgramFolder + '\catalogs';
+  Result := True;
+  if FileExists(Installed) then
+    Result := ForceDirectories(Kept)
+      and CopyFile(Installed, Kept + '\bundled-threads.json', False);
+end;
+
+{ A message here stops the installation before anything is changed. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not KeepThreadLists(ExpandConstant('{app}')) then
+    Result := 'Falha ao guardar as listas de linhas instaladas. Nada foi mudado. '
+      + 'Feche o TramaTrack e tente de novo.';
+end;

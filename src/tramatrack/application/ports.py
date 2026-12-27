@@ -15,6 +15,7 @@ from tramatrack.domain.session import EmbroiderySession
 from tramatrack.domain.stash import Stash, Stock
 from tramatrack.domain.stitch_chart import StitchChart
 from tramatrack.domain.threads import Thread, ThreadKey
+from tramatrack.domain.version import AppVersion
 from tramatrack.domain.view_state import ViewState
 
 
@@ -862,4 +863,105 @@ class ThreadRepository(Protocol):
 
     def list(self) -> list[Thread]:
         """Return the threads in use, ordered by brand and code."""
+        ...
+
+
+@dataclass(frozen=True)
+class InstallerFile:
+    """The installer published with a release.
+
+    Attributes:
+        name: Name of the file.
+        url: Where to download it.
+        sha256: Digest the file must have, in lower case, or an empty text
+            when none was published.
+        size: Size in bytes, or 0 when unknown.
+    """
+
+    name: str
+    url: str
+    sha256: str
+    size: int = 0
+
+
+@dataclass(frozen=True)
+class Release:
+    """A published version of the app that has an installer.
+
+    Attributes:
+        version: The version.
+        page_url: Page about the release.
+        installer: Its installer.
+    """
+
+    version: AppVersion
+    page_url: str
+    installer: InstallerFile
+
+
+class ReleaseCheckError(Exception):
+    """The published versions could not be read."""
+
+
+class UpdateDownloadError(Exception):
+    """The installer could not be downloaded."""
+
+
+class UnsafeInstallerError(Exception):
+    """The installer has no digest, or is not the file that was published."""
+
+
+class InstallerOpenError(Exception):
+    """The installer could not be opened."""
+
+
+class ReleaseSource(Protocol):
+    """Knows the published versions of the app."""
+
+    def releases(self) -> Sequence[Release]:
+        """Return the published versions, test versions included.
+
+        Raises:
+            ReleaseCheckError: If they could not be read.
+        """
+        ...
+
+
+class UpdateInstaller(Protocol):
+    """Downloads installers and opens them."""
+
+    @property
+    def can_install(self) -> bool:
+        """Whether this app was installed by an installer it can open."""
+        ...
+
+    def download(
+        self, installer: InstallerFile, on_progress: Callable[[int], None]
+    ) -> Path:
+        """Download an installer and check that it is the published file.
+
+        Args:
+            installer: What to download.
+            on_progress: Called with the percent downloaded so far.
+
+        Returns:
+            Where the checked file is.
+
+        Raises:
+            UpdateDownloadError: If the download failed.
+            UnsafeInstallerError: If the file cannot be trusted. It is deleted.
+        """
+        ...
+
+    def open(self, path: Path, installer: InstallerFile) -> None:
+        """Check a downloaded installer again and open it.
+
+        Args:
+            path: The downloaded file.
+            installer: What was downloaded.
+
+        Raises:
+            UnsafeInstallerError: If the file is no longer the published one.
+            InstallerOpenError: If the system did not open it.
+        """
         ...

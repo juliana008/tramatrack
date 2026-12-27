@@ -10,6 +10,11 @@ Cópia dos ADRs aprovados no documento do projeto:
   (`--catalog` em `scripts/build_installer.py`), e nunca em commits, issues ou
   testes. O app instalado já mostra as linhas; um catálogo importado pela própria
   pessoa continua possível e substitui o da mesma marca. Sem os catálogos, o app
-  compila e funciona, e a pessoa importa o seu. Antes de publicar o v0.1.0 (#69),
-  decidir de novo se o instalador público leva as listas. (Atualizado na #182.)
+  compila e funciona, e a pessoa importa o seu. O instalador publicado nas
+  Releases leva as listas e é gerado no computador da autora; os PDFs e as listas
+  continuam fora do repositório, do CI, dos testes, das issues e dos pull requests.
+  Gerar sem listas exige `--without-catalogs`. Ao atualizar, o instalador copia as
+  listas já instaladas para `catalogs`, na pasta do programa: uma lista nova
+  substitui a antiga da mesma marca, e uma versão sem listas não apaga as que a
+  pessoa tem. (Atualizado na #182 e na #198.)
 - ADR 005: PyInstaller em modo pasta com instalador; AppImage no Ubuntu depois do MVP.

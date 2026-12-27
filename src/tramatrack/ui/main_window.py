@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QStackedWidget,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -49,6 +50,7 @@ from tramatrack.application.skeins_needed import CountSkeinsNeeded
 from tramatrack.application.spent_skeins import ManageSpentSkeins
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
+from tramatrack.application.updates import ManageUpdates
 from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_carry import carry_choices
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
@@ -100,6 +102,8 @@ from tramatrack.ui.threads_page import ThreadsPage
 from tramatrack.ui.threads_presenter import ThreadsPresenter
 from tramatrack.ui.trash_page import TrashPage
 from tramatrack.ui.trash_presenter import TrashPresenter
+from tramatrack.ui.update_notice import UpdateNotice
+from tramatrack.ui.updates_presenter import UpdatesPresenter
 from tramatrack.ui.welcome_dialog import WelcomeDialog
 from tramatrack.ui.widgets import wait_cursor
 
@@ -171,6 +175,7 @@ class MainWindow(QMainWindow):
         spent_skeins: ManageSpentSkeins | None = None,
         photos: ManagePhotos | None = None,
         choose_photos: Callable[[], list[Path]] | None = None,
+        updates: ManageUpdates | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -236,6 +241,8 @@ class MainWindow(QMainWindow):
                 and the Galeria screen stays empty.
             choose_photos: Asks for the photos to add to a project. Defaults to
                 the system file dialog.
+            updates: Use cases for new versions of the app. Without them only
+                the installed version is shown.
         """
         super().__init__()
         self._ask_folder_name = ask_folder_name or self._folder_name_dialog
@@ -287,7 +294,14 @@ class MainWindow(QMainWindow):
         shell_layout.setContentsMargins(0, 0, 0, 0)
         shell_layout.setSpacing(0)
         shell_layout.addWidget(self.sidebar)
-        shell_layout.addWidget(self._areas, 1)
+        # A new version is told above the areas, not in the middle of an import
+        # or of the embroidery.
+        self.update_notice = UpdateNotice()
+        content = QVBoxLayout()
+        content.setSpacing(0)
+        content.addWidget(self.update_notice)
+        content.addWidget(self._areas, 1)
+        shell_layout.addLayout(content, 1)
         self._root.addWidget(self._shell)
         for screen, page in self._pages.items():
             target = self._areas if screen in SIDEBAR_SCREENS else self._root
@@ -388,9 +402,30 @@ class MainWindow(QMainWindow):
                 settings,
             )
         )
+        self.updates_presenter = (
+            None
+            if updates is None
+            else UpdatesPresenter(
+                self.update_notice,
+                self.settings_page,
+                updates,
+                self._import_open,
+                self.close,
+                self,
+            )
+        )
         self._show_brand_settings()
         self._connect()
         self.show_screen(Screen.PROJECTS)
+
+    def check_for_updates(self) -> None:
+        """Look for a new version in the background."""
+        if self.updates_presenter is not None:
+            self.updates_presenter.check()
+
+    def _import_open(self) -> bool:
+        """Whether a chart is being imported and is not a project yet."""
+        return self._current == Screen.IMPORT and self.imported_chart is not None
 
     def welcome_on_first_run(self) -> None:
         """Explain how to import, the first time the app is opened."""
@@ -580,6 +615,7 @@ class MainWindow(QMainWindow):
             self._trash_presenter.open()
         if screen == Screen.SETTINGS:
             self.settings_page.toast.hide()
+            self.check_for_updates()
         self.show_screen(screen)
 
     def _start_session(self) -> None:

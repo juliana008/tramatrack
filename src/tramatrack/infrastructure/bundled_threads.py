@@ -2,6 +2,11 @@
 
 The file is written while the installer is built and never lives in the
 repository, so an app that runs from the source code has none.
+
+The installer deletes the libraries of the earlier version, the file included.
+Before that it copies the file to a folder beside the program, so that a new
+version built without some catalog does not take it from the person. Later
+versions must keep reading this format.
 """
 
 import json
@@ -26,6 +31,30 @@ def bundled_threads_path() -> Path | None:
     # Set by PyInstaller only.
     root = getattr(sys, "_MEIPASS", None)
     return None if root is None else Path(root) / FOLDER / FILE_NAME
+
+
+def kept_threads_path() -> Path | None:
+    """Return where the installer kept the catalogs of the earlier version.
+
+    Returns:
+        The path, or None when the app runs from the source code.
+    """
+    root = getattr(sys, "_MEIPASS", None)
+    # The libraries are in a folder of their own inside the program folder.
+    return None if root is None else Path(root).parent / FOLDER / FILE_NAME
+
+
+def read_installed_threads() -> list[Thread]:
+    """Read the catalogs of the installed app.
+
+    Returns:
+        The threads the app came with and, for the brands it came without,
+        the ones of the earlier version. Empty from the source code.
+    """
+    bundled = read_threads(bundled_threads_path())
+    brands = {thread.brand for thread in bundled}
+    kept = read_threads(kept_threads_path())
+    return bundled + [thread for thread in kept if thread.brand not in brands]
 
 
 def write_threads(path: Path, threads: Sequence[Thread]) -> None:

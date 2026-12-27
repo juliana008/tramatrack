@@ -5,11 +5,12 @@ packs that folder into an installer. The application icon is drawn here from
 the logo, so no image lives in the repository. Everything is written under
 build/ and dist/, which git ignores.
 
-Thread catalogs go into the installer only when their PDFs are given with
---catalog. They are never part of the repository (ADR 004).
+The published installer carries the thread catalogs, read from the PDFs given
+with --catalog. They are never part of the repository (ADR 004). To build
+without them, which must be asked for, use --without-catalogs.
 
 Run it on Windows with: pip install -e ".[build]" and then
-python scripts/build_installer.py
+python scripts/build_installer.py --catalog <PDF> --catalog <PDF>
 """
 
 import argparse
@@ -234,7 +235,17 @@ def main(argv: Sequence[str] | None = None) -> None:
         metavar="PDF",
         help="thread catalog to include; repeat it for each brand",
     )
+    parser.add_argument(
+        "--without-catalogs",
+        action="store_true",
+        help="build an installer without thread catalogs, not to be published",
+    )
     options = parser.parse_args(argv)
+    if bool(options.catalog) == options.without_catalogs:
+        parser.error(
+            "give the PDF of each brand with --catalog, or --without-catalogs "
+            "to build an installer without thread lists"
+        )
     if sys.platform != "win32":
         raise SystemExit("The installer is built on Windows only.")
     # Fail before the slow build when Inno Setup is missing.
@@ -249,8 +260,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         write_threads(THREADS, threads)
     for brand in sorted({item.brand for item in threads}):
         print(f"{brand}: {sum(item.brand == brand for item in threads)} threads")
-    if not threads:
-        print("No thread catalog included (see --catalog).")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     app = QGuiApplication.instance() or QGuiApplication([])
     write_icon(ICON)
@@ -262,6 +271,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     version = read_version(ROOT / "pyproject.toml")
     subprocess.run(installer_command(compiler, version), check=True, cwd=ROOT)
     installer = INSTALLER_FOLDER / f"{APP_NAME}-{version}-instalador.exe"
+    if not threads:
+        print("WARNING: this installer has NO thread catalogs. Do not publish it.")
     print(f"Installer: {installer}")
 
 

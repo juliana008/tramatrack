@@ -12,3 +12,15 @@ def qapp() -> QApplication:
     if isinstance(existing, QApplication):
         return existing
     return QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the check for new versions away from the network."""
+
+    def offline(*_handlers: object) -> None:
+        raise OSError("Tests do not use the network")
+
+    monkeypatch.setattr(
+        "tramatrack.infrastructure.github_releases.build_opener", offline
+    )
