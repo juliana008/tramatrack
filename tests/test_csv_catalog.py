@@ -152,8 +152,6 @@ def test_an_imported_brand_becomes_one_more_tab(
     assert not page.tab_lines.isHidden()
     assert page.brand == "Fio & Cor"
     assert _row_text(page, 0) == "Fio & Cor 5"
-    assert "Fio & Cor" in page.summary.text()
-    assert page.missing_button.isHidden() and page.project_box.isHidden()
 
     page.step_buttons(0)[1].click()
     assert page.skeins_text(0) == "1"

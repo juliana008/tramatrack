@@ -66,6 +66,7 @@ addopts = "-q"
 
 [[tool.mypy.overrides]]
 module = [
+    "tramatrack.infrastructure.pdf_code_table",
     "tramatrack.infrastructure.pdf_reader",
     "tramatrack.infrastructure.pdf_size_hint",
     "tramatrack.infrastructure.pdf_thread_catalog",

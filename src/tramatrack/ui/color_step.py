@@ -600,10 +600,10 @@ class ColorStep(QWidget):
             return
         line = f"{group.brand} {group.code}" if group.code else NO_LINE
         notes = [SUGGESTION] if group.suggested else []
-        if group.legend_dmc:
-            notes.append(f"legenda: DMC {group.legend_dmc}")
-        elif group.code and (code := self._equivalent(group.brand, group.code)):
-            notes.append(f"equivalente sugerido: DMC {code}")
+        if group.legend_code:
+            notes.append(f"legenda: {group.legend_brand} {group.legend_code}")
+        elif group.code and (name := self._equivalent(group.brand, group.code)):
+            notes.append(f"equivalente sugerido: {name}")
         note = "\n".join(notes)
         item.setText(line)
         item.setData(NOTE_ROLE, note)
@@ -615,10 +615,11 @@ class ColorStep(QWidget):
         item.setToolTip("Clique para trocar a linha")
 
     def set_equivalents(self, equivalent: Callable[[str, str], str]) -> None:
-        """Set how to find the DMC code suggested for a thread (RF40).
+        """Set how to find the equivalent suggested for a thread (RF40).
 
         Args:
-            equivalent: Gives the code for a brand and code, or an empty text.
+            equivalent: Gives a name such as "DMC 666" for a brand and code,
+                or an empty text.
                 It takes effect on the colors shown next.
         """
         self._equivalent = equivalent

@@ -93,10 +93,11 @@ def test_colors_without_a_thread_of_the_catalog_are_left_out() -> None:
 def test_the_warning_names_the_colors_of_each_project() -> None:
     assert left_out_text([("A", ())]) == ""
     assert left_out_text([("A", ("Verde",)), ("B", ())]) == (
-        "1 cor sem linha Anchor não entra na conta: A (Verde)"
+        "1 cor sem linha de um catálogo não entra na conta: A (Verde)"
     )
     assert left_out_text([("A", ("Verde", "Preto")), ("B", ("Azul",))]) == (
-        "3 cores sem linha Anchor não entram na conta: A (Verde, Preto); B (Azul)"
+        "3 cores sem linha de um catálogo não entram na conta: "
+        "A (Verde, Preto); B (Azul)"
     )
 
 
@@ -167,7 +168,7 @@ def test_the_situation_and_the_filter_follow_the_stash(
     page.search.clear()
     page.step_buttons(0)[1].click()
     assert page.table.isHidden()
-    assert page.no_match.text() == "Nada falta comprar."
+    assert page.no_match.text() == "Nada falta comprar de Anchor."
 
     page.step_buttons(0)[0].click()
     assert _rows(page) == ["Comprar 1"]
@@ -183,7 +184,7 @@ def test_the_warning_and_the_filter_follow_the_chosen_project(
     window = _window(database)
     page = window.threads_page
     window.show_screen(Screen.THREADS)
-    warning = "1 cor sem linha Anchor não entra na conta: Enfeite (Verde)"
+    warning = "1 cor sem linha de um catálogo não entra na conta: Enfeite (Verde)"
     assert page.left_out_text.text() == warning
     assert not page.left_out.isHidden()
 

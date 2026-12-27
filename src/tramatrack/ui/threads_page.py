@@ -34,7 +34,12 @@ from tramatrack.ui.left_out_notice import LeftOutNotice
 from tramatrack.ui.responsive import NARROW_PAGE, FlowLayout
 from tramatrack.ui.style import ACCENT_HOVER, MUTED
 from tramatrack.ui.toast import Toast
-from tramatrack.ui.widgets import SegmentButton, make_button, make_label
+from tramatrack.ui.widgets import (
+    SegmentButton,
+    make_brand_button,
+    make_button,
+    make_label,
+)
 
 ROW_HEIGHT = 58
 USERS_ROW_HEIGHT = 80
@@ -61,19 +66,18 @@ COL_NUMBER = 6
 NUMBER_WIDTH = 64
 TABS_BESIDE_SEARCH = 2
 """With more brands than this, the tabs get lines of their own."""
-TAB_TEXT_WIDTH = 160
-"""Widest a brand gets in its tab, before it is cut."""
 NO_EQUIVALENT = "—"
-OTHER_SUMMARY = (
-    "Quantas meadas {brand} você tem. A conta dos projetos é feita só em Anchor."
-)
 EQUIVALENTS_NOTE = (
-    "Equivalências DMC são aproximadas: vêm da coluna de conversão do catálogo "
-    "Anchor ou, sem ela, da cor mais próxima. Não são uma tabela oficial."
+    "Equivalências {brand} são aproximadas: vêm {source}. Não são uma tabela oficial."
 )
+LISTED_SOURCE = (
+    "da coluna de conversão do catálogo Anchor ou, sem ela, da cor mais próxima"
+)
+"""Only an Anchor catalog lists the codes of another brand, DMC."""
+NEAREST_SOURCE = "da cor mais próxima"
 NOTHING_TEXT = (
-    "Importe o PDF do catálogo Anchor ou DMC, ou um CSV com as colunas marca, "
-    "código, nome e cor (#RRGGBB).\n"
+    "Importe o PDF do catálogo Anchor ou DMC, um PDF com uma tabela de código, nome "
+    "e cor (#RRGGBB), ou um CSV com essas colunas e a marca.\n"
     "As cores lidas ficam só neste computador."
 )
 COVERED = "Tudo certo"
@@ -237,7 +241,7 @@ class ThreadsPage(QWidget):
         layout.addWidget(self.table, 1000)
         self.no_match = make_label("", "muted")
         layout.addWidget(self.no_match)
-        self.footer = make_label(EQUIVALENTS_NOTE, "muted")
+        self.footer = make_label("", "muted")
         self.footer.setWordWrap(True)
         layout.addWidget(self.footer)
 
@@ -274,19 +278,8 @@ class ThreadsPage(QWidget):
         self.brand_buttons = {}
         apart = len(brands) > TABS_BESIDE_SEARCH
         for position, brand in enumerate(brands):
-            # Wide enough for the bold text of the tab open.
-            button = SegmentButton("")
-            text = button.fontMetrics().elidedText(
-                brand, Qt.TextElideMode.ElideRight, TAB_TEXT_WIDTH
-            )
-            # A single "&" would be taken as a keyboard shortcut.
-            button.setText(text.replace("&", "&&"))
-            button.setToolTip(brand if text != brand else "")
-            button.setAccessibleName(brand)
-            button.setProperty("role", "choice")
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setCheckable(True)
-            button.clicked.connect(self._open_tab)
+            button = make_brand_button(brand)
+            button.clicked.connect(self.brand_changed)
             self._tabs.addButton(button)
             if apart:
                 self._tab_flow.addWidget(button)
@@ -296,11 +289,13 @@ class ThreadsPage(QWidget):
         self.tab_lines.setVisible(apart)
         self.brand_buttons[opened if opened in brands else ANCHOR].setChecked(True)
 
-    def _open_tab(self) -> None:
-        # Only Anchor is counted for projects, so the others have nothing to buy.
-        if self.brand != ANCHOR and self.missing_only:
-            self.all_button.setChecked(True)
-        self.brand_changed.emit()
+    def open_tab(self, brand: str) -> None:
+        """Open the tab of a brand, without telling that the person did it.
+
+        Args:
+            brand: One of the brands shown.
+        """
+        self.brand_buttons[brand].setChecked(True)
 
     @property
     def owned_only(self) -> bool:
@@ -367,13 +362,20 @@ class ThreadsPage(QWidget):
         for row in range(len(self._to_buy)):
             self._write_row(row)
 
-    def show_equivalents(self, equivalents: Sequence[str] | None) -> None:
+    def show_equivalents(
+        self, equivalents: Sequence[str] | None, brand: str = ""
+    ) -> None:
         """Fill the "Equivalente" column, or hide it with its note.
 
         Args:
-            equivalents: DMC code suggested for each thread, empty when there
-                is none; None to show no equivalents.
+            equivalents: Thread suggested in the place of each one, such as
+                "DMC 666", empty when there is none; None to show no
+                equivalents.
+            brand: Brand of the equivalents.
         """
+        listed = {self.brand, brand} == {ANCHOR, DMC}
+        source = LISTED_SOURCE if listed else NEAREST_SOURCE
+        self.footer.setText(EQUIVALENTS_NOTE.format(brand=brand, source=source))
         self._equivalents = None if equivalents is None else list(equivalents)
         self._show_footer()
         self._show_last_columns()
@@ -414,18 +416,17 @@ class ThreadsPage(QWidget):
         font = status.font()
         font.setBold(bool(to_buy))
         status.setFont(font)
-        code = "" if self._equivalents is None else self._equivalents[row]
-        suggested = f"DMC {code}" if code else NO_EQUIVALENT
-        equivalent.setText(suggested)
+        suggested = "" if self._equivalents is None else self._equivalents[row]
+        equivalent.setText(suggested or NO_EQUIVALENT)
         thread = self._threads[row]
         title = thread.name
-        if self._narrow and self.brand == ANCHOR:
-            if code:
-                title = f"{title}\n≈ DMC {code}"
+        if self._narrow:
+            if suggested:
+                title = f"{title}\n≈ {suggested}"
             counted = f"pedem {asked}\n{text}" if asked else f"pedem {NOT_ASKED}"
             title = f"{title}\n{counted}"
-        elif code and self._inline:
-            title = f"{title} · DMC {code}"
+        elif suggested and self._inline:
+            title = f"{title} · {suggested}"
         users = self._users[row] if self._users_shown else ""
         if self._narrow and users:
             title = f"{title}\n{users}"
@@ -445,7 +446,7 @@ class ThreadsPage(QWidget):
     def _size_rows(self) -> None:
         height = ROW_HEIGHT
         if self._narrow:
-            noted = self.brand == ANCHOR and self._equivalents is not None
+            noted = self._equivalents is not None
             height = EQUIVALENT_ROW_HEIGHT if noted else NARROW_ROW_HEIGHT
             if self._users_shown:
                 height += USERS_LINE
@@ -458,9 +459,8 @@ class ThreadsPage(QWidget):
     def _show_last_columns(self) -> None:
         # A small window leaves the room to the thread.
         self.table.setColumnHidden(COL_NUMBER, self._narrow)
-        anchor = self.brand == ANCHOR
         for column in (COL_NEED, COL_STATUS):
-            self.table.setColumnHidden(column, self._narrow or not anchor)
+            self.table.setColumnHidden(column, self._narrow)
         self.table.setColumnHidden(
             COL_EQUIVALENT, self._inline or self._equivalents is None
         )
@@ -501,23 +501,23 @@ class ThreadsPage(QWidget):
         for row, stock in enumerate(self._stocks):
             self._show_count(row, stock)
         total = len(threads)
-        anchor = self.brand == ANCHOR
         imported = total > 0 or other_brand
-        for widget in (self.change_button, *self.brand_buttons.values()):
-            widget.setVisible(imported)
-        shared: tuple[QWidget, ...] = (self.all_button, self.owned_button, self.search)
-        for control in shared:
-            control.setVisible(total > 0)
-        counted: tuple[QWidget, ...] = (
+        # The shopping list has the threads of every brand.
+        for widget in (
+            self.change_button,
             self.shopping_button,
+            *self.brand_buttons.values(),
+        ):
+            widget.setVisible(imported)
+        controls: tuple[QWidget, ...] = (
+            self.all_button,
+            self.owned_button,
             self.missing_button,
+            self.search,
             self.project_box,
         )
-        for control in counted:
-            control.setVisible(total > 0 and anchor)
-        self.summary.setText(
-            SUMMARY if anchor else OTHER_SUMMARY.format(brand=self.brand)
-        )
+        for control in controls:
+            control.setVisible(total > 0)
         self.summary.setVisible(total > 0 and not self._narrow)
         self.nothing.setVisible(not imported)
 
@@ -545,7 +545,7 @@ class ThreadsPage(QWidget):
             empty: Why the filter alone leaves nothing, or empty when the
                 search is the reason.
         """
-        shown = self.missing_only and self.brand == ANCHOR
+        shown = self.missing_only
         if shown != self._users_shown:
             self._users_shown = shown
             self._size_rows()

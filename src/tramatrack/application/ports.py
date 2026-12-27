@@ -758,6 +758,14 @@ class CatalogRowError(ThreadCatalogError):
         self.line = line
 
 
+class CatalogBrandError(ThreadCatalogError):
+    """The catalog file does not say its brand, so the person must."""
+
+
+UNKNOWN_BRAND = "?"
+"""Brand a reader gives to the threads of a file that does not say it."""
+
+
 class ThreadCatalogReader(Protocol):
     """Reads the threads of a catalog file (RF39)."""
 
@@ -768,7 +776,8 @@ class ThreadCatalogReader(Protocol):
             path: The catalog file.
 
         Returns:
-            The threads of the chart, each brand and code only once.
+            The threads of the chart, each brand and code only once. Their
+            brand is UNKNOWN_BRAND when the file does not say it.
 
         Raises:
             UnreadableCatalogError: If the file cannot be opened.

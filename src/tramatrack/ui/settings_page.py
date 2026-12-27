@@ -1,5 +1,6 @@
 """The "Configurações" screen: reading, files and backup (RF49)."""
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
@@ -16,11 +17,13 @@ from PySide6.QtWidgets import (
 
 from tramatrack.application.settings import TextSize
 from tramatrack.domain.fabric_setup import FabricSetup
+from tramatrack.domain.threads import ANCHOR, DMC
+from tramatrack.ui.brand_dialogs import EQUIVALENTS_QUESTION, EquivalentChooser
 from tramatrack.ui.cards import add_text, make_card, make_scroll
 from tramatrack.ui.fabric_chooser import FabricChooser
-from tramatrack.ui.responsive import NARROW_PAGE
+from tramatrack.ui.responsive import NARROW_PAGE, FlowLayout
 from tramatrack.ui.toast import Toast
-from tramatrack.ui.widgets import Switch, make_button, make_label
+from tramatrack.ui.widgets import Switch, make_brand_button, make_button, make_label
 
 TEXT_SIZES = (
     (TextSize.NORMAL, "Normal"),
@@ -36,6 +39,11 @@ FILES_TEXT = (
 BACKUP_TEXT = (
     "Guarde uma cópia dos seus projetos em um arquivo .zip, "
     "ou traga de volta um backup."
+)
+
+MAIN_TEXT = (
+    "Vale para as sugestões de linhas dos próximos gráficos. Os projetos que já "
+    "existem não mudam."
 )
 
 COPYRIGHT_WARNING = (
@@ -63,8 +71,11 @@ class SettingsPage(QWidget):
     fabric_setup_chosen = Signal(object)
     """Emitted with the FabricSetup the person picks for new projects."""
 
-    show_equivalent_chosen = Signal(bool)
-    """Emitted when the person turns the suggested equivalent on or off."""
+    main_brand_chosen = Signal(str)
+    """Emitted with the brand the person picks as the main catalog."""
+
+    equivalent_brand_chosen = Signal(str)
+    """Emitted with the brand of the equivalents, or an empty text for none."""
 
     swatch_symbols_chosen = Signal(bool)
     """Emitted when the person turns the symbols of the color samples on or off."""
@@ -74,7 +85,9 @@ class SettingsPage(QWidget):
         super().__init__()
         page = QVBoxLayout(self)
         page.setContentsMargins(0, 0, 0, 0)
+        self.equivalent_chooser = EquivalentChooser()
         self._folder: Path | None = None
+        self.main_buttons: dict[str, QPushButton] = {}
         content = QWidget()
         layout = self._layout = QVBoxLayout(content)
         layout.setContentsMargins(40, 32, 40, 32)
@@ -134,13 +147,33 @@ class SettingsPage(QWidget):
         """
         self.fabric_chooser.set_setup(setup)
 
-    def show_equivalent(self, show: bool) -> None:
-        """Mark whether the suggested equivalent is shown.
+    def show_brands(self, brands: Sequence[str], main: str, equivalent: str) -> None:
+        """Show the brands to pick as the main catalog and the choices in use.
 
         Args:
-            show: The choice in use.
+            brands: Every brand, the main one included.
+            main: The main brand.
+            equivalent: Brand of the equivalents, or an empty text for none.
         """
-        self.equivalent_switch.setChecked(show)
+        if list(brands) != list(self.main_buttons):
+            for button in self.main_buttons.values():
+                self._main_group.removeButton(button)
+                self._main_flow.removeWidget(button)
+                button.hide()
+                button.deleteLater()
+            self.main_buttons = {}
+            for brand in brands:
+                button = make_brand_button(brand)
+                button.clicked.connect(
+                    lambda _checked=False, brand=brand: self.main_brand_chosen.emit(
+                        brand
+                    )
+                )
+                self._main_group.addButton(button)
+                self._main_flow.addWidget(button)
+                self.main_buttons[brand] = button
+        self.main_buttons[main].setChecked(True)
+        self.equivalent_chooser.show_choice(equivalent, main)
 
     def show_swatch_symbols(self, show: bool) -> None:
         """Mark whether the color samples show symbols.
@@ -169,12 +202,19 @@ class SettingsPage(QWidget):
 
     def _build_threads_card(self) -> QFrame:
         card, layout = make_card("Linhas")
-        self.equivalent_switch = Switch(
-            "Mostrar o equivalente sugerido do outro catálogo"
+        layout.addWidget(make_label("Catálogo principal", "summary"))
+        # The brands go to the next line when they do not fit.
+        host = QWidget()
+        self._main_flow = FlowLayout(host, spacing=8)
+        self._main_group = QButtonGroup(self)
+        layout.addWidget(host)
+        add_text(layout, MAIN_TEXT, "muted")
+        layout.addWidget(make_label(EQUIVALENTS_QUESTION, "summary"))
+        self.equivalent_chooser.group.buttonClicked.connect(
+            lambda: self.equivalent_brand_chosen.emit(self.equivalent_chooser.brand)
         )
-        self.equivalent_switch.setChecked(True)
-        self.equivalent_switch.clicked.connect(self.show_equivalent_chosen)
-        layout.addWidget(self.equivalent_switch)
+        layout.addWidget(self.equivalent_chooser)
+        self.show_brands((ANCHOR, DMC), ANCHOR, DMC)
         return card
 
     def _build_reading_card(self) -> QFrame:

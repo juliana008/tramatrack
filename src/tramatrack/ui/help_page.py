@@ -27,8 +27,10 @@ FIRST_STEPS = (
 
 THREADS_TEXTS = (
     "Em Linhas, marque com + e − as meadas que você tem. Você também pode importar "
-    "o PDF do seu catálogo Anchor ou DMC, ou um CSV com as colunas marca, código, "
-    "nome e cor (#RRGGBB). Cada marca vira uma aba.",
+    "o PDF do seu catálogo Anchor ou DMC, um PDF com uma tabela de código, nome e "
+    "cor (#RRGGBB), ou um CSV com essas colunas e a marca. Cada marca vira uma aba.",
+    "Em Configurações, “Catálogo principal” é a marca das sugestões de linhas dos "
+    "próximos gráficos. Os projetos que já existem não mudam.",
     "“Falta comprar” compara o seu estoque com o que os projetos abertos pedem, e "
     "“Lista de compras” junta o que falta.",
     "Na tela de bordar, “Meadas” registra as meadas que você gastou.",

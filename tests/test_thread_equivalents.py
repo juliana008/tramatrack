@@ -291,11 +291,11 @@ def test_a_dmc_code_of_the_legend_becomes_a_suggested_anchor_thread() -> None:
 
     first = colors.groups[0]
     assert (first.brand, first.code, first.suggested) == ("Anchor", "46", True)
-    assert first.legend_dmc == "666"
+    assert (first.legend_brand, first.legend_code) == ("DMC", "666")
     merged = colors.merge([0, 1]).groups[0]
-    assert merged.legend_dmc == "666"
+    assert merged.legend_code == "666"
     chosen = colors.set_thread(0, ANCHORS[0]).groups[0]
-    assert (chosen.code, chosen.suggested, chosen.legend_dmc) == ("1", False, "666")
+    assert (chosen.code, chosen.suggested, chosen.legend_code) == ("1", False, "666")
 
 
 def test_the_colors_step_shows_the_legend_or_the_equivalent(
@@ -306,7 +306,7 @@ def test_the_colors_step_shows_the_legend_or_the_equivalent(
         ANCHORS, DMCS
     )
     step = ColorStep()
-    step.set_equivalents(lambda brand, code: "910")
+    step.set_equivalents(lambda brand, code: "DMC 910")
 
     step.show_colors(colors, Sensitivity())
 
@@ -367,9 +367,8 @@ def test_the_screen_has_a_tab_for_each_brand(
     assert page.toast.message.text() == "4 cores DMC importadas."
     assert page.brand == "DMC"
     assert _codes(page) == ["DMC Blanc", "DMC 310", "DMC 666", "DMC S666"]
-    assert page.table.isColumnHidden(COL_NEED)
+    assert not page.table.isColumnHidden(COL_NEED)
     assert page.table.isColumnHidden(COL_EQUIVALENT)
-    assert page.missing_button.isHidden() and page.shopping_button.isHidden()
     page.step_buttons(2)[1].click()
     assert stash.load() == {("dmc", "666"): Stock(1)}
     page.owned_button.click()
@@ -378,8 +377,8 @@ def test_the_screen_has_a_tab_for_each_brand(
     page.brand_buttons["Anchor"].click()
     assert _codes(page) == []
     page.all_button.click()
-    window.settings_page.equivalent_switch.click()
-    assert not settings.show_equivalent()
+    window.settings_page.equivalent_chooser.buttons[""].click()
+    assert settings.equivalent_brand("Anchor") == ""
     page.brand_buttons["Anchor"].click()
     assert page.table.isColumnHidden(COL_EQUIVALENT)
     assert page.footer.isHidden()

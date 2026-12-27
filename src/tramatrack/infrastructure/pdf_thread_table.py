@@ -99,7 +99,7 @@ class FirstCatalogReader:
         raise NoColorChartError(msg)
 
 
-def _plain(text: str) -> str:
+def plain_text(text: str) -> str:
     """Return a text in lower case, without accents or repeated spaces."""
     letters = unicodedata.normalize("NFKD", text)
     kept = "".join(char for char in letters if not unicodedata.combining(char))
@@ -107,7 +107,7 @@ def _plain(text: str) -> str:
 
 
 def _read_tables(document: pymupdf.Document, name: str) -> list[Thread]:
-    first = _plain(str(document[0].get_text())) if document.page_count else ""
+    first = plain_text(str(document[0].get_text())) if document.page_count else ""
     found = _BRAND.search(first)
     threads: dict[str, Thread] = {}
     if found is not None:
@@ -122,7 +122,7 @@ def _read_tables(document: pymupdf.Document, name: str) -> list[Thread]:
             if header is None:
                 continue
             # A page that goes on with a section has no title above the table.
-            title = _plain(
+            title = plain_text(
                 " ".join(word[2] for line in lines[:header] for word in line)
             )
             if title:
@@ -158,7 +158,7 @@ def _columns(header: list[Word]) -> list[tuple[float, str]]:
     starts = ("codigo", "cor", "nome", "familia", "dmc", "hex", "rgb", "tons", "solida")
     columns: list[tuple[float, str]] = []
     for left, _middle, word in header:
-        plain = _plain(word)
+        plain = plain_text(word)
         if plain in starts or plain.startswith("substituta"):
             columns.append((left, plain))
         elif columns:
@@ -202,7 +202,7 @@ def _read_page(
             for cell in cells
         ]
         if tones is None:
-            rgb = _hex_color(" ".join(texts))
+            rgb = hex_color(" ".join(texts))
         else:
             rgb = _middle_tone(drawings, anchor[1], edges[tones])
         if rgb is None:
@@ -225,7 +225,8 @@ def _read_page(
     return threads
 
 
-def _hex_color(text: str) -> Rgb | None:
+def hex_color(text: str) -> Rgb | None:
+    """Return the first #RRGGBB color of a text, or None without one."""
     found = _HEX.search(text)
     if found is None:
         return None

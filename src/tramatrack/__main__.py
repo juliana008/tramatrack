@@ -36,6 +36,7 @@ from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.image_reader import ImageChartReader
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
 from tramatrack.infrastructure.opencv_grid_detector import OpenCvGridDetector
+from tramatrack.infrastructure.pdf_code_table import PdfCodeTableReader
 from tramatrack.infrastructure.pdf_reader import PdfChartReader
 from tramatrack.infrastructure.pdf_thread_catalog import PdfThreadCatalogReader
 from tramatrack.infrastructure.pdf_thread_table import (
@@ -154,9 +155,11 @@ def main() -> None:
                         CsvThreadCatalogReader(),
                         PdfThreadTableReader(),
                         PdfThreadCatalogReader(),
+                        PdfCodeTableReader(),
                     ]
                 ),
                 thread_repository,
+                settings.main_brand,
             ),
             stash=ManageStash(stash_repository),
             skein_counter=CountSkeinsNeeded(

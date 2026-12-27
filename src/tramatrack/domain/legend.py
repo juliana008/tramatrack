@@ -1,6 +1,7 @@
 """The legend of a chart: which thread line each color stands for (RF13)."""
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 from tramatrack.domain.colors import Rgb
 
@@ -49,6 +50,7 @@ def color_distance(first: Rgb, second: Rgb) -> float:
     return float(sum((a - b) ** 2 for a, b in zip(one, other, strict=True)) ** 0.5)
 
 
+@lru_cache(maxsize=4096)
 def _to_lab(rgb: Rgb) -> tuple[float, float, float]:
     """Convert an sRGB color to CIELAB (D65)."""
 

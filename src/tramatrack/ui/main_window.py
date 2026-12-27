@@ -53,6 +53,7 @@ from tramatrack.application.view_state import KeepViewState
 from tramatrack.domain.color_carry import carry_choices
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Rgb, Sensitivity
+from tramatrack.domain.equivalents import default_equivalent_brand
 from tramatrack.domain.fabric_setup import DEFAULT_FABRIC_SETUP, FabricSetup
 from tramatrack.domain.folder import (
     DuplicateFolderNameError,
@@ -68,8 +69,9 @@ from tramatrack.domain.skeins_needed import (
     stitches_left,
 )
 from tramatrack.domain.stitch_chart import StitchChart
-from tramatrack.domain.threads import DMC, Thread, find_thread
+from tramatrack.domain.threads import ANCHOR, DMC, Thread, find_thread
 from tramatrack.ui.backup_presenter import BackupPresenter
+from tramatrack.ui.brand_dialogs import EquivalentDialog
 from tramatrack.ui.chart_preview import ChartPreview, ChartPreviews
 from tramatrack.ui.credit_dialog import CreditDialog
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
@@ -260,7 +262,6 @@ class MainWindow(QMainWindow):
         self.settings_page = SettingsPage()
         self.settings_page.show_text_size(size)
         self.settings_page.show_fabric_setup(self._default_fabric_setup())
-        self.settings_page.show_equivalent(self._show_equivalent())
         self.settings_page.show_swatch_symbols(
             settings is not None and bool(settings.swatch_symbols())
         )
@@ -383,10 +384,11 @@ class MainWindow(QMainWindow):
                 skein_counter,
                 list_saver,
                 choose_list_target,
-                self._show_equivalent,
+                self._equivalent_brand,
                 settings,
             )
         )
+        self._show_brand_settings()
         self._connect()
         self.show_screen(Screen.PROJECTS)
 
@@ -417,12 +419,40 @@ class MainWindow(QMainWindow):
         if self._settings is not None and isinstance(setup, FabricSetup):
             self._settings.set_default_fabric_setup(setup)
 
-    def _show_equivalent(self) -> bool:
-        return self._settings is None or self._settings.show_equivalent()
+    def _main_brand(self) -> str:
+        catalog = self._thread_catalog
+        return ANCHOR if catalog is None else catalog.main_brand()
 
-    def _change_show_equivalent(self, show: bool) -> None:
+    def _equivalent_brand(self) -> str:
+        """Return the brand of the equivalents, or an empty text for none."""
+        main = self._main_brand()
+        if self._settings is None:
+            return default_equivalent_brand(main)
+        return self._settings.equivalent_brand(main)
+
+    def _show_brand_settings(self) -> None:
+        catalog = self._thread_catalog
+        brands = (ANCHOR, DMC) if catalog is None else catalog.brands()
+        self.settings_page.show_brands(
+            brands, self._main_brand(), self._equivalent_brand()
+        )
+
+    def _change_main_brand(self, brand: str) -> None:
+        """Change the main brand and ask which equivalents to show."""
+        if self._settings is None or brand == self._main_brand():
+            return
+        self._settings.set_main_brand(brand)
+        dialog = EquivalentDialog(self._equivalent_brand(), brand, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._settings.set_equivalent_brand(dialog.chooser.brand)
+        dialog.deleteLater()
+        self._show_brand_settings()
+        if self._threads_presenter is not None:
+            self._threads_presenter.open_main_tab()
+
+    def _change_equivalent_brand(self, brand: str) -> None:
         if self._settings is not None:
-            self._settings.set_show_equivalent(show)
+            self._settings.set_equivalent_brand(brand)
 
     def _change_swatch_symbols(self, show: bool) -> None:
         if self._settings is not None:
@@ -477,6 +507,9 @@ class MainWindow(QMainWindow):
         if screen == Screen.THREADS and self._threads_presenter is not None:
             # The stash and the projects may have changed meanwhile.
             self._threads_presenter.refresh()
+        if screen == Screen.SETTINGS:
+            # A brand may have been imported meanwhile.
+            self._show_brand_settings()
         if screen in SIDEBAR_SCREENS:
             self.threads_page.set_back(None)
             self.sidebar.select(screen)
@@ -496,7 +529,7 @@ class MainWindow(QMainWindow):
                 else None
             )
             if self.chart is not None and self._thread_catalog is not None:
-                self.chart = self.chart.spelled_as(self._thread_catalog.threads())
+                self.chart = self.chart.spelled_as(self._thread_catalog.all_threads())
             self.project_page.show_project(project.name, project.designer)
         self.show_screen(Screen.PROJECT)
         progress = None
@@ -996,11 +1029,9 @@ class MainWindow(QMainWindow):
         if catalog is None:
             return colors
         self.import_wizard.color_step.set_equivalents(
-            catalog.dmc_equivalents()
-            if self._show_equivalent()
-            else lambda brand, code: ""
+            catalog.equivalents(self._equivalent_brand())
         )
-        return colors.with_threads(catalog.threads(), catalog.threads(DMC))
+        return colors.with_threads(catalog.threads(), catalog.all_threads())
 
     def _regroup_colors(self, level: int) -> None:
         if self._color_identifier is None or self.color_reading is None:
@@ -1144,8 +1175,8 @@ class MainWindow(QMainWindow):
         if catalog is None:
             return
         picker = ThreadPicker(
-            lambda text: catalog.nearest(rgb, text),
-            find_thread(catalog.threads(), brand, code),
+            lambda text: catalog.nearest(rgb, text, brand),
+            find_thread(catalog.all_threads(), brand, code),
             self,
         )
         picker.setStyleSheet(self.styleSheet())
@@ -1225,7 +1256,10 @@ class MainWindow(QMainWindow):
     def _connect(self) -> None:
         self.sidebar.area_selected.connect(self._open_area)
         self.settings_page.text_size_chosen.connect(self._change_text_size)
-        self.settings_page.show_equivalent_chosen.connect(self._change_show_equivalent)
+        self.settings_page.main_brand_chosen.connect(self._change_main_brand)
+        self.settings_page.equivalent_brand_chosen.connect(
+            self._change_equivalent_brand
+        )
         self.settings_page.swatch_symbols_chosen.connect(self._change_swatch_symbols)
         self.settings_page.fabric_setup_chosen.connect(
             self._change_default_fabric_setup
