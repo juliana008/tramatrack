@@ -5,13 +5,20 @@ from collections.abc import Iterable
 from enum import StrEnum
 
 from tramatrack.application.ports import SettingsRepository
+from tramatrack.domain.equivalents import default_equivalent_brand
 from tramatrack.domain.fabric_setup import DEFAULT_FABRIC_SETUP, FabricSetup
+from tramatrack.domain.threads import ANCHOR, DMC
 
 TEXT_SIZE = "text_size"
 WELCOME_SEEN = "welcome_seen"
 FABRIC_COUNT = "fabric_count"
 STRANDS = "strands"
 SHOW_EQUIVALENT = "show_equivalent"
+"""Read only: what versions before the choice of the brand saved."""
+MAIN_BRAND = "main_brand"
+EQUIVALENT_BRAND = "equivalent_brand"
+NO_EQUIVALENT = "-"
+"""Saved when the person wants no equivalents."""
 LEFT_OUT_DISMISSED = "left_out_dismissed"
 SWATCH_SYMBOLS = "swatch_symbols"
 
@@ -72,17 +79,40 @@ class ManageSettings:
         self._settings.set(FABRIC_COUNT, str(setup.count))
         self._settings.set(STRANDS, str(setup.strands))
 
-    def show_equivalent(self) -> bool:
-        """Whether to show the equivalent of the other catalog, yes at first."""
-        return self._settings.get(SHOW_EQUIVALENT) != "no"
+    def main_brand(self) -> str:
+        """Return the brand of the suggestions of new charts, Anchor at first."""
+        return self._settings.get(MAIN_BRAND) or ANCHOR
 
-    def set_show_equivalent(self, show: bool) -> None:
-        """Save whether to show the equivalent of the other catalog.
+    def set_main_brand(self, brand: str) -> None:
+        """Save the main brand.
 
         Args:
-            show: The choice of the person.
+            brand: Brand chosen by the person.
         """
-        self._settings.set(SHOW_EQUIVALENT, "yes" if show else "no")
+        self._settings.set(MAIN_BRAND, brand)
+
+    def equivalent_brand(self, main: str) -> str:
+        """Return the brand of the equivalents, or an empty text for none.
+
+        Args:
+            main: The main brand, which is never its own equivalent.
+        """
+        saved = self._settings.get(EQUIVALENT_BRAND)
+        if saved is None and self._settings.get(SHOW_EQUIVALENT) == "no":
+            saved = NO_EQUIVALENT
+        if saved == NO_EQUIVALENT:
+            return ""
+        if saved in (ANCHOR, DMC) and saved != main:
+            return saved
+        return default_equivalent_brand(main)
+
+    def set_equivalent_brand(self, brand: str) -> None:
+        """Save the brand of the equivalents.
+
+        Args:
+            brand: Anchor, DMC, or an empty text for none.
+        """
+        self._settings.set(EQUIVALENT_BRAND, brand or NO_EQUIVALENT)
 
     def swatch_symbols(self) -> bool | None:
         """Whether the color samples of "Conferir pontos" show symbols.

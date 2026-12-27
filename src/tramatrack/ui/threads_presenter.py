@@ -8,7 +8,13 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog
 
-from tramatrack.application.ports import NoColorChartError, UnreadableCatalogError
+from tramatrack.application.ports import (
+    CatalogBrandError,
+    CatalogColumnsError,
+    CatalogRowError,
+    NoColorChartError,
+    UnreadableCatalogError,
+)
 from tramatrack.application.settings import ManageSettings
 from tramatrack.application.shopping_list import SaveShoppingList
 from tramatrack.application.skeins_needed import CountSkeinsNeeded, ProjectNeed
@@ -23,30 +29,39 @@ from tramatrack.domain.coverage import (
 from tramatrack.domain.skeins_needed import skeins_of_thread
 from tramatrack.domain.stash import Stash, Stock, owned_threads, stock_of
 from tramatrack.domain.threads import (
-    ANCHOR,
-    DMC,
     Thread,
     ThreadKey,
     search_threads,
     thread_key,
 )
+from tramatrack.ui.brand_dialogs import BrandNameDialog
 from tramatrack.ui.color_step import plural
-from tramatrack.ui.shopping_dialog import NOTHING_TO_BUY, ShoppingDialog
+from tramatrack.ui.shopping_dialog import ShoppingDialog
 from tramatrack.ui.threads_page import ThreadsPage
 from tramatrack.ui.widgets import wait_cursor
 
 NO_CHART = (
-    "Não encontrei um catálogo de cores neste PDF.\n"
-    "Escolha o catálogo Anchor ou DMC que mostra as cores com os códigos."
+    "Não encontrei um catálogo de cores neste arquivo.\n"
+    "Escolha o catálogo Anchor ou DMC, um PDF com uma tabela de código, nome e cor, "
+    "ou um CSV."
 )
 UNREADABLE = (
     "Não consegui abrir este arquivo.\n"
-    "Ele pode estar danificado, protegido por senha ou não ser um PDF."
+    "Ele pode estar danificado, protegido por senha ou não ser um PDF nem um CSV."
+)
+MISSING_COLUMNS = (
+    "A primeira linha do CSV precisa ter as colunas marca, código, nome e cor.\n"
+    "Nada foi importado."
+)
+BAD_ROW = (
+    "A linha {line} do arquivo está sem marca, sem código ou sem cor no formato "
+    "#RRGGBB.\nNada foi importado."
 )
 NOT_SAVED = "Não foi possível salvar o catálogo."
 STOCK_NOT_SAVED = "Não foi possível salvar as meadas."
 NONE_OWNED = "Nenhuma linha com meadas ainda."
-NONE_IN_PROJECT = "Nenhuma linha Anchor neste projeto."
+NONE_IN_PROJECT = "Nenhuma linha {brand} neste projeto."
+NONE_MISSING = "Nada falta comprar de {brand}."
 
 
 def left_out_text(projects: Sequence[tuple[str, Sequence[str]]]) -> str:
@@ -64,8 +79,8 @@ def left_out_text(projects: Sequence[tuple[str, Sequence[str]]]) -> str:
     count = sum(len(colors) for _, colors in listed)
     colors_text = plural(
         count,
-        "cor sem linha Anchor não entra",
-        "cores sem linha Anchor não entram",
+        "cor sem linha de um catálogo não entra",
+        "cores sem linha de um catálogo não entram",
     )
     names = "; ".join(f"{name} ({', '.join(colors)})" for name, colors in listed)
     return f"{colors_text} na conta: {names}"
@@ -95,7 +110,7 @@ class ThreadsPresenter:
         skein_counter: CountSkeinsNeeded | None = None,
         list_saver: SaveShoppingList | None = None,
         choose_list_target: Callable[[str], Path | None] | None = None,
-        show_equivalent: Callable[[], bool] = lambda: True,
+        equivalent_brand: Callable[[], str] = lambda: "",
         settings: ManageSettings | None = None,
     ) -> None:
         """Connect the page and show the saved catalog.
@@ -113,7 +128,8 @@ class ThreadsPresenter:
                 be copied.
             choose_list_target: Asks where to save the shopping list. Defaults
                 to the system file dialog.
-            show_equivalent: Whether the person wants to see the equivalents.
+            equivalent_brand: Gives the brand of the equivalents to show, or
+                an empty text for none.
             settings: Remembers the closed warning. Without them it is only
                 remembered until the app is closed.
         """
@@ -124,7 +140,7 @@ class ThreadsPresenter:
         self._skein_counter = skein_counter
         self._list_saver = list_saver
         self._choose_list_target = choose_list_target
-        self._show_equivalent = show_equivalent
+        self._equivalent_brand = equivalent_brand
         self._settings = settings
         self._dismissed: set[tuple[int, str]] = (
             set() if settings is None else settings.dismissed_left_out()
@@ -144,7 +160,7 @@ class ThreadsPresenter:
         page.skeins_requested.connect(self._add_skeins)
         page.started_requested.connect(self._set_started)
         page.left_out.close_requested.connect(self._dismiss_left_out)
-        self._show_catalog()
+        self.open_main_tab()
 
     def refresh(self) -> None:
         """Show the catalog, the stash and the projects as saved now."""
@@ -154,27 +170,35 @@ class ThreadsPresenter:
         )
         self._show_catalog()
 
+    def open_main_tab(self) -> None:
+        """Show the threads of the main brand."""
+        self._page.show_brands(self._catalog.brands())
+        self._page.open_tab(self._catalog.main_brand())
+        self._show_catalog()
+
     def _show_catalog(self) -> None:
+        brands = self._catalog.brands()
+        self._page.show_brands(brands)
         brand = self._page.brand
-        other = DMC if brand == ANCHOR else ANCHOR
         self._threads = self._catalog.threads(brand)
         self._stock = {} if self._stash is None else self._stash.stash()
         self._page.show_catalog(
             self._threads,
             [stock_of(self._stock, thread) for thread in self._threads],
-            other_brand=bool(self._catalog.threads(other)),
+            other_brand=any(self._catalog.threads(item) for item in brands),
         )
         self._show_equivalents()
         self._show_needs()
         self._filter()
 
     def _show_equivalents(self) -> None:
-        if self._page.brand != ANCHOR or not self._show_equivalent():
+        brand = self._equivalent_brand()
+        if self._page.brand != self._catalog.main_brand() or not brand:
             self._page.show_equivalents(None)
             return
-        equivalent = self._catalog.dmc_equivalents()
+        equivalent = self._catalog.equivalents(brand)
         self._page.show_equivalents(
-            [equivalent(thread.brand, thread.code) for thread in self._threads]
+            [equivalent(thread.brand, thread.code) for thread in self._threads], brand
         )
 
     def _open_tab(self) -> None:
@@ -187,8 +211,7 @@ class ThreadsPresenter:
         projects = [
             item for item in self._needs if chosen is None or item.project.id == chosen
         ]
-        # Projects are counted in Anchor only.
-        needs = [item.need for item in projects if self._page.brand == ANCHOR]
+        needs = [item.need for item in projects]
         self._asked = [
             skeins_of_thread(needs, thread_key(thread.brand, thread.code))
             for thread in self._threads
@@ -208,12 +231,12 @@ class ThreadsPresenter:
         )
         # Without a catalog there is no count to leave colors out of.
         self._warned = set()
-        if self._threads and self._page.brand == ANCHOR:
-            anchor = self._catalog.threads()
+        if self._threads:
+            threads = self._catalog.all_threads()
             self._warned = {
                 (item.project.id, name)
                 for item in projects
-                for name in colors_left_out(item.colors, anchor)
+                for name in colors_left_out(item.colors, threads)
             }
         # A closed warning only comes back for a color it did not have.
         self._page.show_left_out(
@@ -229,10 +252,10 @@ class ThreadsPresenter:
                 self._settings.dismiss_left_out(self._warned)
 
     def _left_out_warning(self, projects: Sequence[ProjectNeed]) -> str:
-        anchor = self._catalog.threads()
+        threads = self._catalog.all_threads()
         return left_out_text(
             [
-                (item.project.name, colors_left_out(item.colors, anchor))
+                (item.project.name, colors_left_out(item.colors, threads))
                 for item in projects
             ]
         )
@@ -255,7 +278,7 @@ class ThreadsPresenter:
     def _count_shopping(self, ids: set[int]) -> tuple[list[Purchase], str]:
         projects = [item for item in self._needs if item.project.id in ids]
         purchases = shopping_list(
-            [item.need for item in projects], self._catalog.threads(), self._stock
+            [item.need for item in projects], self._catalog.all_threads(), self._stock
         )
         return purchases, self._left_out_warning(projects)
 
@@ -271,7 +294,9 @@ class ThreadsPresenter:
     def _filter(self) -> None:
         listed = self._listed_threads()
         found = search_threads(listed, self._page.search.text())
-        empty = "" if listed or not self._threads else NONE_IN_PROJECT
+        brand = self._page.brand
+        none_listed = bool(self._threads) and not listed
+        empty = NONE_IN_PROJECT.format(brand=brand) if none_listed else ""
         if self._page.owned_only:
             if not owned_threads(listed, self._stock):
                 empty = NONE_OWNED
@@ -279,15 +304,14 @@ class ThreadsPresenter:
         elif self._page.missing_only:
             missing = self._missing_threads()
             if not missing:
-                empty = NOTHING_TO_BUY
+                empty = NONE_MISSING.format(brand=brand)
             found = [thread for thread in found if thread in missing]
         self._page.show_found(found, empty)
 
     def _listed_threads(self) -> list[Thread]:
         """Return the threads of the tab, or only those of the project chosen."""
         chosen = self._page.project_id
-        # The DMC tab hides the selector: projects are counted in Anchor only.
-        if chosen is None or self._page.brand != ANCHOR:
+        if chosen is None:
             return self._threads
         used = next(item.threads for item in self._needs if item.project.id == chosen)
         return [
@@ -330,28 +354,51 @@ class ThreadsPresenter:
         if path is None:
             return
         try:
-            with wait_cursor():
-                imported = self._catalog.import_catalog(path)
+            try:
+                with wait_cursor():
+                    imported = self._catalog.import_catalog(path)
+            except CatalogBrandError:
+                dialog = BrandNameDialog(self._page.window())
+                accepted = dialog.exec() == BrandNameDialog.DialogCode.Accepted
+                given = dialog.name if accepted else ""
+                dialog.deleteLater()
+                if not given:
+                    return
+                with wait_cursor():
+                    imported = self._catalog.import_catalog(path, given)
         except NoColorChartError:
             text = NO_CHART
         except UnreadableCatalogError:
             text = UNREADABLE
+        except CatalogColumnsError:
+            text = MISSING_COLUMNS
+        except CatalogRowError as error:
+            text = BAD_ROW.format(line=error.line)
         except sqlite3.Error:
             text = NOT_SAVED
         else:
-            brand = imported.brand
+            brand, *others = imported.brands
             text = plural(
                 imported.count,
                 f"cor {brand} importada.",
                 f"cores {brand} importadas.",
             )
-            self._page.brand_buttons[brand].setChecked(True)
+            if others:
+                text = (
+                    f"{imported.count} cores de {len(imported.brands)} marcas "
+                    "importadas."
+                )
+            self._page.show_brands(self._catalog.brands())
+            self._page.open_tab(brand)
             self._page.search.clear()
             self.refresh()
         self._page.toast.show_message(text, can_undo=False)
 
     def _ask_catalog(self) -> Path | None:
         name, _ = QFileDialog.getOpenFileName(
-            self._page.window(), "Escolher catálogo", "", "Catálogo em PDF (*.pdf)"
+            self._page.window(),
+            "Escolher catálogo",
+            "",
+            "Catálogo em PDF ou CSV (*.pdf *.csv)",
         )
         return Path(name) if name else None

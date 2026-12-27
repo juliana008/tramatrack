@@ -737,6 +737,35 @@ class NoColorChartError(ThreadCatalogError):
     """The catalog file has no thread color chart that can be recognized."""
 
 
+class CatalogColumnsError(ThreadCatalogError):
+    """The catalog table does not have every column it needs."""
+
+
+class CatalogRowError(ThreadCatalogError):
+    """A line of the catalog table has no brand, code or valid color.
+
+    Attributes:
+        line: Number of the line in the file, from 1.
+    """
+
+    def __init__(self, line: int) -> None:
+        """Tell which line is wrong.
+
+        Args:
+            line: Number of the line in the file, from 1.
+        """
+        super().__init__(f"Invalid thread in line {line}")
+        self.line = line
+
+
+class CatalogBrandError(ThreadCatalogError):
+    """The catalog file does not say its brand, so the person must."""
+
+
+UNKNOWN_BRAND = "?"
+"""Brand a reader gives to the threads of a file that does not say it."""
+
+
 class ThreadCatalogReader(Protocol):
     """Reads the threads of a catalog file (RF39)."""
 
@@ -747,11 +776,14 @@ class ThreadCatalogReader(Protocol):
             path: The catalog file.
 
         Returns:
-            The threads of the chart, each brand and code only once.
+            The threads of the chart, each brand and code only once. Their
+            brand is UNKNOWN_BRAND when the file does not say it.
 
         Raises:
             UnreadableCatalogError: If the file cannot be opened.
             NoColorChartError: If the file has no thread color chart.
+            CatalogColumnsError: If a table does not have every column.
+            CatalogRowError: If a line of a table is not a valid thread.
         """
         ...
 

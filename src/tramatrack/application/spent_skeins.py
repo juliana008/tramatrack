@@ -24,7 +24,7 @@ from tramatrack.domain.spent_skeins import (
 )
 from tramatrack.domain.stash import Stock
 from tramatrack.domain.stitch_chart import StitchChart
-from tramatrack.domain.threads import ANCHOR, Thread, ThreadKey, thread_key
+from tramatrack.domain.threads import Thread, ThreadKey, thread_key
 
 
 @dataclass(frozen=True)
@@ -86,7 +86,7 @@ class ManageSpentSkeins:
             progress: Where the stitches done are saved.
             spent: Where the skeins spent are saved.
             stash: Where the skeins the person has are saved.
-            threads: The threads of the catalog.
+            threads: The threads of the catalogs.
             default_setup: Gives the fabric and strands of the projects that
                 have none of their own.
         """
@@ -141,8 +141,7 @@ class ManageSpentSkeins:
         stash = self._stash.load()
         colors = []
         known = set()
-        anchor = [item for item in self._threads.list() if item.brand == ANCHOR]
-        for thread in anchor:
+        for thread in self._threads.list():
             key = thread_key(thread.brand, thread.code)
             known.add(key)
             if key not in estimate and key not in records:

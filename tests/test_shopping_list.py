@@ -134,7 +134,7 @@ def test_the_list_follows_the_checked_projects_and_is_copied_and_saved(
 
     assert _lines(dialog) == ["Anchor 00901: 3 meadas", "Anchor 00902: 2 meadas"]
     assert dialog.total.text() == "Total: 5 meadas"
-    warning = "1 cor sem linha Anchor não entra na conta: Flores (Verde)"
+    warning = "1 cor sem linha de um catálogo não entra na conta: Flores (Verde)"
     assert dialog.left_out.label.text() == warning
 
     dialog.copy_button.click()

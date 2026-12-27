@@ -106,6 +106,33 @@ class SegmentButton(QPushButton):
         return self.sizeHint()
 
 
+BRAND_TEXT_WIDTH = 160
+"""Widest the name of a brand gets in its button, before it is cut."""
+
+
+def make_brand_button(brand: str) -> SegmentButton:
+    """Create the button of a brand of thread, one choice among others.
+
+    Args:
+        brand: Name of the brand, which the person may have typed.
+
+    Returns:
+        The new button.
+    """
+    button = SegmentButton("")
+    text = button.fontMetrics().elidedText(
+        brand, Qt.TextElideMode.ElideRight, BRAND_TEXT_WIDTH
+    )
+    # A single "&" would be taken as a keyboard shortcut.
+    button.setText(text.replace("&", "&&"))
+    button.setToolTip(brand if text != brand else "")
+    button.setAccessibleName(brand)
+    button.setProperty("role", "choice")
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setCheckable(True)
+    return button
+
+
 class Switch(QAbstractButton):
     """An on and off switch with its label beside it."""
 

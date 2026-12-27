@@ -35,7 +35,7 @@ WHEN_FINISHED = "Quantas meadas você gastou de cada cor? Ajuste o que precisar.
 TAKE_TEXT = "Tirar do meu estoque"
 ALREADY_TAKEN = "As que você registrou bordando não saem de novo."
 NO_COLORS = (
-    "Nenhuma cor deste projeto tem linha do catálogo Anchor. Importe o catálogo "
+    "Nenhuma cor deste projeto tem linha de um catálogo. Importe o catálogo "
     "em “Linhas” ou escolha a linha no cartão de cada cor."
 )
 NOT_SAVED = "Não foi possível salvar as meadas."
@@ -231,4 +231,4 @@ def _left_out_text(sheet: SpentSheet) -> str:
     if not sheet.left_out:
         return ""
     names = ", ".join(sheet.left_out)
-    return f"Sem linha Anchor, não aparecem aqui: {names}"
+    return f"Sem linha de um catálogo, não aparecem aqui: {names}"

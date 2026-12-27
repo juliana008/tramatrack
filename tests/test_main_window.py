@@ -422,8 +422,17 @@ class _Catalog(ManageThreadCatalog):
             Thread("Anchor", "00902", (20, 20, 20)),
         ]
 
-    def threads(self, brand: str = "Anchor") -> list[Thread]:
-        return self._all if brand == "Anchor" else []
+    def brands(self) -> list[str]:
+        return ["Anchor", "DMC"]
+
+    def main_brand(self) -> str:
+        return "Anchor"
+
+    def threads(self, brand: str = "") -> list[Thread]:
+        return self._all if brand in ("", "Anchor") else []
+
+    def all_threads(self) -> list[Thread]:
+        return self._all
 
     def search(self, text: str) -> list[Thread]:
         return [thread for thread in self._all if text in thread.name]
