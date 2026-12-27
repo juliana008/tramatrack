@@ -1,4 +1,4 @@
-"""The "Configurações" screen: reading, files and backup (RF49)."""
+"""The "Configurações" screen: reading, files, backup and version (RF49)."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from tramatrack import __version__
 from tramatrack.application.settings import TextSize
 from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.threads import ANCHOR, DMC
@@ -80,6 +81,9 @@ class SettingsPage(QWidget):
     swatch_symbols_chosen = Signal(bool)
     """Emitted when the person turns the symbols of the color samples on or off."""
 
+    update_requested = Signal()
+    """Emitted when the person asks to install the new version."""
+
     def __init__(self) -> None:
         """Build the page."""
         super().__init__()
@@ -103,7 +107,11 @@ class SettingsPage(QWidget):
         self._columns = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self._columns.setSpacing(20)
         for cards in (
-            (self._build_new_projects_card(), self._build_reading_card()),
+            (
+                self._build_new_projects_card(),
+                self._build_reading_card(),
+                self._build_version_card(),
+            ),
             (
                 self._build_threads_card(),
                 self._build_files_card(),
@@ -182,6 +190,17 @@ class SettingsPage(QWidget):
             show: The choice in use.
         """
         self.symbols_switch.setChecked(show)
+
+    def show_update(self, text: str, can_update: bool) -> None:
+        """Tell whether there is a newer version.
+
+        Args:
+            text: What is known about it.
+            can_update: Whether to offer "Atualizar".
+        """
+        self.update_label.setText(text)
+        self.update_label.show()
+        self.update_button.setVisible(can_update)
 
     def _fabric_changed(self) -> None:
         setup = self.fabric_chooser.setup()
@@ -272,6 +291,21 @@ class SettingsPage(QWidget):
         buttons.addWidget(self.import_button)
         buttons.addStretch(1)
         layout.addLayout(buttons)
+        return card
+
+    def _build_version_card(self) -> QFrame:
+        card, layout = make_card("Versão")
+        self.version_label = make_label(f"TramaTrack {__version__}", "summary")
+        layout.addWidget(self.version_label)
+        self.update_label = make_label("")
+        self.update_label.setWordWrap(True)
+        self.update_label.hide()
+        layout.addWidget(self.update_label)
+        self.update_button = make_button("Atualizar")
+        self.update_button.setAccessibleName("Atualizar o TramaTrack")
+        self.update_button.clicked.connect(self.update_requested)
+        self.update_button.hide()
+        layout.addWidget(self.update_button, alignment=Qt.AlignmentFlag.AlignLeft)
         return card
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt name)
