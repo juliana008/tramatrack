@@ -1,4 +1,4 @@
-"""Use cases for the thread catalog the person imports (RF39, ADR 004)."""
+"""Use cases for the thread catalogs, bundled or imported (RF39, ADR 004)."""
 
 from collections.abc import Callable
 from dataclasses import dataclass

@@ -5,23 +5,35 @@ packs that folder into an installer. The application icon is drawn here from
 the logo, so no image lives in the repository. Everything is written under
 build/ and dist/, which git ignores.
 
+Thread catalogs go into the installer only when their PDFs are given with
+--catalog. They are never part of the repository (ADR 004).
+
 Run it on Windows with: pip install -e ".[build]" and then
 python scripts/build_installer.py
 """
 
+import argparse
 import io
 import os
 import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QGuiApplication
 
+from tramatrack.application.ports import ThreadCatalogError
+from tramatrack.domain.threads import Thread
+from tramatrack.infrastructure.bundled_threads import FILE_NAME, FOLDER, write_threads
+from tramatrack.infrastructure.pdf_thread_catalog import PdfThreadCatalogReader
+from tramatrack.infrastructure.pdf_thread_table import (
+    FirstCatalogReader,
+    PdfThreadTableReader,
+)
 from tramatrack.ui.logo import (
     FULL_ICON_SVG,
     ICON_SIZES,
@@ -35,6 +47,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 DIST = ROOT / "dist"
 ICON = BUILD / "tramatrack.ico"
+THREADS = BUILD / FILE_NAME
 APP_FOLDER = DIST / APP_NAME
 INSTALLER_FOLDER = DIST / "installer"
 SCRIPT = ROOT / "packaging" / "tramatrack.iss"
@@ -87,8 +100,35 @@ def write_icon(path: Path) -> None:
     )
 
 
-def pyinstaller_command() -> list[str]:
+def read_catalogs(paths: Sequence[Path]) -> list[Thread]:
+    """Read the thread catalogs that go inside the installer.
+
+    Args:
+        paths: The PDF of each brand.
+
+    Returns:
+        The threads of every catalog.
+
+    Raises:
+        ThreadCatalogError: If a file is not a thread catalog.
+        ValueError: If two files are of the same brand.
+    """
+    reader = FirstCatalogReader([PdfThreadTableReader(), PdfThreadCatalogReader()])
+    threads: list[Thread] = []
+    for path in paths:
+        found = reader.read(path)
+        if {item.brand for item in found} & {item.brand for item in threads}:
+            msg = f"More than one {found[0].brand} catalog"
+            raise ValueError(msg)
+        threads += found
+    return threads
+
+
+def pyinstaller_command(threads: Path | None = None) -> list[str]:
     """Return the command that builds the application folder.
+
+    Args:
+        threads: File with the thread catalogs to include, if any.
 
     Returns:
         The PyInstaller command line, in one-folder mode and without console.
@@ -116,6 +156,8 @@ def pyinstaller_command() -> list[str]:
     ]
     for module in EXCLUDED_MODULES:
         command += ["--exclude-module", module]
+    if threads is not None:
+        command += ["--add-data", f"{threads}{os.pathsep}{FOLDER}"]
     command.append(str(ROOT / "src" / "tramatrack" / "__main__.py"))
     return command
 
@@ -177,18 +219,45 @@ def installer_command(compiler: Path, version: str) -> list[str]:
     ]
 
 
-def main() -> None:
-    """Build the application folder and then the installer."""
+def main(argv: Sequence[str] | None = None) -> None:
+    """Build the application folder and then the installer.
+
+    Args:
+        argv: The options. Defaults to the command line arguments.
+    """
+    parser = argparse.ArgumentParser(description="Build the Windows installer.")
+    parser.add_argument(
+        "--catalog",
+        action="append",
+        default=[],
+        type=Path,
+        metavar="PDF",
+        help="thread catalog to include; repeat it for each brand",
+    )
+    options = parser.parse_args(argv)
     if sys.platform != "win32":
         raise SystemExit("The installer is built on Windows only.")
     # Fail before the slow build when Inno Setup is missing.
     compiler = find_compiler(os.environ)
+    # A list left by an earlier build must not go into this one.
+    THREADS.unlink(missing_ok=True)
+    try:
+        threads = read_catalogs(options.catalog)
+    except (ThreadCatalogError, ValueError) as error:
+        raise SystemExit(f"Thread catalogs: {error}") from error
+    if threads:
+        write_threads(THREADS, threads)
+    for brand in sorted({item.brand for item in threads}):
+        print(f"{brand}: {sum(item.brand == brand for item in threads)} threads")
+    if not threads:
+        print("No thread catalog included (see --catalog).")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     app = QGuiApplication.instance() or QGuiApplication([])
     write_icon(ICON)
     app.processEvents()
     del os.environ["QT_QPA_PLATFORM"]
-    subprocess.run(pyinstaller_command(), check=True, cwd=ROOT)
+    command = pyinstaller_command(THREADS if threads else None)
+    subprocess.run(command, check=True, cwd=ROOT)
     remove_unused(APP_FOLDER)
     version = read_version(ROOT / "pyproject.toml")
     subprocess.run(installer_command(compiler, version), check=True, cwd=ROOT)
