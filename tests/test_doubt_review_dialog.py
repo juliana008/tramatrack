@@ -9,6 +9,7 @@ from tramatrack.domain.color_list import ColorList
 from tramatrack.domain.colors import CellDoubt, ChartColors
 from tramatrack.domain.grid import Grid
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog, point_label
+from tramatrack.ui.style import style_sheet
 
 WHITE = (255, 255, 255)
 RED = (200, 30, 40)
@@ -166,3 +167,20 @@ def test_the_samples_show_symbols_only_when_wanted(
         assert button.text() == wanted
     tested = colors.groups[dialog.tested()]
     assert dialog.test_swatch.text() == (tested.symbol if symbols else "")
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.3, 1.5])
+def test_the_title_is_not_cut_with_large_text(qapp: QApplication, scale: float) -> None:
+    before = qapp.styleSheet()
+    qapp.setStyleSheet(style_sheet(scale))
+    try:
+        dialog, _ = _dialog(ColorList.of(FOUND))
+        dialog.resize(1180, 600)
+        dialog.show()
+        qapp.processEvents()
+
+        title = dialog.title
+        assert title.width() >= title.fontMetrics().horizontalAdvance(title.text())
+        assert title.height() >= title.fontMetrics().height()
+    finally:
+        qapp.setStyleSheet(before)
