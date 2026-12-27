@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from tramatrack.application.chart_import import ChartImage
 from tramatrack.domain.color_list import ColorGroup, ColorList, DoubtfulCell
 from tramatrack.domain.grid import Grid
+from tramatrack.ui.cards import make_scroll
 from tramatrack.ui.chart_view import ink_for
 from tramatrack.ui.grid_preview import chart_pixmap
 from tramatrack.ui.style import FOCUS, MUTED, SURFACE, TEXT
@@ -44,6 +45,7 @@ AMBER = QColor("#A66300")
 """Ring of a cell still to check, as in the prototype."""
 RING_LIGHT = QColor(SURFACE)
 RING_CURRENT = QColor(TEXT)
+PANEL_WIDTH = 400
 SWATCHES_PER_ROW = 7
 SWATCH_BUTTON_PX = 38
 FABRIC_NAME = "Tecido"
@@ -288,17 +290,16 @@ class DoubtReviewDialog(QDialog):
     def _build_panel(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("reviewPanel")
-        panel.setFixedWidth(380)
         column = QVBoxLayout(panel)
         column.setContentsMargins(28, 24, 28, 24)
         column.setSpacing(12)
 
-        heading = QHBoxLayout()
-        heading.addWidget(make_label("Pontos a conferir", "panel-heading"))
-        heading.addStretch(1)
+        # The count goes under the title: side by side they cut it off.
+        self.title = make_label("Pontos a conferir", "panel-heading")
+        self.title.setWordWrap(True)
+        column.addWidget(self.title)
         self.progress = make_label("", "hint")
-        heading.addWidget(self.progress)
-        column.addLayout(heading)
+        column.addWidget(self.progress)
 
         self.accept_all_button = make_button("Aceitar todos")
         self.accept_all_button.setToolTip(
@@ -316,6 +317,7 @@ class DoubtReviewDialog(QDialog):
         self.points.setResizeMode(QListView.ResizeMode.Adjust)
         self.points.setSpacing(3)
         self.points.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.points.setMinimumHeight(124)
         self.points.setMaximumHeight(124)
         self.points.currentRowChanged.connect(self._point_picked)
         column.addWidget(self.points)
@@ -365,7 +367,10 @@ class DoubtReviewDialog(QDialog):
         done.addWidget(self.restart_button)
         column.addWidget(self.done_box)
         column.addStretch(1)
-        return panel
+        # With many colors or large text the panel is taller than the screen.
+        scroll = make_scroll(panel)
+        scroll.setFixedWidth(PANEL_WIDTH)
+        return scroll
 
     def _cell(self) -> DoubtfulCell | None:
         cells = self._colors.doubtful_cells
