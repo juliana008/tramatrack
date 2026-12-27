@@ -20,6 +20,7 @@ from tramatrack.domain.skeins_needed import (
     skein_need,
     stitches_left,
 )
+from tramatrack.domain.threads import ThreadKey
 
 
 @dataclass(frozen=True)
@@ -30,11 +31,13 @@ class ProjectNeed:
         project: The project.
         need: The skeins for the stitches not done yet.
         colors: The colors those stitches are of.
+        threads: Keys of the threads of the chart, finished colors included.
     """
 
     project: Project
     need: SkeinNeed
     colors: tuple[ColorLeft, ...]
+    threads: frozenset[ThreadKey]
 
 
 class CountSkeinsNeeded:
@@ -83,5 +86,10 @@ class CountSkeinsNeeded:
                 continue
             setup = project.fabric_setup or default
             need = skein_need(stitches_left(chart, done), setup, factor)
-            needs.append(ProjectNeed(project, need, colors_left(chart, done)))
+            # With nothing done, every color of the chart is still to stitch.
+            used = frozenset(
+                color.thread for color in colors_left(chart) if color.thread
+            )
+            left = colors_left(chart, done)
+            needs.append(ProjectNeed(project, need, left, used))
         return needs

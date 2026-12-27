@@ -46,6 +46,7 @@ UNREADABLE = (
 NOT_SAVED = "Não foi possível salvar o catálogo."
 STOCK_NOT_SAVED = "Não foi possível salvar as meadas."
 NONE_OWNED = "Nenhuma linha com meadas ainda."
+NONE_IN_PROJECT = "Nenhuma linha Anchor neste projeto."
 
 
 def left_out_text(projects: Sequence[tuple[str, Sequence[str]]]) -> str:
@@ -261,16 +262,18 @@ class ThreadsPresenter:
     def _choose_project(self) -> None:
         self._show_needs()
         self._filter()
+        self._page.scroll_to_top()
 
     def _search(self) -> None:
         self._filter()
         self._page.scroll_to_top()
 
     def _filter(self) -> None:
-        found = search_threads(self._threads, self._page.search.text())
-        empty = ""
+        listed = self._listed_threads()
+        found = search_threads(listed, self._page.search.text())
+        empty = "" if listed or not self._threads else NONE_IN_PROJECT
         if self._page.owned_only:
-            if not owned_threads(self._threads, self._stock):
+            if not owned_threads(listed, self._stock):
                 empty = NONE_OWNED
             found = owned_threads(found, self._stock)
         elif self._page.missing_only:
@@ -279,6 +282,19 @@ class ThreadsPresenter:
                 empty = NOTHING_TO_BUY
             found = [thread for thread in found if thread in missing]
         self._page.show_found(found, empty)
+
+    def _listed_threads(self) -> list[Thread]:
+        """Return the threads of the tab, or only those of the project chosen."""
+        chosen = self._page.project_id
+        # The DMC tab hides the selector: projects are counted in Anchor only.
+        if chosen is None or self._page.brand != ANCHOR:
+            return self._threads
+        used = next(item.threads for item in self._needs if item.project.id == chosen)
+        return [
+            thread
+            for thread in self._threads
+            if thread_key(thread.brand, thread.code) in used
+        ]
 
     def _missing_threads(self) -> set[Thread]:
         return {

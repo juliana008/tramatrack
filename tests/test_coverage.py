@@ -297,3 +297,62 @@ def test_the_rows_are_numbered_as_the_list_shows_them(
     page.search.setText("902")
     assert numbers() == ["1"]
     assert page.table.horizontalHeader().visualIndex(COL_NUMBER) == 0
+
+
+def _shown(page: ThreadsPage) -> list[str]:
+    """Return the threads of the rows that are not hidden."""
+    items = [
+        (row, page.table.item(row, COL_THREAD)) for row in range(page.table.rowCount())
+    ]
+    return [
+        item.text().split()[-1]
+        for row, item in items
+        if item is not None and not page.table.isRowHidden(row)
+    ]
+
+
+def test_a_project_lists_its_threads_even_the_finished_ones(
+    qapp: QApplication, database: Database
+) -> None:
+    colors = (_color("r", "Anchor", "901"), _color("b", "Anchor", "902"))
+    project = _add(database, "Flor", _chart(colors, rows=20))
+    SqliteProgressRepository(database).apply(
+        project, [(row, 0) for row in range(20)], []
+    )
+    window = _window(database)
+    green = Thread("Anchor", "00903", (40, 180, 40))
+    SqliteThreadRepository(database).replace_brands([RED, BLUE, green])
+    page = window.threads_page
+    window.show_screen(Screen.THREADS)
+    assert _shown(page) == ["00901", "00902", "00903"]
+
+    page.project_box.setCurrentIndex(page.project_box.findData(project))
+    assert _shown(page) == ["00901", "00902"]
+
+    page.owned_button.click()
+    assert page.no_match.text() == "Nenhuma linha com meadas ainda."
+    # A thread the project does not use stays out, even when the person has it.
+    page.step_buttons(0)[1].click()
+    page.step_buttons(2)[1].click()
+    assert _shown(page) == ["00901"]
+
+    page.missing_button.click()
+    assert _shown(page) == ["00902"]
+
+    page.all_button.click()
+    page.project_box.setCurrentIndex(0)
+    assert _shown(page) == ["00901", "00902", "00903"]
+
+
+def test_a_project_without_catalog_threads_says_so(
+    qapp: QApplication, database: Database
+) -> None:
+    project = _add(database, "Enfeite", _chart((_color("Verde"),)))
+    window = _window(database)
+    page = window.threads_page
+    window.show_screen(Screen.THREADS)
+
+    page.project_box.setCurrentIndex(page.project_box.findData(project))
+
+    assert page.table.isHidden()
+    assert page.no_match.text() == "Nenhuma linha Anchor neste projeto."
