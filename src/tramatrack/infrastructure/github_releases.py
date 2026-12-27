@@ -6,12 +6,20 @@ projects is sent.
 
 import json
 import re
+import ssl
+import sys
+import time
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from http.client import HTTPException, HTTPMessage
 from typing import IO, Any
 from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import (
+    HTTPRedirectHandler,
+    HTTPSHandler,
+    Request,
+    build_opener,
+)
 
 from tramatrack.application.ports import InstallerFile, Release, ReleaseCheckError
 from tramatrack.domain.version import AppVersion, InvalidVersionError
@@ -50,6 +58,33 @@ class _HttpsOnly(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def trusted_context(now: float | None = None) -> ssl.SSLContext:
+    """Return the verified connection settings, without expired authorities.
+
+    Windows keeps authorities that have expired. Python takes one of them over
+    the valid one of the same name that the site sends, and then refuses the
+    site. Without them the verification is just as strict.
+
+    Args:
+        now: Seconds since the epoch. Defaults to the current time.
+
+    Returns:
+        Settings that verify the certificate and the name of the site.
+    """
+    context = ssl.create_default_context()
+    if sys.platform != "win32":
+        return context
+    moment = time.time() if now is None else now
+    valid = [
+        content
+        for about, content in zip(
+            context.get_ca_certs(), context.get_ca_certs(binary_form=True), strict=True
+        )
+        if ssl.cert_time_to_seconds(str(about["notAfter"])) > moment
+    ]
+    return ssl.create_default_context(cadata=b"".join(valid)) if valid else context
+
+
 def open_https(request: Request) -> AbstractContextManager[IO[bytes]]:
     """Open an HTTPS address.
 
@@ -65,9 +100,9 @@ def open_https(request: Request) -> AbstractContextManager[IO[bytes]]:
     if request.type != "https":
         msg = f"Not an HTTPS address: {request.full_url}"
         raise OSError(msg)
-    answer: AbstractContextManager[IO[bytes]] = build_opener(_HttpsOnly).open(
-        request, timeout=TIMEOUT_SECONDS
-    )
+    answer: AbstractContextManager[IO[bytes]] = build_opener(
+        _HttpsOnly, HTTPSHandler(context=trusted_context())
+    ).open(request, timeout=TIMEOUT_SECONDS)
     return answer
 
 

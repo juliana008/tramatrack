@@ -3,6 +3,9 @@
 import hashlib
 import io
 import json
+import ssl
+import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any
@@ -29,6 +32,7 @@ from tramatrack.infrastructure.github_releases import (
     GithubReleaseSource,
     _HttpsOnly,
     open_https,
+    trusted_context,
 )
 from tramatrack.infrastructure.update_installer import WindowsUpdateInstaller
 from tramatrack.ui import updates_presenter
@@ -154,6 +158,17 @@ def test_only_https_is_followed() -> None:
             {},  # type: ignore[arg-type]
             "http://example.com/x",
         )
+
+
+def test_expired_authorities_are_left_out_and_sites_still_verified() -> None:
+    context = trusted_context()
+
+    assert context.verify_mode is ssl.CERT_REQUIRED
+    assert context.check_hostname
+    if sys.platform == "win32":
+        ends = [str(about["notAfter"]) for about in context.get_ca_certs()]
+        assert ends
+        assert min(map(ssl.cert_time_to_seconds, ends)) > time.time() - 60
 
 
 def test_the_newest_version_is_offered_only_when_newer() -> None:
