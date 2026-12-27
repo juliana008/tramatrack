@@ -1,7 +1,7 @@
 """Use cases for the thread catalogs, bundled or imported (RF39, ADR 004)."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tramatrack.application.ports import (
@@ -26,11 +26,11 @@ class ImportedCatalog:
     """What an import brought in.
 
     Attributes:
-        brand: Brand recognized in the file.
+        brands: Brands of the file, in its order.
         count: How many threads it has.
     """
 
-    brand: str
+    brands: tuple[str, ...]
     count: int
 
 
@@ -48,26 +48,44 @@ class ManageThreadCatalog:
         self._threads = threads
 
     def import_catalog(self, path: Path) -> ImportedCatalog:
-        """Read a catalog and replace the saved one of the same brand.
+        """Read a catalog and replace the saved ones of the same brands.
 
-        The saved catalogs are kept when the new one cannot be read.
+        A brand already known keeps its spelling, so that "anchor" does not
+        become another brand. The saved catalogs are kept when the new one
+        cannot be read.
 
         Args:
             path: The catalog file.
 
         Returns:
-            The brand recognized and how many threads it has.
+            The brands of the file and how many threads it has.
 
         Raises:
             UnreadableCatalogError: If the file cannot be opened.
             NoColorChartError: If the file has no thread color chart.
+            CatalogColumnsError: If a table does not have every column.
+            CatalogRowError: If a line of a table is not a valid thread.
         """
         threads = self._reader.read(path)
         if not threads:
             msg = f"No threads in {path.name}"
             raise NoColorChartError(msg)
+        spelled = {brand.casefold(): brand for brand in self.brands()}
+        threads = [
+            replace(item, brand=spelled.setdefault(item.brand.casefold(), item.brand))
+            for item in threads
+        ]
         self._threads.replace_brands(threads)
-        return ImportedCatalog(threads[0].brand, len(threads))
+        brands = tuple(dict.fromkeys(item.brand for item in threads))
+        return ImportedCatalog(brands, len(threads))
+
+    def brands(self) -> list[str]:
+        """Return the brands to show: Anchor, DMC and then the other ones.
+
+        Anchor and DMC are there even without a catalog.
+        """
+        others = {item.brand for item in self._threads.list()} - {ANCHOR, DMC}
+        return [ANCHOR, DMC, *sorted(others, key=str.casefold)]
 
     def threads(self, brand: str = ANCHOR) -> list[Thread]:
         """Return the threads of one brand, ordered by code.

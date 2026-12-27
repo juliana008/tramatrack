@@ -8,7 +8,12 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog
 
-from tramatrack.application.ports import NoColorChartError, UnreadableCatalogError
+from tramatrack.application.ports import (
+    CatalogColumnsError,
+    CatalogRowError,
+    NoColorChartError,
+    UnreadableCatalogError,
+)
 from tramatrack.application.settings import ManageSettings
 from tramatrack.application.shopping_list import SaveShoppingList
 from tramatrack.application.skeins_needed import CountSkeinsNeeded, ProjectNeed
@@ -24,7 +29,6 @@ from tramatrack.domain.skeins_needed import skeins_of_thread
 from tramatrack.domain.stash import Stash, Stock, owned_threads, stock_of
 from tramatrack.domain.threads import (
     ANCHOR,
-    DMC,
     Thread,
     ThreadKey,
     search_threads,
@@ -36,12 +40,20 @@ from tramatrack.ui.threads_page import ThreadsPage
 from tramatrack.ui.widgets import wait_cursor
 
 NO_CHART = (
-    "Não encontrei um catálogo de cores neste PDF.\n"
-    "Escolha o catálogo Anchor ou DMC que mostra as cores com os códigos."
+    "Não encontrei um catálogo de cores neste arquivo.\n"
+    "Escolha o catálogo Anchor ou DMC que mostra as cores com os códigos, ou um CSV."
 )
 UNREADABLE = (
     "Não consegui abrir este arquivo.\n"
-    "Ele pode estar danificado, protegido por senha ou não ser um PDF."
+    "Ele pode estar danificado, protegido por senha ou não ser um PDF nem um CSV."
+)
+MISSING_COLUMNS = (
+    "A primeira linha do CSV precisa ter as colunas marca, código, nome e cor.\n"
+    "Nada foi importado."
+)
+BAD_ROW = (
+    "A linha {line} do arquivo está sem marca, sem código ou sem cor no formato "
+    "#RRGGBB.\nNada foi importado."
 )
 NOT_SAVED = "Não foi possível salvar o catálogo."
 STOCK_NOT_SAVED = "Não foi possível salvar as meadas."
@@ -155,14 +167,15 @@ class ThreadsPresenter:
         self._show_catalog()
 
     def _show_catalog(self) -> None:
+        brands = self._catalog.brands()
+        self._page.show_brands(brands)
         brand = self._page.brand
-        other = DMC if brand == ANCHOR else ANCHOR
         self._threads = self._catalog.threads(brand)
         self._stock = {} if self._stash is None else self._stash.stash()
         self._page.show_catalog(
             self._threads,
             [stock_of(self._stock, thread) for thread in self._threads],
-            other_brand=bool(self._catalog.threads(other)),
+            other_brand=any(self._catalog.threads(item) for item in brands),
         )
         self._show_equivalents()
         self._show_needs()
@@ -286,7 +299,7 @@ class ThreadsPresenter:
     def _listed_threads(self) -> list[Thread]:
         """Return the threads of the tab, or only those of the project chosen."""
         chosen = self._page.project_id
-        # The DMC tab hides the selector: projects are counted in Anchor only.
+        # The other tabs hide the selector: projects are counted in Anchor only.
         if chosen is None or self._page.brand != ANCHOR:
             return self._threads
         used = next(item.threads for item in self._needs if item.project.id == chosen)
@@ -336,15 +349,25 @@ class ThreadsPresenter:
             text = NO_CHART
         except UnreadableCatalogError:
             text = UNREADABLE
+        except CatalogColumnsError:
+            text = MISSING_COLUMNS
+        except CatalogRowError as error:
+            text = BAD_ROW.format(line=error.line)
         except sqlite3.Error:
             text = NOT_SAVED
         else:
-            brand = imported.brand
+            brand, *others = imported.brands
             text = plural(
                 imported.count,
                 f"cor {brand} importada.",
                 f"cores {brand} importadas.",
             )
+            if others:
+                text = (
+                    f"{imported.count} cores de {len(imported.brands)} marcas "
+                    "importadas."
+                )
+            self._page.show_brands(self._catalog.brands())
             self._page.brand_buttons[brand].setChecked(True)
             self._page.search.clear()
             self.refresh()
@@ -352,6 +375,9 @@ class ThreadsPresenter:
 
     def _ask_catalog(self) -> Path | None:
         name, _ = QFileDialog.getOpenFileName(
-            self._page.window(), "Escolher catálogo", "", "Catálogo em PDF (*.pdf)"
+            self._page.window(),
+            "Escolher catálogo",
+            "",
+            "Catálogo em PDF ou CSV (*.pdf *.csv)",
         )
         return Path(name) if name else None

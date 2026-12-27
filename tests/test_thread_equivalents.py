@@ -230,7 +230,7 @@ def test_importing_replaces_only_that_brand_and_keeps_the_stash(
     assert [t.code for t in catalog.threads()] == ["00046", "00999"]
     anchor = catalog.import_catalog(_anchor_pdf(tmp_path / "a.pdf"))
 
-    assert (dmc.brand, anchor.brand) == ("DMC", "Anchor")
+    assert (dmc.brands, anchor.brands) == (("DMC",), ("Anchor",))
     assert [t.code for t in catalog.threads()] == ["2", "46", "229", "900", "1201"]
     assert [t.code for t in catalog.threads("DMC")] == ["Blanc", "310", "666", "S666"]
     assert stash.load() == {("anchor", "46"): Stock(2)}

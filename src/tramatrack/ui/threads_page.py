@@ -31,7 +31,7 @@ from tramatrack.ui.color_step import (
     swatch_icon,
 )
 from tramatrack.ui.left_out_notice import LeftOutNotice
-from tramatrack.ui.responsive import NARROW_PAGE
+from tramatrack.ui.responsive import NARROW_PAGE, FlowLayout
 from tramatrack.ui.style import ACCENT_HOVER, MUTED
 from tramatrack.ui.toast import Toast
 from tramatrack.ui.widgets import SegmentButton, make_button, make_label
@@ -59,15 +59,21 @@ COL_COLOR, COL_THREAD, COL_EQUIVALENT, COL_HAVE, COL_NEED, COL_STATUS = range(6)
 COL_NUMBER = 6
 """Position of the row in the list shown; moved to be the first column."""
 NUMBER_WIDTH = 64
-BRANDS = (ANCHOR, DMC)
+TABS_BESIDE_SEARCH = 2
+"""With more brands than this, the tabs get lines of their own."""
+TAB_TEXT_WIDTH = 160
+"""Widest a brand gets in its tab, before it is cut."""
 NO_EQUIVALENT = "—"
-DMC_SUMMARY = "Quantas meadas DMC você tem. A conta dos projetos é feita só em Anchor."
+OTHER_SUMMARY = (
+    "Quantas meadas {brand} você tem. A conta dos projetos é feita só em Anchor."
+)
 EQUIVALENTS_NOTE = (
     "Equivalências DMC são aproximadas: vêm da coluna de conversão do catálogo "
     "Anchor ou, sem ela, da cor mais próxima. Não são uma tabela oficial."
 )
 NOTHING_TEXT = (
-    "Importe o PDF do catálogo Anchor ou DMC para ver todas as cores.\n"
+    "Importe o PDF do catálogo Anchor ou DMC, ou um CSV com as colunas marca, "
+    "código, nome e cor (#RRGGBB).\n"
     "As cores lidas ficam só neste computador."
 )
 COVERED = "Tudo certo"
@@ -111,7 +117,7 @@ class ThreadsPage(QWidget):
     """Emitted when the person asks to import a catalog."""
 
     brand_changed = Signal()
-    """Emitted when the person opens the "Anchor" or the "DMC" tab."""
+    """Emitted when the person opens the tab of another brand."""
 
     search_changed = Signal(str)
     """Emitted with the text typed in the search."""
@@ -210,19 +216,13 @@ class ThreadsPage(QWidget):
         self.project_box.currentIndexChanged.connect(self.project_changed)
         tools = QHBoxLayout()
         tools.setSpacing(12)
-        tabs = QButtonGroup(self)
+        self._tools = tools
+        self._tabs = QButtonGroup(self)
         self.brand_buttons: dict[str, QPushButton] = {}
-        for brand in BRANDS:
-            # Wide enough for the bold text of the tab open.
-            button = SegmentButton(brand)
-            button.setProperty("role", "choice")
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setCheckable(True)
-            button.clicked.connect(self._open_tab)
-            tabs.addButton(button)
-            tools.addWidget(button)
-            self.brand_buttons[brand] = button
-        self.brand_buttons[ANCHOR].setChecked(True)
+        self.tab_lines = QWidget()
+        self._tab_flow = FlowLayout(self.tab_lines, spacing=12)
+        layout.addWidget(self.tab_lines)
+        self.show_brands((ANCHOR, DMC))
         tools.addWidget(self.search, 1)
         tools.addStretch(1)
         tools.addWidget(self.project_box, 1)
@@ -252,11 +252,53 @@ class ThreadsPage(QWidget):
     @property
     def brand(self) -> str:
         """Brand of the tab open."""
-        return DMC if self.brand_buttons[DMC].isChecked() else ANCHOR
+        return next(
+            brand for brand, button in self.brand_buttons.items() if button.isChecked()
+        )
+
+    def show_brands(self, brands: Sequence[str]) -> None:
+        """Make one tab for each brand, keeping the open one when it is there.
+
+        Args:
+            brands: The brands, Anchor included.
+        """
+        if list(brands) == list(self.brand_buttons):
+            return
+        opened = self.brand if self.brand_buttons else ANCHOR
+        for button in self.brand_buttons.values():
+            self._tabs.removeButton(button)
+            self._tools.removeWidget(button)
+            self._tab_flow.removeWidget(button)
+            button.hide()
+            button.deleteLater()
+        self.brand_buttons = {}
+        apart = len(brands) > TABS_BESIDE_SEARCH
+        for position, brand in enumerate(brands):
+            # Wide enough for the bold text of the tab open.
+            button = SegmentButton("")
+            text = button.fontMetrics().elidedText(
+                brand, Qt.TextElideMode.ElideRight, TAB_TEXT_WIDTH
+            )
+            # A single "&" would be taken as a keyboard shortcut.
+            button.setText(text.replace("&", "&&"))
+            button.setToolTip(brand if text != brand else "")
+            button.setAccessibleName(brand)
+            button.setProperty("role", "choice")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setCheckable(True)
+            button.clicked.connect(self._open_tab)
+            self._tabs.addButton(button)
+            if apart:
+                self._tab_flow.addWidget(button)
+            else:
+                self._tools.insertWidget(position, button)
+            self.brand_buttons[brand] = button
+        self.tab_lines.setVisible(apart)
+        self.brand_buttons[opened if opened in brands else ANCHOR].setChecked(True)
 
     def _open_tab(self) -> None:
-        # Only Anchor is counted for projects, so DMC has nothing to buy.
-        if self.brand == DMC and self.missing_only:
+        # Only Anchor is counted for projects, so the others have nothing to buy.
+        if self.brand != ANCHOR and self.missing_only:
             self.all_button.setChecked(True)
         self.brand_changed.emit()
 
@@ -451,7 +493,7 @@ class ThreadsPage(QWidget):
         Args:
             threads: Every thread of the brand of the tab, in order.
             stocks: What the person has of each one.
-            other_brand: Whether the other tab has a catalog.
+            other_brand: Whether another tab has a catalog.
         """
         if list(threads) != self._threads:
             self._build_rows(threads)
@@ -473,7 +515,9 @@ class ThreadsPage(QWidget):
         )
         for control in counted:
             control.setVisible(total > 0 and anchor)
-        self.summary.setText(SUMMARY if anchor else DMC_SUMMARY)
+        self.summary.setText(
+            SUMMARY if anchor else OTHER_SUMMARY.format(brand=self.brand)
+        )
         self.summary.setVisible(total > 0 and not self._narrow)
         self.nothing.setVisible(not imported)
 

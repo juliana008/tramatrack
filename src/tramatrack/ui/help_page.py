@@ -27,7 +27,8 @@ FIRST_STEPS = (
 
 THREADS_TEXTS = (
     "Em Linhas, marque com + e − as meadas que você tem. Você também pode importar "
-    "o PDF do seu catálogo Anchor ou DMC.",
+    "o PDF do seu catálogo Anchor ou DMC, ou um CSV com as colunas marca, código, "
+    "nome e cor (#RRGGBB). Cada marca vira uma aba.",
     "“Falta comprar” compara o seu estoque com o que os projetos abertos pedem, e "
     "“Lista de compras” junta o que falta.",
     "Na tela de bordar, “Meadas” registra as meadas que você gastou.",
@@ -38,7 +39,7 @@ BACKUP_TEXTS = (
     "um arquivo .zip. “Importar backup” traz tudo de volta, sem apagar o que já "
     "existe.",
     "Um catálogo de linhas que você importou não vai no backup: em outro "
-    "computador, importe o PDF de novo.",
+    "computador, importe o arquivo de novo.",
 )
 
 ABOUT = (
