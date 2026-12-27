@@ -49,6 +49,7 @@ from tramatrack.application.spent_skeins import ManageSpentSkeins
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
+from tramatrack.domain.color_carry import carry_choices
 from tramatrack.domain.color_list import ColorList, InvalidMergeError
 from tramatrack.domain.colors import Rgb, Sensitivity
 from tramatrack.domain.fabric_setup import DEFAULT_FABRIC_SETUP, FabricSetup
@@ -985,9 +986,13 @@ class MainWindow(QMainWindow):
         if regrouped is self.color_reading:
             return
         self.color_reading = regrouped
-        # Another sensitivity finds other colors, so the edits start over.
-        self.color_list = self._new_color_list()
+        colors = self._new_color_list()
+        if self.color_list is not None:
+            colors = carry_choices(self.color_list, colors)
+        self.color_list = colors
+        # The notice of an earlier merge would bring the old colors back.
         self._colors_before = None
+        self.import_wizard.color_step.toast.hide()
         self._show_colors()
 
     def _show_colors(self) -> None:

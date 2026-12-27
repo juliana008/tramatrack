@@ -30,6 +30,7 @@ from tramatrack.domain.colors import Sensitivity
 from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.grid import Grid
 from tramatrack.domain.grid_size_hint import GridSizeHint
+from tramatrack.domain.legend import color_distance
 from tramatrack.domain.threads import Thread
 from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.image_reader import ImageChartReader
@@ -579,7 +580,7 @@ def test_a_new_symbol_is_kept_and_shown(qapp: QApplication, tmp_path: Path) -> N
     assert window.color_list.groups[0].symbol == "☂"
 
 
-def test_cells_in_doubt_can_be_checked_and_restart_with_the_sensitivity(
+def test_cells_in_doubt_can_be_checked_and_stay_so_with_the_sensitivity(
     qapp: QApplication, tmp_path: Path
 ) -> None:
     case = next(case for case in CASES if case.name == "watermark")
@@ -614,8 +615,20 @@ def test_cells_in_doubt_can_be_checked_and_restart_with_the_sensitivity(
     dialog.close_button.click()
     assert window.doubt_dialog is None
 
+    checked = window.color_list.groups[cell.chosen].rgb
     step.slider.setValue(4)
-    assert window.color_list.choices == ()
+    after = {(c.row, c.col): c for c in window.color_list.doubtful_cells}
+    assert [place for place, c in after.items() if c.checked] == [(cell.row, cell.col)]
+    kept = after[(cell.row, cell.col)]
+    assert color_distance(window.color_list.groups[kept.chosen].rgb, checked) < 10
+
+    # It can still be changed.
+    step.review_button.click()
+    dialog = window.doubt_dialog
+    assert dialog is not None
+    dialog.points.setCurrentRow(list(after).index((cell.row, cell.col)))
+    assert dialog.tested() == kept.chosen
+    dialog.close_button.click()
 
 
 def test_a_vector_pdf_shows_its_exact_colors(
@@ -827,6 +840,53 @@ def test_creating_the_project_saves_the_chart_and_reopens_it(
         assert window._project.fabric_setup == FabricSetup(16, 3)
         stored = data.project_chart_path(window._project.id)  # type: ignore[union-attr]
         assert (stored / "meu grafico.png").is_file()
+    window.deleteLater()
+
+
+def test_the_choices_go_through_the_sensitivity_to_the_saved_project(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    case = next(case for case in CASES if case.name == "close_colors")
+    chart = save_image(case.generate(), tmp_path / "grafico.png")
+    window, database = _saving_window(qapp, chart, DataFolder(tmp_path / "data"))
+    with database:
+        window.projects_page.choose_file_button.click()
+        wizard = window.import_wizard
+        wizard.next_button.click()
+        step = wizard.color_step
+        step.slider.setValue(10)
+        assert window.color_list is not None
+        rows = step.table.rowCount()
+        for row in range(rows):
+            step.rename_requested.emit(row, f"Minha {row}")
+        window._set_import_thread(1, Thread("Anchor", "46", (1, 2, 3)))
+        step.symbol_requested.emit(1, "☂")
+        step.fabric_requested.emit(0, True)
+        step.merge_requested.emit([rows - 2, rows - 1])
+        chosen = window.color_list.groups
+
+        fewer = []
+        for _ in range(9):
+            step.fewer_button.click()
+            fewer.append(step.table.rowCount())
+        assert min(fewer) < len(chosen)
+        assert all(group.renamed for group in window.color_list.groups)
+        assert step.toast.isHidden()
+        for _ in range(9):
+            step.more_button.click()
+        assert window.color_list.groups == chosen
+
+        wizard.next_button.click()
+        wizard.next_button.click()
+
+        assert window._project is not None
+        window.chart = None
+        window._open_project(window._project.id)
+        saved = window.chart
+        assert saved is not None
+        assert [color.name for color in saved.colors] == [g.name for g in chosen]
+        assert saved.colors[0].fabric
+        assert (saved.colors[1].code, saved.colors[1].symbol) == ("46", "☂")
     window.deleteLater()
 
 
