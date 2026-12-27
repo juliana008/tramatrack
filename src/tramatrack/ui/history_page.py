@@ -20,11 +20,12 @@ from tramatrack.domain.progress import StitchCount
 from tramatrack.ui.history_chart import (
     PLOT_HEIGHT,
     WIDTH,
+    DailyPercentChart,
     HistoryChart,
     PercentChart,
-    ProgressChart,
     SessionChart,
     SessionValue,
+    tenths_text,
 )
 from tramatrack.ui.responsive import NARROW_PAGE
 from tramatrack.ui.session_popup import stitches_text, time_text
@@ -66,8 +67,9 @@ class HistoryPage(QWidget):
         self.scroll_area.setWidget(content)
         layout.addWidget(self.scroll_area, 1)
         self._hover_texts: list[str] = []
-        self._progress_texts: list[str] = []
         self._share_texts: list[str] = []
+        self._daily_texts: list[str] = []
+        self._day_of_session: list[int] = []
         self._link_charts()
         self.show_history("", SessionHistory(), date.today())
 
@@ -109,20 +111,6 @@ class HistoryPage(QWidget):
         self.session_label = make_label("", "muted")
         column.addWidget(_title("Pontos por sessão", self.session_label))
         column.addWidget(self.chart)
-        self.progress_section = QWidget()
-        section = QVBoxLayout(self.progress_section)
-        section.setContentsMargins(0, 0, 0, 0)
-        section.setSpacing(10)
-        self.progress_chart = ProgressChart()
-        # It scrolls with the chart above, whose scroll bar serves both.
-        self.progress_chart.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-        self.progress_chart.setFixedHeight(PLOT_HEIGHT)
-        self.total_label = make_label("", "muted")
-        section.addWidget(_title("Progresso do projeto", self.total_label))
-        section.addWidget(self.progress_chart)
-        column.addWidget(self.progress_section)
         self.percent_section = QWidget()
         section = QVBoxLayout(self.percent_section)
         section.setContentsMargins(0, 0, 0, 0)
@@ -133,19 +121,28 @@ class HistoryPage(QWidget):
         )
         self.percent_chart.setFixedHeight(PLOT_HEIGHT)
         self.share_label = make_label("", "muted")
-        section.addWidget(_title("Porcentagem concluída", self.share_label))
+        section.addWidget(_title("Porcentagem concluída por sessão", self.share_label))
         section.addWidget(self.percent_chart)
         column.addWidget(self.percent_section)
+        self.daily_section = QWidget()
+        section = QVBoxLayout(self.daily_section)
+        section.setContentsMargins(0, 0, 0, 0)
+        section.setSpacing(10)
+        self.daily_chart = DailyPercentChart()
+        self.daily_label = make_label("", "muted")
+        section.addWidget(_title("Porcentagem concluída por dia", self.daily_label))
+        section.addWidget(self.daily_chart)
+        column.addWidget(self.daily_section)
         column.addStretch(1)
         return column
 
     def _link_charts(self) -> None:
-        """Make the charts scroll and highlight the same session together."""
-        charts: tuple[HistoryChart, ...] = (
-            self.chart,
-            self.progress_chart,
-            self.percent_chart,
-        )
+        """Make the charts highlight the same session, or its day, together.
+
+        The two charts of sessions also scroll together; the one of days has
+        its own positions, so it scrolls on its own.
+        """
+        charts: tuple[HistoryChart, ...] = (self.chart, self.percent_chart)
         for chart in charts:
             chart.hovered.connect(self._show_session)
             for other in charts:
@@ -153,6 +150,7 @@ class HistoryPage(QWidget):
                     chart.horizontalScrollBar().valueChanged.connect(
                         other.horizontalScrollBar().setValue
                     )
+        self.daily_chart.hovered.connect(self._show_day)
 
     def _build_summary(self) -> QFrame:
         panel = QFrame()
@@ -238,7 +236,7 @@ class HistoryPage(QWidget):
             today: The current date, to mark the sessions of today.
             zone: Time zone of the dates; the one of the computer by default.
             progress: Stitches done on the chart; None without a chart, which
-                hides "Progresso", "Faltam" and the progress curve.
+                hides "Progresso", "Faltam" and the percent charts.
         """
         self._show_progress(progress)
         self.title_label.setText(f"{name} · Histórico")
@@ -252,11 +250,14 @@ class HistoryPage(QWidget):
             f"{bar.day}: {stitches_text(bar.stitches)} em {time_text(session.counted)}"
             for bar, session in zip(bars, sessions, strict=True)
         ]
-        self._set_progress_curve(history, [bar.day for bar in bars], progress)
+        self._set_percents(history, [bar.day for bar in bars], progress)
+        by_day = [day for day, _ in history.stitches_by_day(zone)]
+        self._day_of_session = [by_day.index(day) for day in days]
+        self._set_daily(history, zone, progress)
         self.chart.set_values(bars)
         self.session_label.setText("")
-        self.total_label.setText("")
         self.share_label.setText("")
+        self.daily_label.setText("")
         if bars:
             self._show_session(len(bars) - 1)
         self.average_label.setText(stitches_text(history.average_stitches))
@@ -272,45 +273,51 @@ class HistoryPage(QWidget):
             ][-RECENT_SESSIONS:][::-1]
         )
 
-    def _set_progress_curve(
+    def _set_percents(
         self,
         history: SessionHistory,
         days: list[str],
         progress: StitchCount | None,
     ) -> None:
-        self.progress_section.setVisible(progress is not None)
         self.percent_section.setVisible(progress is not None)
         if progress is None:
-            self._progress_texts = []
             self._share_texts = []
-            self.progress_chart.set_values(())
             self.percent_chart.set_values(())
             return
-        totals = [
-            StitchCount(done, progress.total)
+        percents = [
+            StitchCount(done, progress.total).percent
             for done in history.done_after(progress.done)
         ]
-        self._progress_texts = [
-            f"Até {day}: {count.done} de {stitches_text(count.total)} "
-            f"({count.percent}%)"
-            for day, count in zip(days, totals, strict=True)
-        ]
-        self.progress_chart.set_values(
-            [
-                SessionValue(day, count.done)
-                for day, count in zip(days, totals, strict=True)
-            ]
-        )
         self._share_texts = [
-            f"Até {day}: {count.percent}%"
-            for day, count in zip(days, totals, strict=True)
+            f"Até {day}: {percent}%"
+            for day, percent in zip(days, percents, strict=True)
         ]
         self.percent_chart.set_values(
             [
-                SessionValue(day, count.percent)
-                for day, count in zip(days, totals, strict=True)
+                SessionValue(day, percent)
+                for day, percent in zip(days, percents, strict=True)
             ]
         )
+
+    def _set_daily(
+        self,
+        history: SessionHistory,
+        zone: tzinfo | None,
+        progress: StitchCount | None,
+    ) -> None:
+        self.daily_section.setVisible(progress is not None)
+        values: list[SessionValue] = []
+        self._daily_texts = []
+        if progress is not None:
+            for day, stitches in history.stitches_by_day(zone):
+                # Rounded down, like the other percents of the project.
+                tenths = stitches * 1000 // progress.total if progress.total else 0
+                values.append(SessionValue(f"{day:%d/%m}", tenths))
+                share = tenths_text(tenths) if tenths else "menos de 0,1%"
+                self._daily_texts.append(
+                    f"{day:%d/%m}: {share} ({stitches_text(stitches)})"
+                )
+        self.daily_chart.set_values(values)
 
     def _show_progress(self, progress: StitchCount | None) -> None:
         self.progress_block.setVisible(progress is not None)
@@ -341,14 +348,23 @@ class HistoryPage(QWidget):
             self._recent_widgets.append(widget)
 
     def _show_session(self, index: int) -> None:
-        """Highlight a session on every chart and describe it above them."""
+        """Highlight a session, and its day, and describe them above the charts."""
         self.chart.highlight(index)
         self.session_label.setText(self._hover_texts[index])
-        if self._progress_texts:
-            self.progress_chart.highlight(index)
-            self.total_label.setText(self._progress_texts[index])
+        if self._share_texts:
             self.percent_chart.highlight(index)
             self.share_label.setText(self._share_texts[index])
+        if self._daily_texts:
+            self._highlight_day(self._day_of_session[index])
+
+    def _show_day(self, index: int) -> None:
+        """Highlight a day and the last of its sessions."""
+        last = max(i for i, day in enumerate(self._day_of_session) if day == index)
+        self._show_session(last)
+
+    def _highlight_day(self, index: int) -> None:
+        self.daily_chart.highlight(index)
+        self.daily_label.setText(self._daily_texts[index])
 
 
 def _title(heading: str, detail: QLabel) -> QWidget:

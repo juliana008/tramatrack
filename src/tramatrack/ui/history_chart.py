@@ -1,4 +1,4 @@
-"""The charts of the history page, one value per session (RF36, RF37)."""
+"""The charts of the history page, per session or per day (RF36, RF37)."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -31,7 +31,7 @@ BASE = 218
 """Height of the zero line."""
 
 SLOT = 72
-"""Width of each session: 11 of them fill the chart, as in the prototype."""
+"""Width of each session or day: 11 of them fill the chart, as in the prototype."""
 
 BAR_WIDTH = 36
 BAR = "#D4B3A2"
@@ -46,11 +46,12 @@ CURRENT_DOT_RADIUS = 7
 
 @dataclass(frozen=True)
 class SessionValue:
-    """What a chart draws for one session.
+    """What a chart draws for one session or day.
 
     Attributes:
-        day: Date written under the session.
-        stitches: Stitches of the session, or done up to its end.
+        day: Date written under the value.
+        stitches: Stitches of the session, or the share of the project in the
+            unit of the chart that draws it.
     """
 
     day: str
@@ -244,13 +245,16 @@ class HistoryChart(QAbstractScrollArea):
 class SessionChart(HistoryChart):
     """Chart "Pontos por sessão": one bar for each session."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, name: str = "Pontos por sessão"
+    ) -> None:
         """Build the empty chart.
 
         Args:
             parent: Widget that owns the chart.
+            name: Accessible name of the chart.
         """
-        super().__init__("Pontos por sessão", parent)
+        super().__init__(name, parent)
 
     def bar_rect(self, index: int) -> QRectF:
         """Return where a bar is drawn in the viewport, as scrolled now.
@@ -277,19 +281,19 @@ class SessionChart(HistoryChart):
             painter.restore()
 
 
-class ProgressChart(HistoryChart):
-    """Chart "Progresso do projeto": stitches done up to each session."""
+class PercentChart(HistoryChart):
+    """Chart of the share of the project done up to each session, from 0 to 100.
 
-    def __init__(
-        self, parent: QWidget | None = None, name: str = "Progresso do projeto"
-    ) -> None:
+    Its values are whole percents rather than stitches.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
         """Build the empty chart.
 
         Args:
             parent: Widget that owns the chart.
-            name: Accessible name of the chart.
         """
-        super().__init__(name, parent)
+        super().__init__("Porcentagem concluída por sessão", parent)
 
     def point(self, index: int) -> QPointF:
         """Return where a session is on the curve, as scrolled now.
@@ -328,11 +332,31 @@ class ProgressChart(HistoryChart):
             painter.setBrush(QColor(ACCENT if on else SURFACE))
             painter.drawEllipse(point, radius, radius)
 
+    def _axis_text(self, value: int) -> str:
+        return f"{value}%"
 
-class PercentChart(ProgressChart):
-    """Chart of the share of the project done up to each session, from 0 to 100.
+    def _top(self) -> int:
+        return 100
 
-    Its values are whole percents rather than stitches.
+
+def tenths_text(tenths: int) -> str:
+    """Write a percent given in tenths: 5 is "0,5%" and 20 is "2%".
+
+    Args:
+        tenths: Ten times the percent.
+
+    Returns:
+        The percent, with a decimal only when it has one.
+    """
+    whole, tenth = divmod(tenths, 10)
+    return f"{whole},{tenth}%" if tenth else f"{whole}%"
+
+
+class DailyPercentChart(SessionChart):
+    """Chart of the share of the project done on each day.
+
+    Its values are tenths of a percent: a day is often less than 1% of a
+    large chart.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -341,10 +365,7 @@ class PercentChart(ProgressChart):
         Args:
             parent: Widget that owns the chart.
         """
-        super().__init__(parent, "Porcentagem concluída")
+        super().__init__(parent, "Porcentagem concluída por dia")
 
     def _axis_text(self, value: int) -> str:
-        return f"{value}%"
-
-    def _top(self) -> int:
-        return 100
+        return tenths_text(value)

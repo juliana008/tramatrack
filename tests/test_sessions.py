@@ -28,7 +28,7 @@ from tramatrack.infrastructure.sqlite_project_repository import (
 from tramatrack.infrastructure.sqlite_session_repository import (
     SqliteSessionRepository,
 )
-from tramatrack.ui.history_chart import HistoryChart, axis_top
+from tramatrack.ui.history_chart import HistoryChart, axis_top, tenths_text
 from tramatrack.ui.history_page import HistoryPage
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import Screen
@@ -472,6 +472,22 @@ def test_the_session_chart_scrolls_and_describes_the_session_under_the_pointer(
     assert not chart.grab().isNull()
 
 
+def test_the_stitches_of_the_sessions_of_a_day_are_added() -> None:
+    history = SessionHistory(
+        tuple(
+            EmbroiderySession(
+                NOW + timedelta(days=day), NOW + timedelta(days=day), stitches={0: n}
+            )
+            for day, n in ((0, 3), (0, 4), (1, -2), (2, 5))
+        )
+    )
+
+    assert history.stitches_by_day(UTC) == (
+        (NOW.date(), 7),
+        ((NOW + timedelta(days=2)).date(), 5),
+    )
+
+
 def test_the_progress_curve_ends_at_the_stitches_done_now() -> None:
     history = SessionHistory(
         tuple(
@@ -512,21 +528,21 @@ def test_both_charts_scroll_and_highlight_the_same_session(
     )
     bars, curve = (
         page.chart.horizontalScrollBar(),
-        (page.progress_chart.horizontalScrollBar()),
+        page.percent_chart.horizontalScrollBar(),
     )
     day = f"{NOW:%d/%m}"
 
     assert curve.value() == bars.value() == bars.maximum() > 0
-    assert page.total_label.text() == f"Até {day}: 68 de 420 pontos (16%)"
+    assert page.share_label.text() == f"Até {day}: 16%"
 
     bars.setValue(0)
     assert curve.value() == 0
-    _move_to(page.progress_chart, page.progress_chart.point(1))
+    _move_to(page.percent_chart, page.percent_chart.point(1))
 
-    assert page.chart.current == page.progress_chart.current == 1
-    assert page.total_label.text() == f"Até {day}: 12 de 420 pontos (2%)"
+    assert page.chart.current == page.percent_chart.current == 1
+    assert page.share_label.text() == f"Até {day}: 2%"
     assert page.session_label.text() == f"{day}: 2 pontos em 1 min"
-    assert not page.progress_chart.grab().isNull()
+    assert not page.percent_chart.grab().isNull()
 
     curve.setValue(curve.maximum())
     assert bars.value() == bars.maximum()
@@ -555,6 +571,53 @@ def test_the_percent_chart_goes_from_0_to_100(qapp: QApplication) -> None:
     assert not chart.grab().isNull()
 
 
+def test_the_daily_chart_shows_what_was_done_on_each_day(qapp: QApplication) -> None:
+    sessions = tuple(
+        EmbroiderySession(
+            NOW + timedelta(days=day),
+            NOW + timedelta(days=day),
+            counted=minutes(1),
+            stitches={0: count},
+        )
+        for day, count in ((0, 10), (0, 11), (1, 1))
+    )
+    page = HistoryPage()
+    page.resize(1366, 768)
+    page.show()
+
+    page.show_history(
+        "Flor", SessionHistory(sessions), NOW.date(), UTC, StitchCount(84, 4200)
+    )
+
+    chart = page.daily_chart
+    first, second = f"{NOW:%d/%m}", f"{NOW + timedelta(days=1):%d/%m}"
+    assert [(value.day, value.stitches) for value in chart.values] == [
+        (first, 5),
+        (second, 0),
+    ]
+    assert page.daily_label.text() == f"{second}: menos de 0,1% (1 ponto)"
+
+    _move_to(chart, chart.bar_rect(0).center())
+
+    assert page.daily_label.text() == f"{first}: 0,5% (21 pontos)"
+    assert page.chart.current == page.percent_chart.current == 1
+    assert chart.current == 0
+    assert not chart.grab().isNull()
+
+    _move_to(page.chart, page.chart.bar_rect(2).center())
+
+    assert chart.current == 1
+
+
+@pytest.mark.parametrize(
+    ("tenths", "text"), [(0, "0%"), (5, "0,5%"), (20, "2%"), (125, "12,5%")]
+)
+def test_a_percent_in_tenths_has_a_decimal_only_when_needed(
+    tenths: int, text: str
+) -> None:
+    assert tenths_text(tenths) == text
+
+
 def test_an_empty_history_has_no_bars(qapp: QApplication) -> None:
     page = HistoryPage()
 
@@ -564,8 +627,9 @@ def test_an_empty_history_has_no_bars(qapp: QApplication) -> None:
     assert page.average_label.text() == "0 pontos"
     assert not page.chart.grab().isNull()
     page.show_history("Flor", SessionHistory(), NOW.date(), UTC, StitchCount(1, 4))
-    assert page.total_label.text() == ""
-    assert not page.progress_chart.grab().isNull()
+    assert page.share_label.text() == page.daily_label.text() == ""
+    assert not page.percent_chart.grab().isNull()
+    assert not page.daily_chart.grab().isNull()
 
 
 def test_the_history_button_shows_the_open_session(window: MainWindow) -> None:
@@ -602,7 +666,8 @@ def test_the_summary_has_no_progress_without_a_chart(qapp: QApplication) -> None
 
     assert page.progress_block.isHidden()
     assert page.missing_row.isHidden()
-    assert page.progress_section.isHidden()
+    assert page.percent_section.isHidden()
+    assert page.daily_section.isHidden()
 
 
 @pytest.mark.parametrize(

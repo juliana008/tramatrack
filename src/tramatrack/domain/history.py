@@ -1,7 +1,7 @@
 """Session history of a project: what each session did (RF36)."""
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta, tzinfo
 
 from tramatrack.domain.session import EmbroiderySession
 
@@ -28,6 +28,25 @@ class SessionHistory:
     def with_stitches(self) -> tuple[EmbroiderySession, ...]:
         """The sessions with stitches done, oldest first."""
         return tuple(s for s in self.sessions if s.stitch_count > 0)
+
+    def stitches_by_day(
+        self, zone: tzinfo | None = None
+    ) -> tuple[tuple[date, int], ...]:
+        """Stitches done on each day that has sessions with stitches.
+
+        A session belongs to the day it started.
+
+        Args:
+            zone: Time zone of the days; the one of the computer by default.
+
+        Returns:
+            Each day and its stitches, oldest first.
+        """
+        days: dict[date, int] = {}
+        for session in self.with_stitches:
+            day = session.started_at.astimezone(zone).date()
+            days[day] = days.get(day, 0) + session.stitch_count
+        return tuple(days.items())
 
     def done_after(self, done: int) -> tuple[int, ...]:
         """Stitches done on the chart when each session with stitches ended.
