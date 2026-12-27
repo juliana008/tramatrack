@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from tramatrack.domain.color_memory import Choices, ColorMemory
 from tramatrack.domain.colors import CellDoubt, ChartColors, HalfStitch, Rgb
 from tramatrack.domain.equivalents import anchor_equivalent
 from tramatrack.domain.legend import LegendEntry, color_distance, count_tolerance
@@ -34,7 +35,9 @@ class DoubtfulCell:
         row: Row of the cell, from 0 at the top.
         col: Column of the cell, from 0 at the left.
         group: Position in the list of the color the app gave the cell.
-        other: Position in the list of the color it may be instead.
+        other: Position in the list of the color it may be instead. A cell
+            the person checked that is no longer in doubt has here the color
+            confirmed.
         chosen: Position in the list of the color the cell has now.
         checked: Whether the person confirmed the color of the cell.
     """
@@ -89,6 +92,8 @@ class ColorGroup:
             (RF17).
         renamed: Whether the person typed the name, so it no longer follows
             the thread.
+        choices: What the person decided about it, apart from what the app
+            filled in, so it can go on to another sensitivity.
     """
 
     name: str
@@ -105,11 +110,40 @@ class ColorGroup:
     suggested: bool = False
     legend_dmc: str = ""
     renamed: bool = False
+    choices: Choices = Choices()
 
     @property
     def merged(self) -> bool:
         """Whether this color was made by joining others."""
         return bool(self.parts)
+
+    def with_choices(self, choices: Choices) -> "ColorGroup":
+        """Show what the person decided about the color.
+
+        What the person did not decide stays as it is. The symbol too, as
+        only the list knows which ones are free.
+
+        Args:
+            choices: What the person decided.
+
+        Returns:
+            The color with the choices.
+        """
+        group = replace(self, choices=choices)
+        if choices.name is not None:
+            group = replace(group, name=choices.name, renamed=True)
+        if choices.thread_chosen:
+            thread = choices.thread
+            group = replace(
+                group,
+                name=_thread_name(group, thread),
+                brand="" if thread is None else thread.brand,
+                code="" if thread is None else thread.code,
+                suggested=False,
+            )
+        if choices.fabric is not None:
+            group = replace(group, fabric=choices.fabric)
+        return group
 
 
 @dataclass(frozen=True)
@@ -157,11 +191,13 @@ class ColorList:
         groups: The colors to show, in order.
         choices: The colors the person confirmed for single cells, in the
             order they were confirmed.
+        memory: What the person decided with earlier sensitivities.
     """
 
     found: ChartColors
     groups: tuple[ColorGroup, ...]
     choices: tuple[CellChoice, ...] = ()
+    memory: ColorMemory = ColorMemory()
 
     @classmethod
     def of(
@@ -269,25 +305,18 @@ class ColorList:
         Returns:
             The list with the thread of that color changed.
         """
-        brand, code = ("", "") if thread is None else (thread.brand, thread.code)
         group = self.groups[index]
-        changed = replace(
-            group,
-            name=_thread_name(group, thread),
-            brand=brand,
-            code=code,
-            suggested=False,
-        )
+
+        def linked(color: ColorGroup) -> ColorGroup:
+            return color.with_choices(
+                replace(color.choices, thread_chosen=True, thread=thread)
+            )
+
+        changed = linked(group)
         # A merged color shows the thread of its first part, so they go together.
         if group.parts:
-            first = replace(
-                group.parts[0],
-                name=_thread_name(group.parts[0], thread),
-                brand=brand,
-                code=code,
-                suggested=False,
-            )
-            changed = replace(changed, parts=(first, *group.parts[1:]))
+            parts = (linked(group.parts[0]), *group.parts[1:])
+            changed = replace(changed, parts=parts)
         return self._with(index, changed)
 
     @property
@@ -318,7 +347,9 @@ class ColorList:
         """The cells whose color is not sure, with the edits applied (RF53).
 
         A cell that may be one of two colors stops being in doubt once
-        both colors are merged into one.
+        both colors are merged into one. A cell the person checked stays in
+        the list, so it can be changed, even when another sensitivity no
+        longer doubts it.
         """
         target = self._targets()
         cells = self.found.cells
@@ -327,9 +358,9 @@ class ColorList:
         for doubt in self.found.doubts:
             group = target[cells[doubt.row][doubt.col]]
             other = target[doubt.other]
-            if group == other:
+            source = chosen.pop((doubt.row, doubt.col), None)
+            if group == other and source is None:
                 continue
-            source = chosen.get((doubt.row, doubt.col))
             doubtful.append(
                 DoubtfulCell(
                     doubt.row,
@@ -340,6 +371,15 @@ class ColorList:
                     checked=source is not None,
                 )
             )
+        if chosen:
+            for (row, col), source in chosen.items():
+                now = target[source]
+                doubtful.append(
+                    DoubtfulCell(
+                        row, col, target[cells[row][col]], now, now, checked=True
+                    )
+                )
+            doubtful.sort(key=lambda cell: (cell.row, cell.col))
         return tuple(doubtful)
 
     def choose(self, row: int, col: int, index: int) -> "ColorList":
@@ -371,7 +411,18 @@ class ColorList:
         choices = tuple(
             kept for kept in self.choices if (kept.row, kept.col) != (row, col)
         )
-        updated = replace(self, choices=(*choices, choice))
+        return self.with_cells((*choices, choice))
+
+    def with_cells(self, choices: tuple[CellChoice, ...]) -> "ColorList":
+        """Confirm the color of the given cells, and of no other.
+
+        Args:
+            choices: The color of each cell confirmed.
+
+        Returns:
+            The list with those cells confirmed and the colors counted again.
+        """
+        updated = replace(self, choices=choices)
         return replace(updated, groups=updated._recounted())
 
     def accept_doubts(self) -> "ColorList":
@@ -390,8 +441,7 @@ class ColorList:
             group = self.groups[cell.group]
             source = (group.parts or (group,))[0].sources[0]
             kept[(cell.row, cell.col)] = CellChoice(cell.row, cell.col, source)
-        updated = replace(self, choices=tuple(kept.values()))
-        return replace(updated, groups=updated._recounted())
+        return self.with_cells(tuple(kept.values()))
 
     def _sources(self) -> list[list[int]]:
         """The color found of each cell, or the one the person confirmed."""
@@ -486,7 +536,8 @@ class ColorList:
         group = self.groups[index]
         if group.fabric == fabric:
             return self
-        return self._with(index, replace(group, fabric=fabric))
+        choices = replace(group.choices, fabric=fabric)
+        return self._with(index, group.with_choices(choices))
 
     def rename(self, index: int, name: str) -> "ColorList":
         """Give a color another name.
@@ -501,7 +552,8 @@ class ColorList:
         name = name.strip()
         if not name or name == self.groups[index].name:
             return self
-        return self._with(index, replace(self.groups[index], name=name, renamed=True))
+        group = self.groups[index]
+        return self._with(index, group.with_choices(replace(group.choices, name=name)))
 
     def symbols_in_use(self, index: int) -> frozenset[str]:
         """Symbols taken by the other colors, hidden parts included.
@@ -545,10 +597,16 @@ class ColorList:
             msg = f"The symbol {symbol} is used by another color"
             raise ValueError(msg)
         # A merged color shows the symbol of its first part, so they go together.
-        parts = group.parts
-        if parts:
-            parts = (replace(parts[0], symbol=symbol), *parts[1:])
-        return self._with(index, replace(group, symbol=symbol, parts=parts))
+
+        def marked(color: ColorGroup) -> ColorGroup:
+            choices = replace(color.choices, symbol=symbol)
+            return replace(color, symbol=symbol, choices=choices)
+
+        changed = marked(group)
+        if group.parts:
+            parts = (marked(group.parts[0]), *group.parts[1:])
+            changed = replace(changed, parts=parts)
+        return self._with(index, changed)
 
     def differing_threads(self, indexes: list[int]) -> tuple[str, ...]:
         """The threads of colors about to be joined, when they are not the same.
@@ -570,14 +628,16 @@ class ColorList:
         )
         return tuple(threads) if len(threads) > 1 else ()
 
-    def merge(self, indexes: list[int]) -> "ColorList":
+    def merge(self, indexes: list[int], lead: int | None = None) -> "ColorList":
         """Join two or more colors into one.
 
-        The first of them in the list gives its name and color, and takes
-        the place of the group.
+        One of them gives its name and color. The group takes the place of
+        the first of them in the list.
 
         Args:
             indexes: Positions of the colors in the list.
+            lead: Position of the color that gives its name and color, or
+                None for the first of them in the list.
 
         Returns:
             The list with those colors joined.
@@ -594,6 +654,8 @@ class ColorList:
         if any(group.fabric for group in picked):
             msg = "A fabric color cannot be merged with thread colors"
             raise InvalidMergeError(msg)
+        if lead in chosen:
+            picked.insert(0, picked.pop(chosen.index(lead)))
         first = picked[0]
         parts = tuple(part for group in picked for part in (group.parts or (group,)))
         joined = ColorGroup(
@@ -610,6 +672,7 @@ class ColorList:
             legend_dmc=first.legend_dmc,
             suggested=first.suggested,
             legend_stitches=_legend_total(picked),
+            choices=first.choices,
         )
         groups = [
             joined if index == chosen[0] else group
@@ -656,7 +719,8 @@ def _thread_name(group: ColorGroup, thread: Thread | None) -> str:
         return group.name
     if thread is not None and thread.color_name:
         return thread.color_name
-    return f"Cor {group.sources[0] + 1}"
+    first = (group.parts or (group,))[0]
+    return f"Cor {first.sources[0] + 1}"
 
 
 def _match_legend(
