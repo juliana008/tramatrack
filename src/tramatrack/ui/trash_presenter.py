@@ -92,7 +92,9 @@ class TrashPresenter:
 
     def _delete(self, project_id: int) -> None:
         item = self._shown.get(project_id)
-        if item is None or not self._page.confirm_delete(item.project.name):
+        if item is None or not self._page.confirm_delete(
+            item.project.name, item.photos
+        ):
             return
         name = item.project.name
         text = f"“{name}” foi apagado para sempre."
@@ -106,7 +108,8 @@ class TrashPresenter:
         self._finish(text)
 
     def _empty(self) -> None:
-        if not self._shown or not self._page.confirm_empty(len(self._shown)):
+        photos = sum(item.photos for item in self._shown.values())
+        if not self._shown or not self._page.confirm_empty(len(self._shown), photos):
             return
         failed = self._projects.empty_trash()
         self._finish(

@@ -2,12 +2,17 @@
 
 from collections.abc import Callable
 from contextlib import suppress
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from tramatrack.application.folders import (
     DeletedFolder,
     FolderNotFoundError,
     ManageFolders,
 )
+from tramatrack.application.photos import AddedPhotos, ManagePhotos
 from tramatrack.application.projects import (
     ManageProjects,
     ProjectInTrashError,
@@ -23,6 +28,7 @@ from tramatrack.ui.chart_preview import ChartPreviews
 from tramatrack.ui.folder_presenter import FolderPresenter
 from tramatrack.ui.project_card import NO_FOLDER
 from tramatrack.ui.screens import ProjectsPage
+from tramatrack.ui.widgets import wait_cursor
 
 STALE = (ProjectNotFoundError, ProjectInTrashError, FolderNotFoundError)
 
@@ -45,6 +51,8 @@ class ProjectsPresenter:
         open_project: Callable[[int], None],
         previews: ChartPreviews | None = None,
         default_fabric_setup: Callable[[], FabricSetup] = lambda: DEFAULT_FABRIC_SETUP,
+        photos: ManagePhotos | None = None,
+        choose_photos: Callable[[], list[Path]] | None = None,
     ) -> None:
         """Connect the page and show the current projects.
 
@@ -56,8 +64,13 @@ class ProjectsPresenter:
             previews: Pictures of the charts; None shows empty grids.
             default_fabric_setup: Gives the fabric and strands of the projects
                 that never had them.
+            photos: Use cases for photos. Without them no photo is added.
+            choose_photos: Asks for the photos to add. Defaults to the system
+                file dialog.
         """
         self._previews = previews
+        self._photos = photos
+        self._choose_photos = choose_photos or self._ask_photos
         self._default_fabric_setup = default_fabric_setup
         self._page = page
         self._projects = projects
@@ -85,6 +98,7 @@ class ProjectsPresenter:
         page.pause_requested.connect(self._pause)
         page.resume_requested.connect(self._resume)
         page.fabric_requested.connect(self._change_fabric)
+        page.photos_requested.connect(self._add_photos)
         page.filters_changed.connect(self._filter)
         page.toast.undo_requested.connect(self._undo_last)
         self.refresh()
@@ -232,6 +246,54 @@ class ProjectsPresenter:
             f"Tecido e fios de “{old.name}” atualizados.",
             lambda: self._projects.set_fabric_setup(project_id, old.fabric_setup),
         )
+
+    def _add_photos(self, project_id: int) -> None:
+        old = self._shown.get(project_id)
+        if old is None or self._photos is None:
+            return
+        sources = self._choose_photos()
+        if not sources:
+            return
+        try:
+            with wait_cursor():
+                result = self._photos.add(project_id, sources)
+        except STALE:
+            self.refresh()
+            return
+        if result.failed:
+            self._warn_failed(result)
+        if not result.photos:
+            return
+        count = len(result.photos)
+        added = "1 foto adicionada" if count == 1 else f"{count} fotos adicionadas"
+        self._notify(
+            f"{added} a “{old.name}”.",
+            lambda: self._remove_photos(result),
+        )
+
+    def _remove_photos(self, result: AddedPhotos) -> None:
+        if self._photos is not None:
+            with suppress(OSError):
+                for photo in result.photos:
+                    self._photos.remove(photo.id)
+
+    def _ask_photos(self) -> list[Path]:
+        names, _ = QFileDialog.getOpenFileNames(
+            self._page, "Adicionar fotos", "", "Fotos (*.jpg *.jpeg *.png)"
+        )
+        return [Path(name) for name in names]
+
+    def _warn_failed(self, result: AddedPhotos) -> None:
+        box = QMessageBox(self._page)
+        box.setWindowTitle("Adicionar fotos")
+        # The file names come from the person: never read them as rich text.
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText("Não foi possível adicionar estas fotos")
+        box.setInformativeText(
+            f"{', '.join(result.failed)}\n\nUse fotos em JPG ou PNG que abram "
+            "normalmente e verifique se há espaço livre no disco."
+        )
+        box.exec()
 
     def _move(self, project_id: int, folder_id: object) -> None:
         target = folder_id if isinstance(folder_id, int) else None

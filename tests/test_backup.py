@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from tramatrack.application.backup import ManageBackups
 from tramatrack.application.folders import ManageFolders
+from tramatrack.application.photos import ManagePhotos
 from tramatrack.application.ports import (
     BackupFile,
     BackupTooNewError,
@@ -33,11 +34,13 @@ from tramatrack.domain.stitch_chart import ChartColor, StitchChart
 from tramatrack.domain.view_state import ViewState
 from tramatrack.infrastructure import zip_backup_archive
 from tramatrack.infrastructure.data_folder import DataFolder
+from tramatrack.infrastructure.photo_files import ProjectPhotoFiles
 from tramatrack.infrastructure.project_files import ProjectChartFiles
 from tramatrack.infrastructure.sqlite_backup_store import SqliteBackupStore
 from tramatrack.infrastructure.sqlite_chart_repository import SqliteChartRepository
 from tramatrack.infrastructure.sqlite_database import Database
 from tramatrack.infrastructure.sqlite_folder_repository import SqliteFolderRepository
+from tramatrack.infrastructure.sqlite_photo_repository import SqlitePhotoRepository
 from tramatrack.infrastructure.sqlite_progress_repository import (
     SqliteProgressRepository,
 )
@@ -90,7 +93,18 @@ class App:
         self.stash = SqliteStashRepository(database)
         self.spent = SqliteSpentRepository(database)
         self.files = ProjectChartFiles(self.folder)
-        self.projects = ManageProjects(self.repository, self.files, lambda: NOW)
+        self.photo_repository = SqlitePhotoRepository(database)
+        self.photo_files = ProjectPhotoFiles(self.folder)
+        self.projects = ManageProjects(
+            self.repository,
+            self.files,
+            lambda: NOW,
+            photos=self.photo_repository,
+            photo_files=self.photo_files,
+        )
+        self.photos = ManagePhotos(
+            self.repository, self.photo_repository, self.photo_files, lambda: NOW
+        )
         self.folders = ManageFolders(folders, self.repository)
         self.store = SqliteBackupStore(database)
         self.backups = ManageBackups(
@@ -103,6 +117,8 @@ class App:
             self.stash,
             self.spent,
             self.files,
+            self.photo_repository,
+            self.photo_files,
             self.store,
             ZipBackupArchive(),
             lambda: NOW,
@@ -560,7 +576,7 @@ def test_a_damaged_backup_is_refused(full: Path, other: App) -> None:
 
 
 def test_a_newer_version_is_told_apart(full: Path, other: App) -> None:
-    rewrite(full, lambda d: d.update(version=4, projects="?"), "backup.json")
+    rewrite(full, lambda d: d.update(version=5, projects="?"), "backup.json")
 
     with pytest.raises(BackupTooNewError):
         other.backups.import_backup(full)
@@ -775,7 +791,7 @@ def test_messages_of_the_failures(
         page.import_button.click()
     assert page.toast.message.text() == "Nada foi importado."
 
-    rewrite(path, lambda d: d.update(version=4), "backup.json")
+    rewrite(path, lambda d: d.update(version=5), "backup.json")
     page.import_button.click()
     assert page.toast.message.text() == (
         "Este backup foi feito por uma versão mais nova do TramaTrack. "

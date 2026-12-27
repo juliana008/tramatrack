@@ -9,6 +9,7 @@ from typing import IO, Protocol
 
 from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.folder import Folder
+from tramatrack.domain.photo import Photo
 from tramatrack.domain.project import DesignerCredit, Project, ProjectStatus
 from tramatrack.domain.session import EmbroiderySession
 from tramatrack.domain.stash import Stash, Stock
@@ -28,6 +29,19 @@ class BackupFile:
 
     name: str
     open: Callable[[], IO[bytes]]
+
+
+@dataclass(frozen=True)
+class BackupPhoto:
+    """A photo, in the data folder or in a backup.
+
+    Attributes:
+        file: The image file.
+        added_at: When it was added to the project.
+    """
+
+    file: BackupFile
+    added_at: datetime
 
 
 @dataclass(frozen=True)
@@ -51,6 +65,7 @@ class ProjectBackup:
         spent: Thread of each skein spent, oldest first, and whether it was
             taken from the stash.
         informed: Threads whose skeins spent the person confirmed.
+        photos: Photos of the embroidery.
     """
 
     name: str
@@ -68,6 +83,7 @@ class ProjectBackup:
     fabric_setup: FabricSetup | None = None
     spent: tuple[tuple[ThreadKey, bool], ...] = ()
     informed: tuple[ThreadKey, ...] = ()
+    photos: tuple[BackupPhoto, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -372,6 +388,127 @@ class ProjectFiles(Protocol):
         ...
 
 
+class UnreadablePhotoError(Exception):
+    """The file is not a whole JPG or PNG image."""
+
+
+class PhotoFiles(Protocol):
+    """Local copies of the photos of each project (ADR 002)."""
+
+    def add(self, project_id: int, source: Path) -> str:
+        """Keep a copy of a photo, leaving the original where it is.
+
+        Args:
+            project_id: Project that owns the copy.
+            source: The file chosen by the person.
+
+        Returns:
+            The name of the copy.
+
+        Raises:
+            UnreadablePhotoError: If the file is not a JPG or PNG image.
+            OSError: If it cannot be copied.
+        """
+        ...
+
+    def path(self, project_id: int, name: str) -> Path:
+        """Return where the copy of a photo is.
+
+        Args:
+            project_id: Project that owns the photo.
+            name: Name of the copy.
+
+        Returns:
+            The path of the file.
+        """
+        ...
+
+    def file(self, project_id: int, name: str) -> BackupFile | None:
+        """Return the copy of a photo to read it.
+
+        Args:
+            project_id: Project that owns the photo.
+            name: Name of the copy.
+
+        Returns:
+            The file, or None when it is not there.
+        """
+        ...
+
+    def remove_file(self, project_id: int, name: str) -> None:
+        """Delete the copy of one photo, if it is there.
+
+        Args:
+            project_id: Project that owns the photo.
+            name: Name of the copy.
+        """
+        ...
+
+    def remove(self, project_id: int) -> None:
+        """Delete every photo of a project, if there are any.
+
+        Args:
+            project_id: Project whose photos are deleted.
+        """
+        ...
+
+    def adding(
+        self,
+    ) -> AbstractContextManager[Callable[[int, Sequence[BackupFile]], list[str]]]:
+        """Keep photos of a backup only if the whole with block succeeds.
+
+        Returns:
+            A context manager that gives a function to save the photos of a new
+            project, which returns the names they got.
+        """
+        ...
+
+
+class PhotoRepository(Protocol):
+    """Record of the photos of each project."""
+
+    def add(self, project_id: int, name: str, added_at: datetime) -> Photo:
+        """Record a photo.
+
+        Args:
+            project_id: Project that owns it.
+            name: Name of its copy.
+            added_at: When it was added.
+
+        Returns:
+            The new photo.
+        """
+        ...
+
+    def get(self, photo_id: int) -> Photo | None:
+        """Return a photo, or None when there is none with this identifier.
+
+        Args:
+            photo_id: Identifier of the photo.
+        """
+        ...
+
+    def all(self) -> list[Photo]:
+        """Return every photo, the newest first."""
+        ...
+
+    def of_project(self, project_id: int) -> list[Photo]:
+        """Return the photos of a project, the newest first.
+
+        Args:
+            project_id: Project that owns them.
+        """
+        ...
+
+    def remove(self, photo_id: int) -> None:
+        """Delete the record of a photo.
+
+        Args:
+            photo_id: Identifier of the photo.
+        """
+        ...
+
+
 class ChartRepository(Protocol):
     """Where the chart of each project is saved (ADR 003)."""
 
@@ -495,6 +632,7 @@ class BackupStore(Protocol):
         trashed_at: datetime,
         add_files: Callable[[int, Sequence[BackupFile]], None],
         stash: Stash,
+        add_photos: Callable[[int, Sequence[BackupFile]], list[str]],
     ) -> None:
         """Add the projects, in no folder, in a single transaction.
 
@@ -505,6 +643,8 @@ class BackupStore(Protocol):
                 no project is added.
             stash: Skeins of the backup. A color that already has skeins here
                 keeps them.
+            add_photos: Keeps the photos of a new project and returns their
+                names. If it fails, no project is added.
         """
         ...
 

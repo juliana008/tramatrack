@@ -4,7 +4,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
-from tramatrack.application.ports import ProjectFiles, ProjectRepository
+from tramatrack.application.ports import (
+    PhotoFiles,
+    PhotoRepository,
+    ProjectFiles,
+    ProjectRepository,
+)
 from tramatrack.domain.fabric_setup import FabricSetup
 from tramatrack.domain.project import (
     TRASH_DAYS,
@@ -39,11 +44,13 @@ class TrashedProject:
         project: The project.
         percent_done: Share of the chart already stitched, from 0 to 100.
         days_in_trash: Full days since the project went to the trash.
+        photos: How many photos are deleted with it.
     """
 
     project: Project
     percent_done: int
     days_in_trash: int
+    photos: int = 0
 
     @property
     def days_left(self) -> int:
@@ -89,6 +96,8 @@ class ManageProjects:
         files: ProjectFiles,
         clock: Callable[[], datetime] = utc_now,
         percent_of: Callable[[int], int] | None = None,
+        photos: PhotoRepository | None = None,
+        photo_files: PhotoFiles | None = None,
     ) -> None:
         """Build the use cases.
 
@@ -98,11 +107,15 @@ class ManageProjects:
             clock: Source of the current moment.
             percent_of: Gives the whole percent done of a project by its
                 identifier. None means no progress data, so always 0.
+            photos: Where the photos are recorded, to count them in the trash.
+            photo_files: Local copies of the photos, deleted with the project.
         """
         self._repository = repository
         self._files = files
         self._clock = clock
         self._percent_of = percent_of
+        self._photos = photos
+        self._photo_files = photo_files
 
     def create(self, name: str) -> Project:
         """Create a project.
@@ -216,6 +229,7 @@ class ManageProjects:
                 project,
                 self._percent(project.id),
                 days_in_trash(project.trashed_at, now),
+                0 if self._photos is None else len(self._photos.of_project(project.id)),
             )
             for project in self._repository.list_trashed()
             if project.trashed_at is not None
@@ -279,6 +293,8 @@ class ManageProjects:
     def _erase(self, project_id: int) -> None:
         # Files first: if they cannot be removed, the project is still listed
         # and the deletion can be tried again.
+        if self._photo_files is not None:
+            self._photo_files.remove(project_id)
         self._files.remove(project_id)
         self._repository.remove(project_id)
 

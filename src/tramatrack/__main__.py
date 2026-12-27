@@ -15,6 +15,7 @@ from tramatrack.application.charts import (
 from tramatrack.application.color_identification import IdentifyColors
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid
+from tramatrack.application.photos import ManagePhotos
 from tramatrack.application.progress import KeepProgress, MeasureProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
@@ -35,11 +36,13 @@ from tramatrack.infrastructure.pdf_thread_table import (
     FirstCatalogReader,
     PdfThreadTableReader,
 )
+from tramatrack.infrastructure.photo_files import ProjectPhotoFiles
 from tramatrack.infrastructure.project_files import ProjectChartFiles
 from tramatrack.infrastructure.sqlite_backup_store import SqliteBackupStore
 from tramatrack.infrastructure.sqlite_chart_repository import SqliteChartRepository
 from tramatrack.infrastructure.sqlite_database import Database
 from tramatrack.infrastructure.sqlite_folder_repository import SqliteFolderRepository
+from tramatrack.infrastructure.sqlite_photo_repository import SqlitePhotoRepository
 from tramatrack.infrastructure.sqlite_progress_repository import (
     SqliteProgressRepository,
 )
@@ -77,12 +80,16 @@ def main() -> None:
     with Database.open(data_folder.database_path) as database:
         project_repository = SqliteProjectRepository(database)
         files = ProjectChartFiles(data_folder)
+        photo_repository = SqlitePhotoRepository(database)
+        photo_files = ProjectPhotoFiles(data_folder)
         chart_repository = SqliteChartRepository(database)
         progress_repository = SqliteProgressRepository(database)
         projects = ManageProjects(
             project_repository,
             files,
             percent_of=MeasureProgress(chart_repository, progress_repository).percent,
+            photos=photo_repository,
+            photo_files=photo_files,
         )
         projects.purge_expired()
         folder_repository = SqliteFolderRepository(database)
@@ -125,6 +132,8 @@ def main() -> None:
                 stash_repository,
                 spent_repository,
                 files,
+                photo_repository,
+                photo_files,
                 SqliteBackupStore(database),
                 ZipBackupArchive(),
             ),
@@ -145,6 +154,7 @@ def main() -> None:
             ),
             spent_skeins=spent_skeins,
             list_saver=SaveShoppingList(Utf8TextFileWriter()),
+            photos=ManagePhotos(project_repository, photo_repository, photo_files),
         )
         window.show()
         window.welcome_on_first_run()

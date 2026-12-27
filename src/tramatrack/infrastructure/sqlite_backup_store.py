@@ -7,6 +7,7 @@ from tramatrack.application.ports import BackupFile, ProjectBackup
 from tramatrack.domain.stash import Stash
 from tramatrack.infrastructure.sqlite_chart_repository import write_chart
 from tramatrack.infrastructure.sqlite_database import Database
+from tramatrack.infrastructure.sqlite_photo_repository import insert_photo
 from tramatrack.infrastructure.sqlite_progress_repository import write_done
 from tramatrack.infrastructure.sqlite_session_repository import insert_session
 from tramatrack.infrastructure.sqlite_spent_repository import write_spent
@@ -30,6 +31,7 @@ class SqliteBackupStore:
         trashed_at: datetime,
         add_files: Callable[[int, Sequence[BackupFile]], None],
         stash: Stash,
+        add_photos: Callable[[int, Sequence[BackupFile]], list[str]],
     ) -> None:
         """Add the projects, in no folder, in a single transaction.
 
@@ -40,6 +42,8 @@ class SqliteBackupStore:
                 no project is added.
             stash: Skeins of the backup. A color that already has skeins here
                 keeps them.
+            add_photos: Keeps the photos of a new project and returns their
+                names. If it fails, no project is added.
         """
         with self._database.transaction() as conn:
             # Backwards, so that the first project gets the last identifier
@@ -74,6 +78,9 @@ class SqliteBackupStore:
                     write_view_state(conn, project_id, project.view)
                 write_spent(conn, project_id, project.spent, project.informed)
                 add_files(project_id, project.files)
+                names = add_photos(project_id, [p.file for p in project.photos])
+                for name, photo in zip(names, project.photos, strict=True):
+                    insert_photo(conn, project_id, name, photo.added_at)
             conn.executemany(
                 "INSERT INTO stash (brand, code, skeins, started) VALUES (?, ?, ?, ?) "
                 "ON CONFLICT (brand, code) DO NOTHING",
