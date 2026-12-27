@@ -20,7 +20,6 @@ from tramatrack.domain.skeins_needed import colors_left, skein_need, stitches_le
 from tramatrack.domain.spent_skeins import (
     adjustment_factor,
     change_spent,
-    prefill,
     spent_report,
 )
 from tramatrack.domain.stash import Stock
@@ -35,7 +34,7 @@ class SpentColor:
     Attributes:
         thread: The catalog thread.
         estimate: Whole skeins the app estimates for the whole chart.
-        value: Number the window starts with.
+        value: Skeins recorded, which the window starts with.
         stock: What the person has of the color.
     """
 
@@ -149,11 +148,7 @@ class ManageSpentSkeins:
             if key not in estimate and key not in records:
                 continue
             asked = estimate.get(key, 0)
-            value = prefill(
-                len(records.get(key, ())),
-                completed=completed,
-                informed=informed,
-            )
+            value = len(records.get(key, ()))
             colors.append(SpentColor(thread, asked, value, stash.get(key, Stock())))
         left_out = tuple(
             color.name for color in colors_left(chart) if color.thread not in known

@@ -21,7 +21,6 @@ from tramatrack.domain.spent_skeins import (
     SpentReport,
     adjustment_factor,
     change_spent,
-    prefill,
     spent_report,
 )
 from tramatrack.domain.stash import Stock
@@ -76,14 +75,6 @@ def test_the_estimate_asks_for_the_adjusted_share() -> None:
 
     assert skein_need(stitches, setup).total == 12
     assert skein_need(stitches, setup, Fraction(1, 2)).total == 6
-
-
-def test_a_color_with_no_record_starts_at_zero() -> None:
-    assert prefill(0, completed=False, informed=False) == 0
-    assert prefill(0, completed=True, informed=False) == 0
-    assert prefill(2, completed=False, informed=False) == 2
-    assert prefill(2, completed=True, informed=False) == 3
-    assert prefill(2, completed=True, informed=True) == 2
 
 
 def test_a_spent_skein_leaves_the_stash_and_undo_gives_it_back() -> None:
@@ -187,7 +178,7 @@ def test_the_sheet_of_a_project(app: App) -> None:
     app.progress.apply(project_id, [(r, c) for r in range(100) for c in range(100)], [])
     finished = app.manage.sheet(project_id)
     assert finished is not None
-    assert [c.value for c in finished.colors] == [3, 0]
+    assert [c.value for c in finished.colors] == [2, 0]
 
 
 def test_informing_takes_only_what_was_not_recorded(app: App) -> None:
@@ -323,7 +314,7 @@ def test_finishing_asks_for_the_skeins_and_then_leaves(
     _mark_last(qapp, window)
 
     dialog = _dialog(window)
-    assert _counts(dialog) == ["2", "0"]
+    assert _counts(dialog) == ["1", "0"]
     assert dialog.take_box.isChecked()
     assert dialog.close_button.text() == "Agora não"
     assert window.current_screen == Screen.PROJECT
@@ -334,7 +325,7 @@ def test_finishing_asks_for_the_skeins_and_then_leaves(
     assert app.spent.informed(project_id) == frozenset()
     dialog.save_button.click()
 
-    assert app.stash.load() == {RED: Stock(7)}
+    assert app.stash.load() == {RED: Stock(8)}
     assert app.spent.informed(project_id) == {RED, BLUE}
     assert window.current_screen == Screen.PROJECTS
 
