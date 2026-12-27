@@ -22,10 +22,12 @@ class GalleryPresenter:
         self._photos = photos
         page.filter_changed.connect(self._show_photos)
         page.open_requested.connect(self._open)
+        page.viewer.delete_requested.connect(self._delete)
 
     def open(self) -> None:
         """Show the photos as the screen opens."""
         self._page.toast.hide()
+        self._page.close_photo()
         self.refresh()
 
     def refresh(self) -> None:
@@ -44,13 +46,16 @@ class GalleryPresenter:
 
     def _open(self, photo_id: int) -> None:
         item = next((p for p in self._photos.gallery() if p.photo.id == photo_id), None)
-        if item is None or not self._page.view_photo(item):
-            return
+        if item is not None:
+            self._page.show_photo(item)
+
+    def _delete(self, photo_id: int) -> None:
         try:
             self._photos.remove(photo_id)
         except OSError:
             text = "Não foi possível apagar a foto."
         else:
             text = "Foto apagada."
+        self._page.close_photo()
         self.refresh()
         self._page.toast.show_message(text, can_undo=False)

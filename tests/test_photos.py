@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QPoint, QPointF, QSize, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from tramatrack.application.backup import ManageBackups
@@ -37,7 +39,7 @@ from tramatrack.infrastructure.sqlite_view_state_repository import (
     SqliteViewStateRepository,
 )
 from tramatrack.infrastructure.zip_backup_archive import ZipBackupArchive
-from tramatrack.ui.gallery_page import PhotoDialog, load_picture
+from tramatrack.ui.gallery_page import load_picture
 from tramatrack.ui.main_window import MainWindow
 from tramatrack.ui.screens import Screen
 
@@ -276,15 +278,30 @@ def test_gallery_screen_filters_and_deletes(
     page.checks[cat].setChecked(True)
     assert [t.project_name for t in page.tiles] == ["Gato & Cia", "Gato & Cia"]
 
-    monkeypatch.setattr(page, "view_photo", lambda item: True)
+    monkeypatch.setattr(page.viewer, "confirm_delete", lambda: True)
     page.tiles[0].click()
+    page.viewer.delete_button.click()
+    assert page.stack.currentWidget() is not page.viewer
     assert len(page.tiles) == 1
     assert page.checked_projects() == {cat}
     assert page.toast.message.text() == "Foto apagada."
     assert len(app.stored()) == 2
 
 
-def test_large_photo_asks_before_deleting(
+def wheel(spot: QPointF, angle: int) -> QWheelEvent:
+    return QWheelEvent(
+        spot,
+        spot,
+        QPoint(),
+        QPoint(0, angle),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+
+
+def test_large_photo_opens_in_the_page_and_asks_before_deleting(
     qapp: QApplication,
     app: App,
     tmp_path: Path,
@@ -293,17 +310,70 @@ def test_large_photo_asks_before_deleting(
     cat = app.projects.create("Gato").id
     app.photos.add(cat, [picture(tmp_path / "1.png", (900, 600))])
     window = app.window()
-    dialog = PhotoDialog(app.photos.gallery()[0], window.gallery_page)
-    dialog.show()
-    qapp.processEvents()
-    assert not dialog.picture_label.pixmap().isNull()
+    page = window.gallery_page
+    window.resize(1100, 800)
+    window.show()
+    window.sidebar.buttons[Screen.GALLERY].click()
+    windows = len(qapp.topLevelWidgets())
 
-    monkeypatch.setattr(dialog, "confirm_delete", lambda: False)
-    dialog.delete_button.click()
-    assert not dialog.delete_requested
-    monkeypatch.setattr(dialog, "confirm_delete", lambda: True)
-    dialog.delete_button.click()
-    assert dialog.delete_requested
+    page.tiles[0].click()
+    qapp.processEvents()
+    assert page.stack.currentWidget() is page.viewer
+    assert len(qapp.topLevelWidgets()) == windows
+    view = page.viewer.view
+    assert view.fitted
+    assert view.picture.pixmap().width() == 900
+    assert 900 * view.zoom > page.tiles[0].iconSize().width()
+
+    fitted = view.zoom
+    spot = QPointF(view.viewport().rect().center())
+    QApplication.sendEvent(view.viewport(), wheel(spot, 360))
+    assert view.zoom > fitted
+    bar = view.horizontalScrollBar()
+    before = bar.value()
+    middle = spot.toPoint()
+    right = Qt.MouseButton.RightButton
+    QTest.mousePress(view.viewport(), right, pos=middle)
+    QTest.mouseMove(view.viewport(), middle - QPoint(60, 0))
+    QTest.mouseRelease(view.viewport(), right, pos=middle - QPoint(60, 0))
+    assert bar.value() > before
+
+    monkeypatch.setattr(page.viewer, "confirm_delete", lambda: False)
+    page.viewer.delete_button.click()
+    assert page.stack.currentWidget() is page.viewer
+    assert len(app.stored()) == 1
+
+    page.viewer.close_button.click()
+    assert page.stack.currentWidget() is not page.viewer
+
+    # A click on the photo keeps it; a click beside it closes it.
+    page.tiles[0].click()
+    qapp.processEvents()
+    left = Qt.MouseButton.LeftButton
+    area = view.viewport().rect()
+    QTest.mouseClick(view.viewport(), left, pos=area.center())
+    assert page.stack.currentWidget() is page.viewer
+    on_photo = view.mapFromScene(view.picture.sceneBoundingRect()).boundingRect()
+    beside = QPoint(2, area.center().y())
+    if on_photo.contains(beside):
+        beside = QPoint(area.center().x(), 2)
+    assert not on_photo.contains(beside)
+    QTest.mouseClick(view.viewport(), left, pos=beside)
+    assert page.stack.currentWidget() is not page.viewer
+    page.tiles[0].click()
+    QTest.mouseClick(page.viewer, left, pos=QPoint(4, 4))
+    assert page.stack.currentWidget() is not page.viewer
+
+    # Opening again shows the whole photo.
+    page.tiles[0].click()
+    assert view.fitted
+    page.viewer.close_button.click()
+
+    # Coming back to the screen starts on the grid.
+    page.tiles[0].click()
+    window.sidebar.buttons[Screen.PROJECTS].click()
+    window.sidebar.buttons[Screen.GALLERY].click()
+    assert page.stack.currentWidget() is not page.viewer
 
 
 def test_a_phone_photo_is_turned_upright(qapp: QApplication, tmp_path: Path) -> None:
