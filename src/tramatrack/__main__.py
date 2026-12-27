@@ -26,6 +26,11 @@ from tramatrack.application.spent_skeins import ManageSpentSkeins
 from tramatrack.application.stash import ManageStash
 from tramatrack.application.thread_catalog import ManageThreadCatalog
 from tramatrack.application.view_state import KeepViewState
+from tramatrack.infrastructure.bundled_threads import (
+    BundledThreadRepository,
+    bundled_threads_path,
+    read_threads,
+)
 from tramatrack.infrastructure.data_folder import DataFolder
 from tramatrack.infrastructure.image_reader import ImageChartReader
 from tramatrack.infrastructure.opencv_color_reader import OpenCvColorReader
@@ -99,7 +104,9 @@ def main() -> None:
         stash_repository = SqliteStashRepository(database)
         settings = ManageSettings(SqliteSettingsRepository(database))
         spent_repository = SqliteSpentRepository(database)
-        thread_repository = SqliteThreadRepository(database)
+        thread_repository = BundledThreadRepository(
+            SqliteThreadRepository(database), read_threads(bundled_threads_path())
+        )
         spent_skeins = ManageSpentSkeins(
             project_repository,
             chart_repository,

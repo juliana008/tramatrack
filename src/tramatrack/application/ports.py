@@ -818,7 +818,7 @@ class SpentRepository(Protocol):
 
 
 class ThreadRepository(Protocol):
-    """Saves the threads of the imported catalog."""
+    """Gives the threads of the catalogs and saves the imported ones."""
 
     def replace_brands(self, threads: Sequence[Thread]) -> None:
         """Save a catalog in the place of the current one of the same brands.
@@ -829,5 +829,5 @@ class ThreadRepository(Protocol):
         ...
 
     def list(self) -> list[Thread]:
-        """Return the saved threads, ordered by brand and code."""
+        """Return the threads in use, ordered by brand and code."""
         ...

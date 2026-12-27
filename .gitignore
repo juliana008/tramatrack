@@ -24,6 +24,7 @@ htmlcov/
 *.db-wal
 *.db-shm
 *.zip
+bundled-threads.json
 
 # Project images that may be versioned (icon, docs)
 !assets/icon/*.png
