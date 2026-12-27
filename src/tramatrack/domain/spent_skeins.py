@@ -65,24 +65,6 @@ def adjustment_factor(reports: Iterable[SpentReport]) -> Fraction:
     )
 
 
-def prefill(recorded: int, *, completed: bool, informed: bool) -> int:
-    """Return the number a color starts with in the window of skeins spent.
-
-    Args:
-        recorded: Skeins already recorded.
-        completed: Whether the chart is finished.
-        informed: Whether the person already confirmed the project.
-
-    Returns:
-        What was recorded, which is zero for a color with no record. When the
-        project is finished and not yet confirmed, a color with records also
-        counts the skein in use.
-    """
-    if not completed or informed or not recorded:
-        return recorded
-    return min(recorded + 1, MAX_SKEINS)
-
-
 def change_spent(
     records: tuple[bool, ...], wanted: int, stock: Stock, *, take: bool
 ) -> tuple[tuple[bool, ...], Stock]:
