@@ -31,10 +31,7 @@ WHILE_STITCHING = (
     "Clique em + quando uma meada acabar. Ela sai do seu estoque na hora; "
     "o − desfaz e a devolve."
 )
-WHEN_FINISHED = (
-    "Quantas meadas você gastou de cada cor? Os números já vêm preenchidos: "
-    "ajuste o que precisar."
-)
+WHEN_FINISHED = "Quantas meadas você gastou de cada cor? Ajuste o que precisar."
 TAKE_TEXT = "Tirar do meu estoque"
 ALREADY_TAKEN = "As que você registrou bordando não saem de novo."
 NO_COLORS = (

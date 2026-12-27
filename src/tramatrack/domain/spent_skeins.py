@@ -33,14 +33,15 @@ def spent_report(
         spent: Skeins spent of each thread.
         estimated: Whole skeins estimated of each thread, without adjustment.
         informed: Threads the person confirmed; a color with no estimate, such
-            as one whose thread was changed afterwards, is left out.
+            as one whose thread was changed afterwards, is left out. So is one
+            with nothing spent, which was left as the window started.
 
     Returns:
         The totals of those colors.
     """
-    keys = [key for key in informed if key in estimated]
+    keys = [key for key in informed if key in estimated and spent.get(key, 0)]
     return SpentReport(
-        sum(spent.get(key, 0) for key in keys), sum(estimated[key] for key in keys)
+        sum(spent[key] for key in keys), sum(estimated[key] for key in keys)
     )
 
 
@@ -64,23 +65,22 @@ def adjustment_factor(reports: Iterable[SpentReport]) -> Fraction:
     )
 
 
-def prefill(recorded: int, estimate: int, *, completed: bool, informed: bool) -> int:
+def prefill(recorded: int, *, completed: bool, informed: bool) -> int:
     """Return the number a color starts with in the window of skeins spent.
 
     Args:
         recorded: Skeins already recorded.
-        estimate: Whole skeins the app estimates for the color.
         completed: Whether the chart is finished.
         informed: Whether the person already confirmed the project.
 
     Returns:
-        While embroidering, or once confirmed, what was recorded. When the
-        project is finished, the recorded ones plus the skein in use, or the
-        estimate for a color with no record.
+        What was recorded, which is zero for a color with no record. When the
+        project is finished and not yet confirmed, a color with records also
+        counts the skein in use.
     """
-    if not completed or informed:
+    if not completed or informed or not recorded:
         return recorded
-    return min(recorded + 1, MAX_SKEINS) if recorded else estimate
+    return min(recorded + 1, MAX_SKEINS)
 
 
 def change_spent(
