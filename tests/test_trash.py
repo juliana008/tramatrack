@@ -191,13 +191,13 @@ def test_delete_now_waits_for_confirmation(
     app.projects.delete(project_id)
     open_trash(window)
     page = window.trash_page
-    monkeypatch.setattr(page, "confirm_delete", lambda name: False)
+    monkeypatch.setattr(page, "confirm_delete", lambda name, photos: False)
 
     page.rows[project_id].delete_button.click()
 
     assert app.repository.get(project_id) is not None
 
-    monkeypatch.setattr(page, "confirm_delete", lambda name: True)
+    monkeypatch.setattr(page, "confirm_delete", lambda name, photos: True)
     page.rows[project_id].delete_button.click()
 
     assert app.repository.get(project_id) is None
@@ -214,13 +214,13 @@ def test_emptying_waits_for_confirmation(
         app.projects.delete(project_id)
     open_trash(window)
     page = window.trash_page
-    monkeypatch.setattr(page, "confirm_empty", lambda count: False)
+    monkeypatch.setattr(page, "confirm_empty", lambda count, photos: False)
 
     page.empty_button.click()
 
     assert len(app.projects.list_trash()) == 2
 
-    monkeypatch.setattr(page, "confirm_empty", lambda count: True)
+    monkeypatch.setattr(page, "confirm_empty", lambda count, photos: True)
     page.empty_button.click()
 
     assert app.projects.list_trash() == []

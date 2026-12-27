@@ -6,6 +6,7 @@ Layout, with projects numbered from 1:
     estoque.json                     skeins the person has (version 2 on)
     projetos/<n>/projeto.json        everything saved about the project
     projetos/<n>/arquivos/<name>     original chart files
+    projetos/<n>/fotos/<name>        photos (version 4 on)
 
 A backup is read as untrusted data: every entry must be one the layout expects,
 with a plain file name, and nothing is extracted to a path taken from the file.
@@ -28,6 +29,7 @@ from typing import Any
 from tramatrack.application.ports import (
     BackupContents,
     BackupFile,
+    BackupPhoto,
     BackupTooNewError,
     InvalidBackupError,
     ProjectBackup,
@@ -36,6 +38,7 @@ from tramatrack.domain.backup import is_safe_file_name, safe_file_name
 from tramatrack.domain.colors import HalfStitch
 from tramatrack.domain.fabric_setup import MAX_STRANDS, MIN_STRANDS, FabricSetup
 from tramatrack.domain.grid import Grid, Point
+from tramatrack.domain.photo import is_photo_name
 from tramatrack.domain.project import DesignerCredit, ProjectStatus, clean_name
 from tramatrack.domain.session import EmbroiderySession
 from tramatrack.domain.stash import MAX_SKEINS, MAX_STARTED, Stash, Stock
@@ -44,11 +47,12 @@ from tramatrack.domain.threads import ThreadKey, thread_key
 from tramatrack.domain.view_state import DEFAULT_FABRIC, ViewState
 
 FORMAT = "tramatrack-backup"
-VERSION = 3
+VERSION = 4
 """Newest layout. Raise it when an older application cannot read it.
 
-A backup without skeins is still written as version 1, and one without started
-skeins as version 2.
+A backup without photos, skeins or started skeins is still written as version 1,
+one without photos or started skeins as version 2, and one without photos as
+version 3.
 """
 
 MANIFEST = "backup.json"
@@ -57,6 +61,8 @@ MAX_STASH_BYTES = 4 * 1024**2
 MAX_STASH_COLORS = 20_000
 
 MAX_PROJECTS = 10_000
+MAX_PHOTOS = 10_000
+"""Most photos of one project."""
 MAX_FILES = 1_000
 """Most chart files in one project."""
 MAX_MANIFEST_BYTES = 64 * 1024
@@ -117,12 +123,15 @@ class ZipBackupArchive:
                 zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as archive,
             ):
                 count = 0
+                has_photos = False
                 for count, project in enumerate(projects, start=1):
                     _write_project(archive, count, project)
-                if stash:
+                    has_photos = has_photos or bool(project.photos)
+                version = _version(stash, has_photos)
+                # From version 2 on the entry is expected, even when empty.
+                if version >= 2:
                     skeins = [_stock_data(key, stock) for key, stock in stash.items()]
                     archive.writestr(STASH, _to_json({"skeins": skeins}))
-                version = _version(stash)
                 manifest = {"format": FORMAT, "version": version, "projects": count}
                 archive.writestr(MANIFEST, _to_json(manifest))
             with _open(temporary) as archive, _bad_file_is_invalid():
@@ -182,6 +191,10 @@ def _file_entry(number: int, name: str) -> str:
 # Writing
 
 
+def _photo_entry(number: int, name: str) -> str:
+    return f"projetos/{number}/fotos/{name}"
+
+
 def _write_project(
     archive: zipfile.ZipFile, number: int, project: ProjectBackup
 ) -> None:
@@ -191,15 +204,33 @@ def _write_project(
         name = _free_name(file.name, used)
         used.add(name.casefold())
         names.append(name)
-        entry = zipfile.ZipInfo(_file_entry(number, name), time.localtime()[:6])
-        entry.compress_type = zipfile.ZIP_DEFLATED
-        with (
-            file.open() as source,
-            archive.open(entry, "w", force_zip64=True) as target,
-        ):
-            while block := source.read(1024 * 1024):
-                target.write(block)
-    archive.writestr(_project_entry(number), _to_json(_project_data(project, names)))
+        _write_file(archive, _file_entry(number, name), file, zipfile.ZIP_DEFLATED)
+    photos: list[list[str]] = []
+    used = set()
+    for photo in project.photos:
+        name = _free_name(photo.file.name, used)
+        used.add(name.casefold())
+        photos.append([name, photo.added_at.isoformat()])
+        # JPG and PNG are compressed already.
+        entry = _photo_entry(number, name)
+        _write_file(archive, entry, photo.file, zipfile.ZIP_STORED)
+    data = _project_data(project, names)
+    if photos:
+        data["photos"] = photos
+    archive.writestr(_project_entry(number), _to_json(data))
+
+
+def _write_file(
+    archive: zipfile.ZipFile, name: str, file: BackupFile, compression: int
+) -> None:
+    entry = zipfile.ZipInfo(name, time.localtime()[:6])
+    entry.compress_type = compression
+    with (
+        file.open() as source,
+        archive.open(entry, "w", force_zip64=True) as target,
+    ):
+        while block := source.read(1024 * 1024):
+            target.write(block)
 
 
 def _free_name(name: str, used: set[str]) -> str:
@@ -259,10 +290,12 @@ def _project_data(project: ProjectBackup, files: list[str]) -> dict[str, object]
     }
 
 
-def _version(stash: Stash) -> int:
-    """Return the oldest layout that holds the skeins."""
-    if any(stock.started for stock in stash.values()):
+def _version(stash: Stash, has_photos: bool) -> int:
+    """Return the oldest layout that holds the photos and the skeins."""
+    if has_photos:
         return VERSION
+    if any(stock.started for stock in stash.values()):
+        return 3
     return 2 if stash else 1
 
 
@@ -337,12 +370,23 @@ def _read_contents(archive: zipfile.ZipFile) -> BackupContents:
         files = _file_names(data["files"])
         expected.add(entry)
         expected.update(_file_entry(number, name) for name in files)
+        photos = _photo_names(data.get("photos", []))
+        expected.update(_photo_entry(number, name) for name, _ in photos)
         projects.append(
             _project(
                 data,
                 tuple(
                     BackupFile(name, partial(archive.open, _file_entry(number, name)))
                     for name in files
+                ),
+                tuple(
+                    BackupPhoto(
+                        BackupFile(
+                            name, partial(archive.open, _photo_entry(number, name))
+                        ),
+                        added_at,
+                    )
+                    for name, added_at in photos
                 ),
             )
         )
@@ -383,7 +427,24 @@ def _file_names(value: object) -> list[str]:
     return names
 
 
-def _project(data: Mapping[str, Any], files: tuple[BackupFile, ...]) -> ProjectBackup:
+def _photo_names(value: object) -> list[tuple[str, datetime]]:
+    photos = [_list(item, 2) for item in _list(value, MAX_PHOTOS)]
+    names = [_text(name) for name, _ in photos]
+    if not all(is_safe_file_name(name) and is_photo_name(name) for name in names):
+        raise ValueError("unsafe photo name")
+    if len({name.casefold() for name in names}) != len(names):
+        raise ValueError("repeated photo name")
+    return [
+        (name, _moment(added_at))
+        for name, (_, added_at) in zip(names, photos, strict=True)
+    ]
+
+
+def _project(
+    data: Mapping[str, Any],
+    files: tuple[BackupFile, ...],
+    photos: tuple[BackupPhoto, ...],
+) -> ProjectBackup:
     designer = _dict(data["designer"])
     chart = None if data["chart"] is None else _chart(_dict(data["chart"]))
     colors = 0 if chart is None else len(chart.colors)
@@ -406,6 +467,7 @@ def _project(data: Mapping[str, Any], files: tuple[BackupFile, ...]) -> ProjectB
         sessions=tuple(_session(_dict(item)) for item in _list(data["sessions"])),
         view=None if data["view"] is None else _view(_dict(data["view"]), colors),
         files=files,
+        photos=photos,
         # Backups made before RF55 do not have it.
         fabric_setup=_fabric_setup(data.get("fabric_setup")),
         # Backups made before RF56 have neither.

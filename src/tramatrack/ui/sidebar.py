@@ -19,6 +19,7 @@ LOGO_PX = 28
 
 TOP_AREAS = (
     (Screen.PROJECTS, "Projetos"),
+    (Screen.GALLERY, "Galeria"),
     (Screen.THREADS, "Linhas"),
     (Screen.TRASH, "Lixeira"),
 )
@@ -29,7 +30,7 @@ BOTTOM_AREAS = (
 
 
 class Sidebar(QFrame):
-    """Navigation between Projetos, Linhas, Lixeira, Configurações and Ajuda."""
+    """Navigation between the fixed areas, from Projetos to Ajuda."""
 
     area_selected = Signal(Screen)
     """Emitted with the area the person clicked."""

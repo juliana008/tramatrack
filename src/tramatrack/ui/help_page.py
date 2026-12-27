@@ -34,8 +34,9 @@ THREADS_TEXTS = (
 )
 
 BACKUP_TEXTS = (
-    "Em Configurações, “Exportar tudo” salva os projetos e as meadas em um arquivo "
-    ".zip. “Importar backup” traz tudo de volta, sem apagar o que já existe.",
+    "Em Configurações, “Exportar tudo” salva os projetos, as fotos e as meadas em "
+    "um arquivo .zip. “Importar backup” traz tudo de volta, sem apagar o que já "
+    "existe.",
     "O catálogo de linhas não vai no backup: em outro computador, importe o PDF "
     "de novo.",
 )

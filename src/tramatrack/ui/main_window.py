@@ -39,6 +39,7 @@ from tramatrack.application.color_identification import (
 )
 from tramatrack.application.folders import ManageFolders
 from tramatrack.application.grid_detection import DetectGrid, GridNotFoundError
+from tramatrack.application.photos import ManagePhotos
 from tramatrack.application.progress import KeepProgress
 from tramatrack.application.projects import ManageProjects
 from tramatrack.application.sessions import TimeSession
@@ -73,6 +74,8 @@ from tramatrack.ui.chart_preview import ChartPreview, ChartPreviews
 from tramatrack.ui.credit_dialog import CreditDialog
 from tramatrack.ui.doubt_review_dialog import DoubtReviewDialog
 from tramatrack.ui.folder_name_dialog import FolderNameDialog
+from tramatrack.ui.gallery_page import GalleryPage
+from tramatrack.ui.gallery_presenter import GalleryPresenter
 from tramatrack.ui.grid_calibration_dialog import GridCalibrationDialog
 from tramatrack.ui.help_page import HelpPage
 from tramatrack.ui.history_page import HistoryPage
@@ -117,7 +120,14 @@ SESSION_REFRESH_INTERVAL_MS = 1_000
 """How often the session time in the footer is brought up to date."""
 
 SIDEBAR_SCREENS = frozenset(
-    {Screen.PROJECTS, Screen.THREADS, Screen.TRASH, Screen.SETTINGS, Screen.HELP}
+    {
+        Screen.PROJECTS,
+        Screen.GALLERY,
+        Screen.THREADS,
+        Screen.TRASH,
+        Screen.SETTINGS,
+        Screen.HELP,
+    }
 )
 
 
@@ -157,6 +167,8 @@ class MainWindow(QMainWindow):
         list_saver: SaveShoppingList | None = None,
         choose_list_target: Callable[[str], Path | None] | None = None,
         spent_skeins: ManageSpentSkeins | None = None,
+        photos: ManagePhotos | None = None,
+        choose_photos: Callable[[], list[Path]] | None = None,
     ) -> None:
         """Build the window and show the Projetos area.
 
@@ -218,6 +230,10 @@ class MainWindow(QMainWindow):
                 to the system file dialog.
             spent_skeins: Use cases for the skeins spent. Without them nothing
                 is recorded and the estimates are not adjusted.
+            photos: Use cases for the photos. Without them no photo is added
+                and the Galeria screen stays empty.
+            choose_photos: Asks for the photos to add to a project. Defaults to
+                the system file dialog.
         """
         super().__init__()
         self._ask_folder_name = ask_folder_name or self._folder_name_dialog
@@ -235,6 +251,7 @@ class MainWindow(QMainWindow):
         self.sidebar = Sidebar()
         self.sidebar.set_text_scale(TEXT_SCALES[size])
         self.projects_page = ProjectsPage()
+        self.gallery_page = GalleryPage()
         self.threads_page = ThreadsPage()
         self.import_wizard = ImportWizard()
         self.project_page = ProjectPage()
@@ -252,6 +269,7 @@ class MainWindow(QMainWindow):
         self.help_page = HelpPage()
         self._pages: dict[Screen, QWidget] = {
             Screen.PROJECTS: self.projects_page,
+            Screen.GALLERY: self.gallery_page,
             Screen.THREADS: self.threads_page,
             Screen.TRASH: self.trash_page,
             Screen.SETTINGS: self.settings_page,
@@ -323,6 +341,9 @@ class MainWindow(QMainWindow):
         self._projects_presenter: ProjectsPresenter | None = None
         self._trash_presenter: TrashPresenter | None = None
         previews = None if chart_opener is None else ChartPreviews(chart_opener.run)
+        self._gallery_presenter = (
+            None if photos is None else GalleryPresenter(self.gallery_page, photos)
+        )
         if projects is not None and folders is not None:
             self._trash_presenter = TrashPresenter(
                 self.trash_page, projects, folders, previews
@@ -334,6 +355,8 @@ class MainWindow(QMainWindow):
                 self._open_project,
                 previews,
                 self._default_fabric_setup,
+                photos,
+                choose_photos,
             )
         self._backup_presenter = (
             None
@@ -518,6 +541,8 @@ class MainWindow(QMainWindow):
         self._end_session()
         if screen == Screen.PROJECTS and self._projects_presenter is not None:
             self._projects_presenter.refresh()
+        if screen == Screen.GALLERY and self._gallery_presenter is not None:
+            self._gallery_presenter.open()
         if screen == Screen.TRASH and self._trash_presenter is not None:
             self._trash_presenter.open()
         if screen == Screen.SETTINGS:
@@ -1206,6 +1231,9 @@ class MainWindow(QMainWindow):
             self._change_default_fabric_setup
         )
         self.help_page.welcome_requested.connect(self.show_welcome)
+        self.gallery_page.projects_requested.connect(
+            lambda: self._open_area(Screen.PROJECTS)
+        )
         self.trash_page.projects_requested.connect(
             lambda: self._open_area(Screen.PROJECTS)
         )

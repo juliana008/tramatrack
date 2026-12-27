@@ -80,6 +80,7 @@ class Screen(StrEnum):
     """Every screen the main window can show."""
 
     PROJECTS = "projects"
+    GALLERY = "gallery"
     THREADS = "threads"
     TRASH = "trash"
     SETTINGS = "settings"
@@ -183,6 +184,9 @@ class ProjectsPage(_Page):
 
     fabric_requested = Signal(int)
     """Emitted with a project identifier to change its fabric and strands."""
+
+    photos_requested = Signal(int)
+    """Emitted with a project identifier to add photos to it."""
 
     spent_requested = Signal(int)
     """Emitted with a project identifier to show its skeins spent."""
@@ -445,6 +449,7 @@ class ProjectsPage(_Page):
             card.backup_requested.connect(self.backup_requested)
             card.fabric_requested.connect(self.fabric_requested)
             card.spent_requested.connect(self.spent_requested)
+            card.photos_requested.connect(self.photos_requested)
             self.cards.append(card)
         self._grid = grid
         self.columns = 0

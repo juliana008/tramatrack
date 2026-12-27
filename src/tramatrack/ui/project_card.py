@@ -25,6 +25,7 @@ from tramatrack.ui.widgets import make_button, make_label
 
 NO_FOLDER = "Sem pasta"
 MOVE_TO_FOLDER = "Mover para pasta"
+ADD_PHOTOS = "Adicionar fotos"
 
 
 def describe_last_access(
@@ -87,6 +88,9 @@ class ProjectCard(QFrame):
 
     spent_requested = Signal(int)
     """Emitted with the project identifier to show its skeins spent."""
+
+    photos_requested = Signal(int)
+    """Emitted with the project identifier to add photos to it."""
 
     def __init__(
         self,
@@ -241,6 +245,9 @@ class ProjectCard(QFrame):
         )
         menu.addAction(SPENT_TITLE).triggered.connect(
             lambda: self.spent_requested.emit(self.project_id)
+        )
+        menu.addAction(ADD_PHOTOS).triggered.connect(
+            lambda: self.photos_requested.emit(self.project_id)
         )
         if self._status == ProjectStatus.IN_PROGRESS:
             menu.addAction("Pausar").triggered.connect(

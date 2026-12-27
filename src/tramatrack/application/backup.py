@@ -7,9 +7,12 @@ from pathlib import Path
 
 from tramatrack.application.ports import (
     BackupArchive,
+    BackupPhoto,
     BackupStore,
     ChartRepository,
     FolderRepository,
+    PhotoFiles,
+    PhotoRepository,
     ProgressRepository,
     ProjectBackup,
     ProjectFiles,
@@ -46,6 +49,8 @@ class ManageBackups:
         stash: StashRepository,
         spent: SpentRepository,
         files: ProjectFiles,
+        photos: PhotoRepository,
+        photo_files: PhotoFiles,
         store: BackupStore,
         archive: BackupArchive,
         clock: Callable[[], datetime] = utc_now,
@@ -62,6 +67,8 @@ class ManageBackups:
             stash: Where the skeins the person has are saved.
             spent: Where the skeins spent on each project are saved.
             files: Local copies of the chart files.
+            photos: Where the photos of each project are recorded.
+            photo_files: Local copies of the photos.
             store: Adds the imported projects, all or none.
             archive: Writes and reads the backup file.
             clock: Source of the current moment.
@@ -75,6 +82,8 @@ class ManageBackups:
         self._stash = stash
         self._spent = spent
         self._files = files
+        self._photos = photos
+        self._photo_files = photo_files
         self._store = store
         self._archive = archive
         self._clock = clock
@@ -162,8 +171,13 @@ class ManageBackups:
                 name = imported_name(backup.name, taken)
                 taken.add(name)
                 renamed.append(replace(backup, name=name))
-            with self._files.adding() as add_files:
-                self._store.add_all(renamed, self._clock(), add_files, contents.stash)
+            with (
+                self._files.adding() as add_files,
+                self._photo_files.adding() as add_photos,
+            ):
+                self._store.add_all(
+                    renamed, self._clock(), add_files, contents.stash, add_photos
+                )
             return len(renamed)
 
     def _export(
@@ -201,7 +215,16 @@ class ManageBackups:
                     for taken in flags
                 ),
                 informed=tuple(sorted(self._spent.informed(project.id))),
+                photos=self._photos_of(project.id),
             )
+
+    def _photos_of(self, project_id: int) -> tuple[BackupPhoto, ...]:
+        # A copy that is no longer there does not stop the backup.
+        return tuple(
+            BackupPhoto(file, photo.added_at)
+            for photo in self._photos.of_project(project_id)
+            if (file := self._photo_files.file(project_id, photo.name)) is not None
+        )
 
     def _outside(self, project_id: int) -> Project:
         project = self._projects.get(project_id)

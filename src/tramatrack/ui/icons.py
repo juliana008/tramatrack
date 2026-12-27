@@ -20,6 +20,10 @@ _SHAPES = {
         '<rect x="3" y="14" width="7" height="7" rx="1.5"/>'
         '<rect x="14" y="14" width="7" height="7" rx="1.5"/>'
     ),
+    Screen.GALLERY: (
+        '<rect x="3" y="4" width="18" height="16" rx="2"/>'
+        '<circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l6-6 4 4 3-3 4 4"/>'
+    ),
     Screen.THREADS: (
         '<path d="M6 4h12M6 20h12"/><rect x="8" y="4" width="8" height="16" rx="1"/>'
         '<path d="M8 9l8 2M8 13l8 2"/>'

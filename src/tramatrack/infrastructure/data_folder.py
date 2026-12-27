@@ -8,6 +8,7 @@ from platformdirs import user_data_dir
 APP_NAME = "TramaTrack"
 DATABASE_FILE = "tramatrack.db"
 CHARTS_FOLDER = "graficos"
+PHOTOS_FOLDER = "fotos"
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,24 @@ class DataFolder:
         Raises:
             ValueError: If project_id is not a positive integer.
         """
+        return self._project_folder(CHARTS_FOLDER, project_id)
+
+    def project_photo_path(self, project_id: int) -> Path:
+        """Return where a project's photo folder is, without creating it.
+
+        Args:
+            project_id: Identifier of the project in the database.
+
+        Returns:
+            The path fotos/<project_id> inside the data folder.
+
+        Raises:
+            ValueError: If project_id is not a positive integer.
+        """
+        return self._project_folder(PHOTOS_FOLDER, project_id)
+
+    def _project_folder(self, kind: str, project_id: int) -> Path:
         if isinstance(project_id, bool) or project_id < 1:
             msg = f"project_id must be a positive integer, got {project_id!r}"
             raise ValueError(msg)
-        return self.root / CHARTS_FOLDER / str(project_id)
+        return self.root / kind / str(project_id)

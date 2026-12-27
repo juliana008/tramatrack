@@ -275,6 +275,15 @@ QFrame#sessionPopup, QFrame#shortcutsPopup {{
 QScrollArea#cardsScroll, QScrollArea#cardsScroll > QWidget > QWidget {{
     background: transparent;
 }}
+QToolButton[role="photo"] {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+    padding: 6px;
+}}
+QToolButton[role="photo"]:hover, QToolButton[role="photo"]:focus {{
+    border-color: #C9BBA4;
+}}
 QFrame#projectCard {{
     background: {SURFACE};
     border: 1px solid {BORDER};

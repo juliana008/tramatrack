@@ -195,6 +195,16 @@ MIGRATIONS: tuple[str, ...] = (
     """
     ALTER TABLE view_state ADD COLUMN fabric TEXT NOT NULL DEFAULT 'raw';
     """,
+    # 20: photos of each project; name is the copy in fotos/<project_id>.
+    """
+    CREATE TABLE photo (
+        id INTEGER PRIMARY KEY,
+        project_id INTEGER NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        added_at TEXT NOT NULL
+    );
+    CREATE INDEX photo_project_id ON photo (project_id);
+    """,
 )
 """Schema migrations, in order. Migration n brings the schema to version n.
 

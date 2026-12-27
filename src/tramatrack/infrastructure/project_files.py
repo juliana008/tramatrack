@@ -50,7 +50,7 @@ class ProjectChartFiles:
             Where the copy is.
         """
         folder = self._data_folder.project_chart_dir(project_id)
-        target = _free_path(folder, source.name)
+        target = free_path(folder, source.name)
         shutil.copy2(source, target)
         return target
 
@@ -77,7 +77,7 @@ class ProjectChartFiles:
         if not folder.is_dir():
             return []
         return [
-            BackupFile(path.name, _opener(path))
+            BackupFile(path.name, opener(path))
             for path in sorted(folder.iterdir())
             if path.is_file()
         ]
@@ -90,36 +90,61 @@ class ProjectChartFiles:
             A function that saves the files of a new project. Files already
             there are neither replaced nor deleted.
         """
-        created: list[Path] = []
+        with adding_files(self._data_folder.project_chart_path) as add:
 
-        def add(project_id: int, files: Sequence[BackupFile]) -> None:
-            for file in files:
-                if not is_safe_file_name(file.name):
-                    msg = f"unsafe file name: {file.name!r}"
-                    raise ValueError(msg)
-                folder = self._data_folder.project_chart_path(project_id)
-                if not folder.exists():
-                    folder.mkdir(parents=True)
-                    created.append(folder)
-                path = _free_path(folder, file.name)
-                with file.open() as source, path.open("xb") as target:
-                    created.append(path)
-                    shutil.copyfileobj(source, target)
+            def add_charts(project_id: int, files: Sequence[BackupFile]) -> None:
+                add(project_id, files)
 
-        try:
-            yield add
-        except BaseException:
-            for path in reversed(created):
-                with suppress(OSError):
-                    path.rmdir() if path.is_dir() else path.unlink()
-            raise
+            yield add_charts
 
 
-def _opener(path: Path) -> Callable[[], IO[bytes]]:
+@contextmanager
+def adding_files(
+    folder_of: Callable[[int], Path],
+) -> Iterator[Callable[[int, Sequence[BackupFile]], list[str]]]:
+    """Save files in project folders only if the whole with block succeeds.
+
+    Args:
+        folder_of: Gives the folder of a project.
+
+    Yields:
+        A function that saves the files of a project and returns the names they
+        got. Files already there are neither replaced nor deleted.
+    """
+    created: list[Path] = []
+
+    def add(project_id: int, files: Sequence[BackupFile]) -> list[str]:
+        names = []
+        for file in files:
+            if not is_safe_file_name(file.name):
+                msg = f"unsafe file name: {file.name!r}"
+                raise ValueError(msg)
+            folder = folder_of(project_id)
+            if not folder.exists():
+                folder.mkdir(parents=True)
+                created.append(folder)
+            path = free_path(folder, file.name)
+            with file.open() as source, path.open("xb") as target:
+                created.append(path)
+                shutil.copyfileobj(source, target)
+            names.append(path.name)
+        return names
+
+    try:
+        yield add
+    except BaseException:
+        for path in reversed(created):
+            with suppress(OSError):
+                path.rmdir() if path.is_dir() else path.unlink()
+        raise
+
+
+def opener(path: Path) -> Callable[[], IO[bytes]]:
+    """Return a function that opens a file to read its bytes."""
     return lambda: path.open("rb")
 
 
-def _free_path(folder: Path, name: str) -> Path:
+def free_path(folder: Path, name: str) -> Path:
     """Return where to save a file, numbered as in "grafico (2).png" if taken."""
     path = folder / name
     stem, suffix = path.stem, path.suffix

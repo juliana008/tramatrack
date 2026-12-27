@@ -273,27 +273,32 @@ class TrashPage(QWidget):
         self.empty_button.setVisible(bool(items))
         self.nothing.setVisible(not items)
 
-    def confirm_delete(self, name: str) -> bool:
+    def confirm_delete(self, name: str, photos: int = 0) -> bool:
         """Ask whether to delete a project for good.
 
         Args:
             name: Name of the project.
+            photos: How many photos are deleted with it.
 
         Returns:
             True when the person chooses to delete it.
         """
+        what = "O projeto, o progresso e o histórico"
+        if photos:
+            pictures = "a foto" if photos == 1 else f"as {photos} fotos"
+            what = f"O projeto, o progresso, o histórico e {pictures}"
         return self._confirm(
             f"Apagar “{name}” para sempre?",
-            "O projeto, o progresso e o histórico serão apagados deste "
-            "computador. Isso não pode ser desfeito.",
+            f"{what} serão apagados deste computador. Isso não pode ser desfeito.",
             "Apagar para sempre",
         )
 
-    def confirm_empty(self, count: int) -> bool:
+    def confirm_empty(self, count: int, photos: int = 0) -> bool:
         """Ask whether to delete for good everything in the trash.
 
         Args:
             count: Number of items in the trash.
+            photos: How many photos are deleted with them.
 
         Returns:
             True when the person chooses to empty it.
@@ -301,6 +306,11 @@ class TrashPage(QWidget):
         what = (
             "O item será apagado" if count == 1 else f"Os {count} itens serão apagados"
         )
+        if photos:
+            pictures = "A foto" if photos == 1 else f"As {photos} fotos"
+            whose = "dele" if count == 1 else "deles"
+            end = "é apagada" if photos == 1 else "são apagadas"
+            what = f"{what}. {pictures} {whose} também {end}, tudo"
         return self._confirm(
             "Esvaziar a lixeira?",
             f"{what} deste computador para sempre. Isso não pode ser desfeito.",
